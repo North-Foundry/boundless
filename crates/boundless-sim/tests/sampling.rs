@@ -1,6 +1,6 @@
 use std::time::Duration;
 
-use boundless_core::AxisSpace;
+use boundless_core::{AxisSpace, FeedRate};
 use boundless_sim::Simulation;
 
 /**
@@ -88,4 +88,50 @@ fn multiple_boundaries_between_cycles() {
             .windows(2)
             .all(|pair| pair[0].time_ns() < pair[1].time_ns())
     );
+}
+
+/**
+ * Execute multiple feeds and an explicit duration on the same global grid.
+ */
+#[test]
+fn mixes_programming_modes_with_exact_boundaries() {
+    let axes = AxisSpace::builder()
+        .linear("X")
+        .linear("Y")
+        .build()
+        .unwrap();
+    let mut simulation = Simulation::builder()
+        .axis_space(axes)
+        .initial_position([0.0, 0.0])
+        .build()
+        .unwrap();
+    simulation
+        .move_linear(
+            [10.0, 0.0],
+            FeedRate::millimeters_per_minute(600.0).unwrap(),
+        )
+        .unwrap();
+    simulation
+        .move_linear(
+            [10.0, 20.0],
+            FeedRate::millimeters_per_minute(1200.0).unwrap(),
+        )
+        .unwrap();
+    simulation
+        .move_linear([0.0, 20.0], Duration::from_secs(2))
+        .unwrap();
+
+    let trace = simulation.run().unwrap();
+    assert_eq!(trace, simulation.run().unwrap());
+    assert_eq!(trace.metadata().movement_count(), 3);
+    assert_eq!(trace.metadata().duration_ns(), 4_000_000_000);
+    assert_eq!(trace.samples().len(), 4_001);
+    for (index, time, target) in [
+        (1_000, 1_000_000_000, [10.0, 0.0]),
+        (2_000, 2_000_000_000, [10.0, 20.0]),
+        (4_000, 4_000_000_000, [0.0, 20.0]),
+    ] {
+        assert_eq!(trace.samples()[index].time_ns(), time);
+        assert_eq!(trace.samples()[index].coordinates(), target);
+    }
 }

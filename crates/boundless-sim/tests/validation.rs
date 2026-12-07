@@ -1,6 +1,8 @@
 use std::time::Duration;
 
-use boundless_core::{AxisSpace, LinearPath, MotionError, TimedMovement};
+use boundless_core::{
+    AxisSpace, FeedRate, LinearPath, MetricError, MotionError, PlanningError, TimedMovement,
+};
 use boundless_sim::{Simulation, SimulationError};
 
 /**
@@ -73,6 +75,42 @@ fn invalid_simulation_and_movement() {
         Err(SimulationError::DiscontinuousMovement)
     );
     assert_eq!(simulation.run().unwrap().metadata().movement_count(), 0);
+}
+
+/**
+ * A rejected feed plan does not append a movement or advance virtual time.
+ */
+#[test]
+fn failed_feed_plan_leaves_sequence_unchanged() {
+    let space = AxisSpace::builder()
+        .linear("X")
+        .rotary("A")
+        .build()
+        .unwrap();
+    let mut simulation = Simulation::builder()
+        .axis_space(space)
+        .initial_position([0.0, 0.0])
+        .build()
+        .unwrap();
+
+    let duration = Duration::from_millis(2);
+    simulation.move_linear([2.0, 3.0], duration).unwrap();
+    let before = simulation.run().unwrap();
+    assert_eq!(
+        simulation.move_linear(
+            [10.0, 10.0],
+            FeedRate::millimeters_per_minute(600.0).unwrap()
+        ),
+        Err(SimulationError::Planning(PlanningError::Metric(
+            MetricError::UnsupportedAxisSpace
+        )))
+    );
+    assert_eq!(simulation.run().unwrap(), before);
+    simulation.move_linear([6.0, 7.0], duration).unwrap();
+    let trace = simulation.run().unwrap();
+    assert_eq!(trace.metadata().movement_count(), 2);
+    assert_eq!(trace.metadata().duration_ns(), 4_000_000);
+    assert_eq!(trace.samples()[3].coordinates(), [4.0, 5.0]);
 }
 
 /**

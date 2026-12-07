@@ -2,7 +2,7 @@
 
 A simulation takes an immutable axis space, an absolute initial position, and a positive cycle time. The default cycle time is 1 ms. An empty movement list produces one sample at time zero with zero duration.
 
-Append absolute linear targets or custom timed paths. A custom path must have a compatible axis space and its start must match the preceding endpoint exactly under coordinate equality. Linear moves inherit that endpoint automatically. The simulator calls core interpolation at explicit elapsed times and never consults a wall clock.
+Program consecutive absolute linear targets using a duration or requested feed, or append custom timed paths. A custom path must have a compatible axis space and its start must match the preceding endpoint exactly under coordinate equality. Linear moves inherit that endpoint automatically and are resolved by the default core planner before scheduling. The simulator calls core interpolation at explicit elapsed times and never consults a wall clock.
 
 The virtual clock uses checked integer nanoseconds. The sampling schedule is the union of the regular grid measured from time zero and all exact movement end times. Record a coincident boundary and grid tick once. A boundary belongs to the movement that just completed. Samples on either side of an off-grid boundary can be closer together than the configured cycle. The inserted endpoints are additional observations.
 

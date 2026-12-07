@@ -1,4 +1,4 @@
-use boundless_core::{AxisError, MotionError};
+use boundless_core::{AxisError, MotionError, PlanningError};
 use thiserror::Error;
 
 /// An invalid simulation configuration or a failure to execute a movement.
@@ -24,4 +24,18 @@ pub enum SimulationError {
     Axis(#[from] AxisError),
     #[error(transparent)]
     Motion(#[from] MotionError),
+    #[error(transparent)]
+    Planning(PlanningError),
+}
+
+impl From<PlanningError> for SimulationError {
+    /**
+     * Preserve the original simulation errors for invalid interpolation inputs.
+     */
+    fn from(error: PlanningError) -> Self {
+        match error {
+            PlanningError::Geometry(error) => Self::Motion(error),
+            other => Self::Planning(other),
+        }
+    }
 }

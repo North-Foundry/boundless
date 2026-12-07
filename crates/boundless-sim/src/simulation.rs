@@ -1,6 +1,6 @@
 use std::time::Duration;
 
-use boundless_core::{LinearPath, Position, TimedMovement};
+use boundless_core::{MotionPlanner, MotionTiming, Position, TimedMovement};
 use boundless_math::Scalar;
 
 use crate::trace::{Trace, TraceMetadata, TraceSample};
@@ -52,17 +52,18 @@ impl Simulation {
     }
 
     /**
-     * Append a linear movement from the preceding endpoint to an absolute target.
+     * Append an absolute linear target with a duration or requested feed.
+     * Start at the last scheduled endpoint and leave the plan intact on error.
      */
     pub fn move_linear(
         &mut self,
         target: impl Into<Vec<Scalar>>,
-        duration: Duration,
+        timing: impl Into<MotionTiming>,
     ) -> Result<(), SimulationError> {
         let start = self.current_target();
         let target = start.axis_space().position(target)?;
-        let path = LinearPath::new(start.clone(), target)?;
-        self.append(TimedMovement::new(path, duration)?)
+        let movement = MotionPlanner::default().plan_linear(start.clone(), target, timing)?;
+        self.append(movement)
     }
 
     /**
