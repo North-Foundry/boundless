@@ -1,27 +1,35 @@
 # Trace format
 
-A Boundless Trace contains ordered axis definitions and a strictly time-ordered sequence of commanded-coordinate samples. The serialization described here is format version 1. Each sample has an index, absolute elapsed time in integer nanoseconds, an optional movement index and one finite double-precision coordinate per axis.
+A Boundless Trace contains ordered axis definitions and a strictly time-ordered sequence of ideal commanded-coordinate samples. The current serialization is format version 2. Version 1 contained position-only samples.
 
-## CSV
+## CSV version 2
 
-CSV is UTF-8 with comma-delimited fields and one header row. The columns `sample,time_ns,movement_index` precede one `<axis-name>.position` column per configured axis, in declaration order. Escape fields containing a comma, quote or line break by wrapping them in double quotes and doubling each embedded double quote. Numeric output is locale independent and round-trips finite binary64 values.
+CSV is UTF-8 with comma-delimited fields and one header row. The columns `sample,time_ns,movement_index` precede one `<axis-name>.position` column per configured axis, in declaration order, then one `<axis-name>.velocity` column per axis in the same order, followed by `path.velocity`. Escape fields containing a comma, quote or line break by wrapping them in double quotes and doubling each embedded double quote. Numeric output is locale independent and round-trips finite binary64 values.
 
-Sample and movement indices are zero-based. The first row has timestamp zero, a blank movement index and the initial absolute position. Every other row belongs to the movement sampled at that time. A boundary belongs to the movement ending there, including a boundary coincident with a grid cycle. Timestamps can be closer together than the configured cycle interval around extra boundary observations.
+Sample and movement indices are zero-based. The first row has timestamp zero, a blank movement index and the initial absolute position. Every other row belongs to the movement sampled at that time. A boundary belongs to the movement that just completed, including a boundary coincident with a grid cycle. Timestamps can be closer together than the configured cycle interval around extra boundary observations.
+
+An empty velocity field represents an unavailable analytical value. The initial sample, every shared movement boundary, and final sample have unavailable velocity. Interior linear movement samples contain analytical commanded axis velocities. Interior stationary linear samples contain zero axis velocities. Custom paths without analytical velocity support have unavailable commanded velocities. A linear path with an unsupported metric can still have axis velocities while its path velocity is unavailable.
 
 ## JSON companion
 
-For `<name>.csv`, the sibling `<name>.meta.json` contains this version-one schema:
+For `<name>.csv`, the sibling `<name>.meta.json` contains deterministic version-two metadata:
 
 | Field | Type and semantics |
 | --- | --- |
-| `format_version` | Integer, currently `1` |
+| `format_version` | Integer, currently `2` |
 | `cycle_time_ns` | Positive integer nanoseconds between global grid ticks |
 | `duration_ns` | Integer nanoseconds at the last sample, including zero for an empty sequence |
 | `sample_count` | Integer number of data rows in the CSV |
 | `movement_count` | Integer number of scheduled movements |
-| `axes` | Ordered array of objects with integer `id` and string `name`, `kind` and `unit` |
+| `axes` | Ordered array with integer `id`, string `name`, `kind`, and coordinate `unit`, plus `velocity_unit` in coordinate units per second |
+| `velocity_semantics` | Describes unavailable initial, boundary, and final values and empty CSV fields |
+| `movements` | Ordered programming and effective timing metadata for each movement |
 
-Axis ids are zero-based indices. The kind field is `linear`, `rotary` or `generic`. The unit is a coordinate symbol such as `mm`, `deg` or an application-defined label. Nanosecond fields support the unsigned 64-bit range. Neither file includes wall-clock data.
+Each movement has a zero-based `index`, a `programming` object, effective `duration_ns`, absolute `start_time_ns` and `end_time_ns`, nullable `path_length`, and nullable `path_velocity_unit`. Duration programming is `{ "mode": "duration", "duration_ns": ... }`. Feed programming is `{ "mode": "feed_rate", "value": ..., "unit": ... }`, where units use symbols such as `mm/min`, `mm/s`, `deg/min` or `deg/s`. Path length, when supported, is an object containing `value` and coordinate `unit`; unsupported metrics serialize as `null`. The path velocity unit is expressed per second, for example `mm/s` or `deg/s`.
+
+Axis ids are zero-based indices. The kind field is `linear`, `rotary` or `generic`. Coordinate units are symbols such as `mm`, `deg` or an application-defined label. Nanosecond fields support the unsigned 64-bit range. Neither file includes wall-clock data.
+
+Version 1 metadata had the same trace-level timing and axis fields, but used `format_version: 1`, omitted axis velocity units and velocity semantics, and had no movement metadata. Its CSV ended after the position columns.
 
 ## File export
 

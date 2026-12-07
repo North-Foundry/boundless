@@ -50,10 +50,12 @@ fn exports_three_dimensional_reference_trace() {
     let mut rows = csv.lines();
     assert_eq!(
         rows.next(),
-        Some("sample,time_ns,movement_index,X.position,Y.position,Z.position")
+        Some(
+            "sample,time_ns,movement_index,X.position,Y.position,Z.position,X.velocity,Y.velocity,Z.velocity,path.velocity"
+        )
     );
-    assert_eq!(rows.next(), Some("0,0,,0,0,0"));
-    assert_eq!(rows.last(), Some("2000,2000000000,0,10,20,30"));
+    assert_eq!(rows.next(), Some("0,0,,0,0,0,,,,"));
+    assert_eq!(rows.last(), Some("2000,2000000000,0,10,20,30,,,,"));
     assert!(String::from_utf8_lossy(&result.stdout).contains("Final position:     X10 Y20 Z30"));
 }
 

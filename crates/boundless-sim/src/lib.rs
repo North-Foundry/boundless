@@ -12,4 +12,4 @@ pub use error::SimulationError;
 pub use export::{ExportError, ExportPaths};
 pub use simulation::Simulation;
 pub use simulation_builder::SimulationBuilder;
-pub use trace::{Trace, TraceMetadata, TraceSample};
+pub use trace::{Trace, TraceMetadata, TraceMovement, TraceSample};

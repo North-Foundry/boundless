@@ -1,13 +1,15 @@
 use boundless_core::AxisSpace;
 
-/// Version-one time and coordinate definitions shared by an entire trace.
-#[derive(Clone, Debug, PartialEq, Eq)]
+use super::TraceMovement;
+
+/// Versioned time, coordinate and movement definitions shared by a trace.
+#[derive(Clone, Debug, PartialEq)]
 pub struct TraceMetadata {
     axis_space: AxisSpace,
     cycle_time_ns: u64,
     duration_ns: u64,
     sample_count: usize,
-    movement_count: usize,
+    movements: Box<[TraceMovement]>,
 }
 
 impl TraceMetadata {
@@ -19,14 +21,14 @@ impl TraceMetadata {
         cycle_time_ns: u64,
         duration_ns: u64,
         sample_count: usize,
-        movement_count: usize,
+        movements: Vec<TraceMovement>,
     ) -> Self {
         Self {
             axis_space,
             cycle_time_ns,
             duration_ns,
             sample_count,
-            movement_count,
+            movements: movements.into_boxed_slice(),
         }
     }
 
@@ -34,7 +36,7 @@ impl TraceMetadata {
      * Return the serialization format version.
      */
     pub fn format_version(&self) -> u32 {
-        1
+        2
     }
 
     /**
@@ -69,6 +71,13 @@ impl TraceMetadata {
      * Return the number of movements executed.
      */
     pub fn movement_count(&self) -> usize {
-        self.movement_count
+        self.movements.len()
+    }
+
+    /**
+     * Borrow movement timing and metric metadata in execution order.
+     */
+    pub fn movements(&self) -> &[TraceMovement] {
+        &self.movements
     }
 }

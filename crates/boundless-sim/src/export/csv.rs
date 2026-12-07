@@ -12,7 +12,11 @@ pub(super) fn write<W: Write>(trace: &Trace, output: &mut W) -> io::Result<()> {
         output.write_all(b",")?;
         write_field(output, &format!("{}.position", axis.name()))?;
     }
-    output.write_all(b"\n")?;
+    for axis in trace.metadata().axis_space().axes() {
+        output.write_all(b",")?;
+        write_field(output, &format!("{}.velocity", axis.name()))?;
+    }
+    output.write_all(b",path.velocity\n")?;
 
     for sample in trace.samples() {
         write!(output, "{},{},", sample.index(), sample.time_ns())?;
@@ -21,6 +25,26 @@ pub(super) fn write<W: Write>(trace: &Trace, output: &mut W) -> io::Result<()> {
         }
         for coordinate in sample.coordinates() {
             write!(output, ",{}", coordinate)?;
+        }
+        let velocity = sample.commanded_velocity();
+        for axis_index in 0..trace.metadata().axis_space().dimension() {
+            output.write_all(b",")?;
+            if let Some(value) = velocity
+                .and_then(|value| value.axis_velocities().get(axis_index))
+                .copied()
+                .flatten()
+                .filter(|value| value.is_finite())
+            {
+                write!(output, "{value}")?;
+            }
+        }
+        output.write_all(b",")?;
+        if let Some(value) = velocity
+            .and_then(|value| value.path_velocity())
+            .map(|value| value.value())
+            .filter(|value| value.is_finite())
+        {
+            write!(output, "{value}")?;
         }
         output.write_all(b"\n")?;
     }

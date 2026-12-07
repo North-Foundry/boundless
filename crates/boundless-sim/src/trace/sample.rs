@@ -1,3 +1,6 @@
+use std::sync::Arc;
+
+use boundless_core::CommandedVelocity;
 use boundless_math::Scalar;
 
 /// A commanded position and its location in the virtual execution sequence.
@@ -7,6 +10,7 @@ pub struct TraceSample {
     time_ns: u64,
     movement_index: Option<usize>,
     coordinates: Box<[Scalar]>,
+    commanded_velocity: Option<Arc<CommandedVelocity>>,
 }
 
 impl TraceSample {
@@ -18,12 +22,14 @@ impl TraceSample {
         time_ns: u64,
         movement_index: Option<usize>,
         coordinates: &[Scalar],
+        commanded_velocity: Option<Arc<CommandedVelocity>>,
     ) -> Self {
         Self {
             index,
             time_ns,
             movement_index,
             coordinates: coordinates.into(),
+            commanded_velocity,
         }
     }
 
@@ -54,5 +60,12 @@ impl TraceSample {
      */
     pub fn coordinates(&self) -> &[Scalar] {
         &self.coordinates
+    }
+
+    /**
+     * Borrow analytical commanded velocities when defined for this sample.
+     */
+    pub fn commanded_velocity(&self) -> Option<&CommandedVelocity> {
+        self.commanded_velocity.as_deref()
     }
 }
