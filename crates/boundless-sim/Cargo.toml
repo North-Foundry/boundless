@@ -9,3 +9,5 @@ authors.workspace = true
 boundless-core.workspace = true
 boundless-math.workspace = true
 thiserror.workspace = true
+serde_json.workspace = true
+tempfile.workspace = true

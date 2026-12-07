@@ -16,3 +16,5 @@ boundless-sim = { path = "crates/boundless-sim" }
 boundless-core = { path = "crates/boundless-core" }
 boundless-math = { path = "crates/boundless-math" }
 thiserror = "2"
+serde_json = "1"
+tempfile = "3"
