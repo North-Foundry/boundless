@@ -1,7 +1,5 @@
 use std::fmt::{Display, Formatter};
 
-use boundless_math::Scalar;
-
 use crate::AxisUnit;
 
 /// Explicit coordinate and time units for a programmed feed rate.
@@ -27,10 +25,10 @@ impl FeedUnit {
     /**
      * Return the number of seconds in the feed's time basis.
      */
-    pub(super) fn seconds(self) -> Scalar {
+    pub(in crate::motion) fn seconds(self) -> u64 {
         match self {
-            Self::MillimetersPerMinute | Self::DegreesPerMinute => 60.0,
-            Self::MillimetersPerSecond | Self::DegreesPerSecond => 1.0,
+            Self::MillimetersPerMinute | Self::DegreesPerMinute => 60,
+            Self::MillimetersPerSecond | Self::DegreesPerSecond => 1,
         }
     }
 }

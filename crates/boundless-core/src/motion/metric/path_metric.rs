@@ -7,7 +7,8 @@ use crate::{AxisError, Position};
 /// Measures straight-line geometry using an explicit coordinate-space policy.
 pub trait PathMetric {
     /**
-     * Measure the segment between compatible absolute positions.
+     * Measure the segment between compatible absolute positions. Identical
+     * positions have zero length.
      */
     fn linear_length(&self, start: &Position, target: &Position)
     -> Result<PathLength, MetricError>;

@@ -48,10 +48,10 @@ impl MotionPlanner {
                         length: length.unit().clone(),
                     });
                 }
-                if length.value() == 0.0 {
+                if length.value() == 0.0 || start.as_slice() == target.as_slice() {
                     return Err(PlanningError::ZeroLength);
                 }
-                let duration = feed_duration(length.value(), feed.per_second())?;
+                let duration = feed_duration(length.value(), feed)?;
                 (duration, Some(length))
             }
         };

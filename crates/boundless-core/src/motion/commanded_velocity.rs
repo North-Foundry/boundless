@@ -80,14 +80,14 @@ impl PathVelocity {
 
 /**
  * Prefer subtracting before division to preserve nearby-coordinate differences.
- * If opposite-sign displacement overflows, scale each endpoint before subtracting.
+ * If opposite-sign displacement overflows, halve both endpoints and the time basis.
  */
 fn axis_velocity(start: Scalar, target: Scalar, seconds: Scalar) -> Option<Scalar> {
     let displacement = target - start;
     let velocity = if displacement.is_finite() {
         displacement / seconds
     } else {
-        target / seconds - start / seconds
+        (target * 0.5 - start * 0.5) / (seconds * 0.5)
     };
     representable_velocity(velocity, start == target)
 }

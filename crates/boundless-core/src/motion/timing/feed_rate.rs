@@ -82,7 +82,7 @@ impl FeedRate {
      * Return the positive finite rate in the feed's coordinate unit per second.
      */
     pub fn per_second(self) -> Scalar {
-        self.value / self.unit.seconds()
+        self.value / self.unit.seconds() as Scalar
     }
 
     /**
@@ -98,7 +98,7 @@ impl FeedRate {
         if self.unit == unit {
             return Ok(self);
         }
-        let value = self.per_second() * unit.seconds();
+        let value = self.per_second() * unit.seconds() as Scalar;
         if !value.is_finite() || value == 0.0 {
             return Err(FeedRateError::UnrepresentableConversion);
         }

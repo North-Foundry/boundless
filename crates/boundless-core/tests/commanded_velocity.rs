@@ -26,8 +26,8 @@ fn computes_effective_trajectory_and_axis_velocities() {
     let velocity = movement.commanded_velocity().unwrap();
     assert_eq!(movement.duration().as_nanos(), 1_414_213_563);
     let components = velocity.axis_velocities();
-    assert!((components[0].unwrap() - 7.071_067_808_730_950).abs() < 1e-10);
-    assert!((components[1].unwrap() + 7.071_067_808_730_950).abs() < 1e-10);
+    assert!((components[0].unwrap() - 7.071_067_808_730_95).abs() < 1e-10);
+    assert!((components[1].unwrap() + 7.071_067_808_730_95).abs() < 1e-10);
     assert_eq!(components[2], Some(0.0));
     let path = velocity.path_velocity().unwrap();
     assert!((path.value() - 9.999_999_995_567_113).abs() < 1e-10);
@@ -134,6 +134,17 @@ fn finite_interpolation_survives_unrepresentable_diagnostics() {
             .unwrap()
             .as_slice(),
         &[0.0, 1.0]
+    );
+
+    let edge_path = LinearPath::new(
+        axes.position([-f64::MAX, 0.0]).unwrap(),
+        axes.position([f64::MAX / 2.0, 0.0]).unwrap(),
+    )
+    .unwrap();
+    let edge = TimedMovement::new(edge_path, Duration::from_millis(1500)).unwrap();
+    assert_eq!(
+        edge.commanded_velocity().unwrap().axis_velocities(),
+        &[Some(f64::MAX), Some(0.0)]
     );
 
     let origin = axes.position([0.0; 2]).unwrap();

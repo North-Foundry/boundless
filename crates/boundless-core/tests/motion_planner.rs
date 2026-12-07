@@ -82,7 +82,7 @@ fn diagonal_feed_rounds_up_and_samples_from_original_endpoints() {
     assert_eq!(movement.position_at(Duration::ZERO).unwrap(), start);
     assert_eq!(movement.position_at(movement.duration()).unwrap(), target);
     let first_second = movement.position_at(Duration::from_secs(1)).unwrap();
-    assert!((first_second.coordinate("X").unwrap() - 5.071_067_808_730_950).abs() < 1e-12);
+    assert!((first_second.coordinate("X").unwrap() - 5.071_067_808_730_95).abs() < 1e-12);
 }
 
 /**
@@ -220,4 +220,53 @@ fn uses_an_explicitly_configured_metric() {
         .unwrap();
     assert_eq!(movement.path_length().unwrap().value(), 4.0);
     assert_eq!(movement.duration(), Duration::from_secs(2));
+}
+
+/**
+ * Quantize the exact ratio of the binary64 inputs and the feed's time basis.
+ */
+#[test]
+fn quantizes_before_losing_the_division_remainder() {
+    let axes = AxisSpace::builder().linear("X").build().unwrap();
+    let start = axes.position([0.0]).unwrap();
+    let planner = MotionPlanner::new();
+    let subnormal = f64::from_bits(31);
+    for (length, feed, expected) in [
+        (
+            303.0,
+            FeedRate::millimeters_per_second(300.0).unwrap(),
+            Duration::from_millis(1010),
+        ),
+        (
+            subnormal,
+            FeedRate::millimeters_per_minute(subnormal).unwrap(),
+            Duration::from_secs(60),
+        ),
+        (
+            2.0_f64.powi(63),
+            FeedRate::millimeters_per_second(3.0).unwrap(),
+            Duration::new(3_074_457_345_618_258_602, 666_666_667),
+        ),
+    ] {
+        let movement = planner
+            .plan_linear(start.clone(), axes.position([length]).unwrap(), feed)
+            .unwrap();
+        assert_eq!(movement.duration(), expected);
+    }
+}
+
+/**
+ * Reject a stationary feed move even when an application metric returns a
+ * nonzero value.
+ */
+#[test]
+fn stationary_feed_cannot_be_enabled_by_a_metric() {
+    let axes = AxisSpace::builder().linear("X").build().unwrap();
+    let position = axes.position([5.0]).unwrap();
+    let result = MotionPlanner::with_metric(ApplicationMetric).plan_linear(
+        position.clone(),
+        position,
+        FeedRate::millimeters_per_second(1.0).unwrap(),
+    );
+    assert!(matches!(result, Err(PlanningError::ZeroLength)));
 }
