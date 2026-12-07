@@ -89,17 +89,27 @@ impl Vector {
     }
 
     /**
-     * Compute the squared Euclidean norm, rejecting overflow.
+     * Compute the squared Euclidean norm, scaling before squaring to avoid
+     * losing small terms individually. Reject overflow.
      */
     pub fn squared_norm(&self) -> Result<Scalar, MathError> {
-        self.dot(self)
+        let maximum = self.maximum_magnitude();
+        if maximum == 0.0 {
+            return Ok(0.0);
+        }
+        let scaled_squared_norm = self.scaled_squared_norm(maximum);
+        finite_result(maximum * (maximum * scaled_squared_norm))
     }
 
     /**
-     * Compute the Euclidean norm without squaring unscaled components.
+     * Compute the Euclidean norm with a scaled sum of squares.
      */
     pub fn norm(&self) -> Result<Scalar, MathError> {
-        finite_result(self.0.iter().copied().fold(0.0, Scalar::hypot))
+        let maximum = self.maximum_magnitude();
+        if maximum == 0.0 {
+            return Ok(0.0);
+        }
+        finite_result(maximum * self.scaled_squared_norm(maximum).sqrt())
     }
 
     /**
@@ -107,16 +117,32 @@ impl Vector {
      * of the original vector is unrepresentable. Reject the zero vector.
      */
     pub fn normalized(&self) -> Result<Self, MathError> {
-        let maximum = self
-            .0
-            .iter()
-            .map(|value| value.abs())
-            .fold(0.0, Scalar::max);
+        let maximum = self.maximum_magnitude();
         if maximum == 0.0 {
             return Err(MathError::ZeroNorm);
         }
-        let scaled = self.divide(maximum)?;
-        scaled.divide(scaled.norm()?)
+        let scaled_norm = self.scaled_squared_norm(maximum).sqrt();
+        self.map_factor(maximum, |component| (component / maximum) / scaled_norm)
+    }
+
+    /**
+     * Return the greatest magnitude among the finite components.
+     */
+    fn maximum_magnitude(&self) -> Scalar {
+        self.0
+            .iter()
+            .map(|value| value.abs())
+            .fold(0.0, Scalar::max)
+    }
+
+    /**
+     * Sum squares after dividing by the positive maximum magnitude.
+     */
+    fn scaled_squared_norm(&self, maximum: Scalar) -> Scalar {
+        self.0.iter().fold(0.0, |sum, component| {
+            let scaled = component / maximum;
+            scaled.mul_add(scaled, sum)
+        })
     }
 
     /**

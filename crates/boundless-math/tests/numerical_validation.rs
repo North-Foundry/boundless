@@ -49,6 +49,10 @@ fn rejects_invalid_inputs_and_results() {
 fn extreme_finite_values() {
     let tiny = Vector::new([Scalar::from_bits(1), 0.0]).unwrap();
     assert_eq!(tiny.normalized().unwrap().as_slice(), [1.0, 0.0]);
+    let tiny_components = Vector::new([Scalar::from_bits(1); 4]).unwrap();
+    assert_eq!(tiny_components.norm().unwrap(), Scalar::from_bits(2));
+    let tiny_squares = Vector::new([1e-162; 4]).unwrap();
+    assert_eq!(tiny_squares.squared_norm().unwrap(), Scalar::from_bits(1));
     let huge = Vector::new([Scalar::MAX, Scalar::MAX]).unwrap();
     assert_eq!(huge.norm(), Err(MathError::NonFiniteResult));
     assert_eq!(
