@@ -39,7 +39,7 @@ impl AxisUnit {
      * Validate symbols even when the public custom variant is constructed
      * directly instead of through `custom`.
      */
-    pub(super) fn validate(&self) -> Result<(), AxisError> {
+    pub(crate) fn validate(&self) -> Result<(), AxisError> {
         if let Self::Custom(symbol) = self
             && (symbol.is_empty()
                 || symbol.trim() != symbol

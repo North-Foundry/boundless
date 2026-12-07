@@ -12,3 +12,5 @@ mod motion;
 pub use motion::{LinearPath, MotionError, Path, TimedMovement, validate_path_sample};
 
 pub use motion::{FeedRate, FeedRateError, FeedUnit, MotionTiming};
+
+pub use motion::{EuclideanMetric, MetricError, PathLength, PathMetric};

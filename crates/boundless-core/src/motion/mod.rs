@@ -12,3 +12,6 @@ pub use timed_movement::TimedMovement;
 mod timing;
 
 pub use timing::{FeedRate, FeedRateError, FeedUnit, MotionTiming};
+
+mod metric;
+pub use metric::{EuclideanMetric, MetricError, PathLength, PathMetric};

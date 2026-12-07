@@ -34,6 +34,13 @@ impl Position {
     }
 
     /**
+     * Borrow the affine point used by coordinate-space mathematics.
+     */
+    pub(crate) fn point(&self) -> &Point {
+        &self.point
+    }
+
+    /**
      * Borrow coordinates in configured axis order.
      */
     pub fn as_slice(&self) -> &[Scalar] {

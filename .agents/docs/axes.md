@@ -7,3 +7,5 @@ An axis declares a kind and a unit. Linear axes default to millimeters, rotary a
 Axis spaces are compatible when their ordered axis definitions are equal, including names, kinds, and units. Separately built spaces with the same definitions are compatible. `Position` binds a finite mathematical point to its axis space and exposes coordinates by axis name, index, or a read-only ordered slice.
 
 Shared progress interpolates mixed-unit components independently. The kernel defines no physical distance or feed rate across them.
+
+The default Euclidean metric accepts a space consisting entirely of linear millimeter axes or entirely of rotary degree axes. This rule applies to every declaration, including stationary axes. Degree lengths measure distance in continuous coordinate space. Explicit duration remains available for mixed and generic spaces.
