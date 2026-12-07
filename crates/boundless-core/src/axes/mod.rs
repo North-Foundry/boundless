@@ -1,0 +1,19 @@
+//! Configurable axes and positions in an ordered coordinate space.
+
+mod axis_config;
+mod axis_id;
+mod axis_kind;
+mod axis_space;
+mod axis_space_builder;
+mod axis_unit;
+mod error;
+mod position;
+
+pub use axis_config::AxisConfig;
+pub use axis_id::AxisId;
+pub use axis_kind::AxisKind;
+pub use axis_space::AxisSpace;
+pub use axis_space_builder::AxisSpaceBuilder;
+pub use axis_unit::AxisUnit;
+pub use error::AxisError;
+pub use position::Position;

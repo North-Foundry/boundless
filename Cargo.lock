@@ -3,6 +3,14 @@
 version = 4
 
 [[package]]
+name = "boundless-core"
+version = "0.1.0"
+dependencies = [
+ "boundless-math",
+ "thiserror",
+]
+
+[[package]]
 name = "boundless-math"
 version = "0.1.0"
 dependencies = [

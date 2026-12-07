@@ -1,0 +1,10 @@
+[package]
+name = "boundless-core"
+description = "Hardware-independent axis geometry and temporal interpolation"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+
+[dependencies]
+boundless-math.workspace = true
+thiserror.workspace = true
