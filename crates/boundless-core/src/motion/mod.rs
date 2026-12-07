@@ -8,3 +8,7 @@ pub use error::MotionError;
 pub use linear_path::LinearPath;
 pub use path::{Path, validate_path_sample};
 pub use timed_movement::TimedMovement;
+
+mod timing;
+
+pub use timing::{FeedRate, FeedRateError, FeedUnit, MotionTiming};
