@@ -1,0 +1,11 @@
+[package]
+name = "boundless-sim"
+description = "Deterministic virtual motion and commanded position traces"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+
+[dependencies]
+boundless-core.workspace = true
+boundless-math.workspace = true
+thiserror.workspace = true

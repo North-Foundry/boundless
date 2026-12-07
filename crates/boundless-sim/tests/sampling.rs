@@ -1,0 +1,91 @@
+use std::time::Duration;
+
+use boundless_core::AxisSpace;
+use boundless_sim::Simulation;
+
+/**
+ * Verify the default grid and exact endpoints for the two-second reference case.
+ */
+#[test]
+fn reference_trace_is_repeatable() {
+    let space = AxisSpace::builder()
+        .linear("X")
+        .linear("Y")
+        .linear("Z")
+        .build()
+        .unwrap();
+    let mut simulation = Simulation::builder()
+        .axis_space(space)
+        .initial_position([0.0; 3])
+        .build()
+        .unwrap();
+    simulation
+        .move_linear([10.0, 20.0, 30.0], Duration::from_secs(2))
+        .unwrap();
+    let trace = simulation.run().unwrap();
+    assert_eq!(trace, simulation.run().unwrap());
+    assert_eq!(trace.metadata().sample_count(), 2001);
+    assert_eq!(trace.metadata().duration_ns(), 2_000_000_000);
+    assert_eq!(trace.samples()[0].time_ns(), 0);
+    assert_eq!(trace.samples()[0].movement_index(), None);
+    assert_eq!(trace.samples()[0].coordinates(), [0.0; 3]);
+    assert_eq!(trace.samples()[1000].coordinates(), [5.0, 10.0, 15.0]);
+    let last = trace.samples().last().unwrap();
+    assert_eq!(last.index(), 2000);
+    assert_eq!(last.time_ns(), 2_000_000_000);
+    assert_eq!(last.coordinates(), [10.0, 20.0, 30.0]);
+}
+
+/**
+ * Check global-grid sampling around several off-grid and coincident boundaries.
+ */
+#[test]
+fn multiple_boundaries_between_cycles() {
+    let space = AxisSpace::builder()
+        .linear("slide")
+        .linear("fixed")
+        .build()
+        .unwrap();
+    let mut simulation = Simulation::builder()
+        .axis_space(space)
+        .initial_position([0.0, 9.0])
+        .cycle_time(Duration::from_nanos(10))
+        .build()
+        .unwrap();
+    for (duration, target) in [(2, 1.0), (3, -2.0), (10, 8.0), (5, 8.0), (3, 5.0)] {
+        simulation
+            .move_linear([target, 9.0], Duration::from_nanos(duration))
+            .unwrap();
+    }
+    let trace = simulation.run().unwrap();
+    let logical_samples: Vec<_> = trace
+        .samples()
+        .iter()
+        .map(|sample| {
+            assert_eq!(sample.coordinates()[1], 9.0);
+            (
+                sample.time_ns(),
+                sample.movement_index(),
+                sample.coordinates()[0],
+            )
+        })
+        .collect();
+    assert_eq!(
+        logical_samples,
+        [
+            (0, None, 0.0),
+            (2, Some(0), 1.0),
+            (5, Some(1), -2.0),
+            (10, Some(2), 3.0),
+            (15, Some(2), 8.0),
+            (20, Some(3), 8.0),
+            (23, Some(4), 5.0),
+        ]
+    );
+    assert!(
+        trace
+            .samples()
+            .windows(2)
+            .all(|pair| pair[0].time_ns() < pair[1].time_ns())
+    );
+}

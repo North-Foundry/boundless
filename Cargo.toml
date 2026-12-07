@@ -1,5 +1,9 @@
 [workspace]
-members = ["crates/boundless-math", "crates/boundless-core"]
+members = [
+    "crates/boundless-math",
+    "crates/boundless-core",
+    "crates/boundless-sim",
+]
 resolver = "3"
 
 [workspace.package]
@@ -8,6 +12,7 @@ edition = "2024"
 authors = ["North Foundry"]
 
 [workspace.dependencies]
+boundless-sim = { path = "crates/boundless-sim" }
 boundless-core = { path = "crates/boundless-core" }
 boundless-math = { path = "crates/boundless-math" }
 thiserror = "2"
