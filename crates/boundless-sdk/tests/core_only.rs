@@ -26,3 +26,52 @@ fn construct_and_evaluate_motion_through_sdk() {
     assert_eq!(position.coordinate("slide").unwrap(), -1.0);
     assert_eq!(position.coordinate("swivel").unwrap(), 3.25);
 }
+
+/**
+ * Verify duration planning is available without the optional simulation feature.
+ */
+#[test]
+fn plan_duration_through_core_only_sdk() {
+    let axes = AxisSpace::builder().linear("X").build().unwrap();
+    let start = axes.position([2.0]).unwrap();
+    let target = axes.position([12.0]).unwrap();
+    let movement = MotionPlanner::default()
+        .plan_linear(
+            start,
+            target,
+            MotionTiming::Duration(Duration::from_secs(2)),
+        )
+        .unwrap();
+
+    assert_eq!(movement.duration(), Duration::from_secs(2));
+    assert_eq!(
+        movement.timing(),
+        MotionTiming::Duration(Duration::from_secs(2))
+    );
+    assert_eq!(movement.path_length().unwrap().value(), 10.0);
+}
+
+/**
+ * Verify feed planning and velocity metadata are available in core-only mode.
+ */
+#[test]
+fn plan_feed_through_core_only_sdk() {
+    let axes = AxisSpace::builder()
+        .linear("X")
+        .linear("Y")
+        .build()
+        .unwrap();
+    let movement = MotionPlanner::default()
+        .plan_linear(
+            axes.position([0.0, 0.0]).unwrap(),
+            axes.position([3.0, 4.0]).unwrap(),
+            FeedRate::millimeters_per_minute(600.0).unwrap(),
+        )
+        .unwrap();
+
+    assert_eq!(movement.duration(), Duration::from_millis(500));
+    assert_eq!(movement.path_length().unwrap().value(), 5.0);
+    let velocity = movement.commanded_velocity().unwrap();
+    assert_eq!(velocity.axis_velocities(), &[Some(6.0), Some(8.0)]);
+    assert_eq!(velocity.path_velocity().unwrap().value(), 10.0);
+}
