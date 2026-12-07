@@ -16,3 +16,23 @@ boundless-sim = { workspace = true, optional = true }
 
 [dev-dependencies]
 tempfile.workspace = true
+
+[[example]]
+name = "linear_2d"
+required-features = ["simulation"]
+
+[[example]]
+name = "linear_3d"
+required-features = ["simulation"]
+
+[[example]]
+name = "sequential_movements"
+required-features = ["simulation"]
+
+[[example]]
+name = "multidimensional_axes"
+required-features = ["simulation"]
+
+[[example]]
+name = "custom_path"
+required-features = ["simulation"]
