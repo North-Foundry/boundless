@@ -36,3 +36,15 @@ required-features = ["simulation"]
 [[example]]
 name = "custom_path"
 required-features = ["simulation"]
+
+[[example]]
+name = "feed_programming"
+required-features = ["simulation"]
+
+[[example]]
+name = "mixed_programming"
+required-features = ["simulation"]
+
+[[example]]
+name = "rotary_feed"
+required-features = ["simulation"]

@@ -45,6 +45,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     simulation.append(movement)?;
 
     let trace = simulation.run()?;
+    assert!(trace.metadata().movements()[0].path_velocity().is_none());
+    assert!(trace.samples()[1].commanded_velocity().is_none());
     trace.export_csv("output/custom_path.csv")?;
 
     Ok(())

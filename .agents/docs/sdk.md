@@ -14,6 +14,9 @@ cargo run -p boundless-sdk --example linear_3d
 cargo run -p boundless-sdk --example sequential_movements
 cargo run -p boundless-sdk --example multidimensional_axes
 cargo run -p boundless-sdk --example custom_path
+cargo run -p boundless-sdk --example feed_programming
+cargo run -p boundless-sdk --example mixed_programming
+cargo run -p boundless-sdk --example rotary_feed
 ```
 
-The examples create distinct `output/<example>.csv` and `output/<example>.meta.json` pairs. Move any existing pair before rerunning an example. The example `custom_path` defines geometry outside the kernel and exercises the same temporal interpolator and virtual scheduler as `LinearPath`.
+The examples create distinct `output/<example>.csv` and `output/<example>.meta.json` pairs. Move any existing pair before rerunning an example. The example `custom_path` defines geometry outside the kernel and exercises the same temporal interpolator and virtual scheduler as `LinearPath`. The `feed_programming` example changes feeds between moves, `mixed_programming` combines duration and feed with a stationary timed segment, and `rotary_feed` programs two continuous rotary axes in degrees per minute.
