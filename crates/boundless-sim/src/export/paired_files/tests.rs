@@ -3,7 +3,7 @@ use std::path::Path;
 
 use tempfile::tempdir;
 
-use super::{ExportPaths, begin_pair};
+use crate::export::destination::{ExportPaths, begin_pair};
 
 /**
  * Verify the companion path replaces the CSV extension and retains the parent.
@@ -114,4 +114,28 @@ fn does_not_leave_new_csv_after_a_companion_conflict() {
     assert!(!paths.csv.exists());
     assert_eq!(fs::read(&paths.metadata).unwrap(), b"outside writer");
     assert_eq!(fs::read_dir(directory.path()).unwrap().count(), 1);
+}
+
+/**
+ * Restore both previous files when the staged companion disappears during
+ * an explicit overwrite.
+ */
+#[test]
+fn restores_previous_pair_after_failed_overwrite() {
+    let directory = tempdir().unwrap();
+    let paths = ExportPaths::from_csv_path(&directory.path().join("trace.csv")).unwrap();
+    fs::write(&paths.csv, b"old trace").unwrap();
+    fs::write(&paths.metadata, b"old metadata").unwrap();
+    let _lock = begin_pair(&paths, true).unwrap();
+    let csv_stage = super::stage(directory.path(), b"new trace").unwrap();
+    let metadata_stage = super::stage(directory.path(), b"new metadata").unwrap();
+    let (file, missing_stage) = metadata_stage.into_parts();
+    drop(file);
+    fs::remove_file(&missing_stage).unwrap();
+    let unrelated_file = tempfile::tempfile_in(directory.path()).unwrap();
+    let metadata_stage = tempfile::NamedTempFile::from_parts(unrelated_file, missing_stage);
+
+    assert!(super::install_overwriting(&paths, csv_stage, metadata_stage).is_err());
+    assert_eq!(fs::read(&paths.csv).unwrap(), b"old trace");
+    assert_eq!(fs::read(&paths.metadata).unwrap(), b"old metadata");
 }
