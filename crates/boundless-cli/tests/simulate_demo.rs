@@ -17,6 +17,7 @@ fn demo_exports_multiple_movements() {
         "{}",
         String::from_utf8_lossy(&result.stderr)
     );
+    assert!(!String::from_utf8_lossy(&result.stdout).contains("Path length:"));
     let metadata: Value =
         serde_json::from_slice(&std::fs::read(directory.path().join("demo.meta.json")).unwrap())
             .unwrap();

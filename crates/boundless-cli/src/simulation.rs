@@ -26,7 +26,7 @@ pub fn execute(arguments: SimulationArguments) -> Result<SimulationResult, Box<d
         .cycle_time(arguments.cycle_time)
         .build()?;
     for movement in arguments.movements {
-        simulation.move_linear(movement.target, movement.duration)?;
+        simulation.move_linear(movement.target, movement.timing)?;
     }
     let trace = simulation.run()?;
     let paths: ExportPaths = trace

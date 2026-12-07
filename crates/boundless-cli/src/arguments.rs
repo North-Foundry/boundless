@@ -1,6 +1,6 @@
 use std::{path::PathBuf, time::Duration};
 
-use boundless_sdk::Scalar;
+use boundless_sdk::{FeedRate, FeedUnit, MotionTiming, Scalar};
 
 use crate::error::ArgumentError;
 use crate::options::{
@@ -29,22 +29,22 @@ pub struct SimulationArguments {
 }
 
 /**
- * Absolute target and duration for one simulated linear movement.
+ * Absolute target and requested timing for one simulated linear movement.
  */
 pub struct Movement {
     pub target: Vec<Scalar>,
-    pub duration: Duration,
+    pub timing: MotionTiming,
 }
 
 pub const HELP: &str = "Boundless simulation CLI\n\
 \n\
 USAGE:\n\
   boundless simulate demo --output <FILE> [--overwrite]\n\
-  boundless simulate linear --axes <A,B,...> --from <N,...> --to <N,...> \\\n      --duration-ms <N> --cycle-us <N> --output <FILE> [--overwrite]\n\
+  boundless simulate linear --axes <A,B,...> --from <N,...> --to <N,...> \\\n      (--duration-ms <N> | --feed <N> --feed-unit <UNIT>) --cycle-us <N> --output <FILE> [--overwrite]\n\
   boundless --help | --version\n\
 \n\
 Options accept both --name value and --name=value forms.\n\
-Negative and decimal coordinates are supported.";
+Linear feed units: mm/min, mm/s. Negative and decimal coordinates are supported.";
 
 /**
  * Parse top-level help, version, demo, and linear invocation forms.
@@ -87,15 +87,15 @@ fn parse_demo(tokens: &[String]) -> Result<Arguments, ArgumentError> {
         movements: vec![
             Movement {
                 target: vec![10.0, 10.0, 10.0],
-                duration: Duration::from_secs(2),
+                timing: Duration::from_secs(2).into(),
             },
             Movement {
                 target: vec![20.0, 10.0, 5.0],
-                duration: Duration::from_secs(1),
+                timing: Duration::from_secs(1).into(),
             },
             Movement {
                 target: vec![0.0, -5.0, 2.5],
-                duration: Duration::from_secs(2),
+                timing: Duration::from_secs(2).into(),
             },
         ],
         cycle_time: Duration::from_millis(1),
@@ -110,7 +110,16 @@ fn parse_demo(tokens: &[String]) -> Result<Arguments, ArgumentError> {
 fn parse_linear(tokens: &[String]) -> Result<Arguments, ArgumentError> {
     let options = parse_options(
         tokens,
-        &["axes", "from", "to", "duration-ms", "cycle-us", "output"],
+        &[
+            "axes",
+            "from",
+            "to",
+            "duration-ms",
+            "feed",
+            "feed-unit",
+            "cycle-us",
+            "output",
+        ],
     )?;
     let axes = split_names(required(&options, "axes")?, "axes")?;
     let initial_position = split_numbers(required(&options, "from")?, "from")?;
@@ -120,12 +129,58 @@ fn parse_linear(tokens: &[String]) -> Result<Arguments, ArgumentError> {
             "axes, from, and to must contain the same number of values".into(),
         ));
     }
-    let duration = duration_from(required(&options, "duration-ms")?, "duration-ms", 1_000_000)?;
+    let timing = match (
+        options.value("duration-ms"),
+        options.value("feed"),
+        options.value("feed-unit"),
+    ) {
+        (Some(_), Some(_), _) => {
+            return Err(ArgumentError(
+                "`--duration-ms` and `--feed` are mutually exclusive; provide exactly one".into(),
+            ));
+        }
+        (_, None, Some(_)) => {
+            return Err(ArgumentError(
+                "`--feed-unit` requires feed programming with `--feed`".into(),
+            ));
+        }
+        (None, None, None) => {
+            return Err(ArgumentError(
+                "provide exactly one of `--duration-ms` or `--feed`".into(),
+            ));
+        }
+        (Some(value), None, None) => duration_from(value, "duration-ms", 1_000_000)?.into(),
+        (None, Some(_), None) => {
+            return Err(ArgumentError("`--feed` requires `--feed-unit`".into()));
+        }
+        (None, Some(value), Some(unit)) => {
+            let unit = match unit {
+                "mm/min" => FeedUnit::MillimetersPerMinute,
+                "mm/s" => FeedUnit::MillimetersPerSecond,
+                "deg/min" | "deg/s" => {
+                    return Err(ArgumentError(format!(
+                        "angular feed unit `{unit}` is incompatible with the linear axes in this command"
+                    )));
+                }
+                _ => {
+                    return Err(ArgumentError(format!(
+                        "invalid feed unit `{unit}`; expected `mm/min`, `mm/s`, `deg/min`, or `deg/s`"
+                    )));
+                }
+            };
+            let value = value
+                .parse::<Scalar>()
+                .map_err(|_| ArgumentError("`--feed` must be a positive finite number".into()))?;
+            let feed = FeedRate::new(value, unit)
+                .map_err(|error| ArgumentError(format!("invalid `--feed` value: {error}")))?;
+            feed.into()
+        }
+    };
     let cycle_time = duration_from(required(&options, "cycle-us")?, "cycle-us", 1_000)?;
     Ok(Arguments::Simulate(SimulationArguments {
         axes,
         initial_position,
-        movements: vec![Movement { target, duration }],
+        movements: vec![Movement { target, timing }],
         cycle_time,
         output: required_path(&options, "output")?,
         overwrite: options.overwrite,

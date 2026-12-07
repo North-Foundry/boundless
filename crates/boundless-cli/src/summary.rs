@@ -1,4 +1,5 @@
 use crate::simulation::SimulationResult;
+use boundless_sdk::{MotionTiming, TraceMovement};
 
 /**
  * Format a concise deterministic summary from SDK trace metadata and samples.
@@ -27,8 +28,12 @@ pub fn format(result: &SimulationResult) -> String {
     };
     let cycle_time = DurationDisplay(metadata.cycle_time_ns());
     let duration = DurationDisplay(metadata.duration_ns());
+    let planning = match metadata.movements() {
+        [movement] => format_planning(movement),
+        _ => String::new(),
+    };
     format!(
-        "Boundless — Simulation completed\n\nAxes:               {axis_names}\nMovements:          {}\nCycle time:         {}\nSimulated duration: {}\nSamples:            {}\nFinal position:     {final_position}\nTrace:              {}\nMetadata:           {}",
+        "Boundless — Simulation completed\n\nAxes:               {axis_names}\n{planning}Movements:          {}\nCycle time:         {}\nSimulated duration: {}\nSamples:            {}\nFinal position:     {final_position}\nTrace:              {}\nMetadata:           {}",
         metadata.movement_count(),
         cycle_time,
         duration,
@@ -38,7 +43,50 @@ pub fn format(result: &SimulationResult) -> String {
     )
 }
 
+/**
+ * Display the requested timing and effective single-movement plan from the SDK.
+ */
+fn format_planning(movement: &TraceMovement) -> String {
+    let programming = match movement.timing() {
+        MotionTiming::Duration(_) => "Programming:        Duration".to_owned(),
+        MotionTiming::FeedRate(feed) => format!(
+            "Programming:        Feed rate\nRequested feed:     {} {}",
+            feed.value(),
+            feed.unit()
+        ),
+    };
+    let path_length = movement.path_length().map_or_else(
+        || "unavailable".to_owned(),
+        |length| format!("{} {}", length.value(), length.unit()),
+    );
+    let path_velocity = movement.path_velocity().map_or_else(
+        || "unavailable".to_owned(),
+        |velocity| format!("{} {}/s", velocity.value(), velocity.unit()),
+    );
+    format!(
+        "{programming}\nPath length:        {path_length}\nEffective duration: {}\nEffective path feed: {path_velocity}\n",
+        DurationSeconds(movement.duration_ns())
+    )
+}
+
 struct DurationDisplay(u64);
+
+struct DurationSeconds(u64);
+
+impl std::fmt::Display for DurationSeconds {
+    /**
+     * Display an effective movement duration as fractional seconds.
+     */
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let seconds = self.0 / 1_000_000_000;
+        let nanoseconds = self.0 % 1_000_000_000;
+        if nanoseconds == 0 {
+            return write!(formatter, "{seconds} s");
+        }
+        let fraction = format!("{nanoseconds:09}");
+        write!(formatter, "{seconds}.{} s", fraction.trim_end_matches('0'))
+    }
+}
 
 impl std::fmt::Display for DurationDisplay {
     /**

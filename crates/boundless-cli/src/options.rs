@@ -9,12 +9,21 @@ pub(crate) struct Options {
     pub(crate) overwrite: bool,
 }
 
+impl Options {
+    /**
+     * Return an optional parsed option value.
+     */
+    pub(crate) fn value(&self, name: &str) -> Option<&str> {
+        self.values.get(name).map(String::as_str)
+    }
+}
+
 /**
  * Parse equals-style and separate option values while preserving negative values.
  */
 pub(crate) fn parse_options(
     tokens: &[String],
-    required_names: &[&str],
+    allowed_names: &[&str],
 ) -> Result<Options, ArgumentError> {
     let mut result = Options {
         values: Default::default(),
@@ -36,7 +45,7 @@ pub(crate) fn parse_options(
                 ));
             }
             result.overwrite = true;
-        } else if required_names.contains(&name) {
+        } else if allowed_names.contains(&name) {
             let value = match inline {
                 Some(value) => value.to_owned(),
                 None => {
@@ -70,9 +79,7 @@ pub(crate) fn parse_options(
  */
 pub(crate) fn required<'a>(options: &'a Options, name: &str) -> Result<&'a str, ArgumentError> {
     options
-        .values
-        .get(name)
-        .map(String::as_str)
+        .value(name)
         .ok_or_else(|| ArgumentError(format!("missing required option `--{name}`")))
 }
 
