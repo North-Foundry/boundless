@@ -104,3 +104,28 @@ fn rejects_broken_external_paths() {
         Err(MotionError::NonFiniteCoordinate { index: 0 })
     ));
 }
+
+/**
+ * Preserve an exact progress ratio even when duration and elapsed time each
+ * exceed the exact integer range of binary64 coordinates.
+ */
+#[test]
+fn large_durations_preserve_exact_ratios() {
+    let space = AxisSpace::builder().linear("slide").build().unwrap();
+    let scale = (1_u64 << 54) as Scalar;
+    let path = LinearPath::new(
+        space.position([-3.0 * scale]).unwrap(),
+        space.position([scale]).unwrap(),
+    )
+    .unwrap();
+    let time_unit = (1_u64 << 53) + 1;
+    let movement =
+        TimedMovement::from_boxed(Box::new(path), Duration::from_nanos(4 * time_unit)).unwrap();
+    assert_eq!(
+        movement
+            .position_at(Duration::from_nanos(3 * time_unit))
+            .unwrap()
+            .as_slice(),
+        [0.0]
+    );
+}

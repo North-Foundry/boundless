@@ -2,7 +2,7 @@ use std::time::Duration;
 
 use boundless_math::Scalar;
 
-use super::path::sample_checked;
+use super::{path::sample_checked, progress::elapsed_progress};
 use crate::{AxisSpace, MotionError, Path, Position, validate_path_sample};
 
 /// A geometric path parameterized by a positive duration and external time.
@@ -19,17 +19,24 @@ impl TimedMovement {
      * owned path. An external implementation must keep its geometry fixed.
      */
     pub fn new(path: impl Path + 'static, duration: Duration) -> Result<Self, MotionError> {
+        Self::from_boxed(Box::new(path), duration)
+    }
+
+    /**
+     * Validate endpoints of a dynamically selected owned path.
+     */
+    pub fn from_boxed(path: Box<dyn Path>, duration: Duration) -> Result<Self, MotionError> {
         if duration.is_zero() {
             return Err(MotionError::ZeroDuration);
         }
         let axis_space = path.axis_space();
         let mut output = vec![0.0; axis_space.dimension()];
-        sample_checked(&path, 0.0, &mut output)?;
+        sample_checked(path.as_ref(), 0.0, &mut output)?;
         let start = axis_space.position(output.as_slice())?;
-        sample_checked(&path, 1.0, &mut output)?;
+        sample_checked(path.as_ref(), 1.0, &mut output)?;
         let target = axis_space.position(output)?;
         Ok(Self {
-            path: Box::new(path),
+            path,
             duration,
             start,
             target,
@@ -84,9 +91,8 @@ impl TimedMovement {
             };
             output.copy_from_slice(endpoint.as_slice());
         } else {
-            let ratio = elapsed.as_nanos() as Scalar / self.duration.as_nanos() as Scalar;
-            // Keep a rounded interior time distinct from the final endpoint.
-            sample_checked(self.path.as_ref(), ratio.min(1.0_f64.next_down()), output)?;
+            let progress = elapsed_progress(elapsed, self.duration);
+            sample_checked(self.path.as_ref(), progress, output)?;
         }
         Ok(())
     }

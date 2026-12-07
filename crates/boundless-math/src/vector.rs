@@ -1,4 +1,4 @@
-use crate::scalar::{finite_result, require_dimension, validate_components};
+use crate::scalar::{finite_result, require_dimension, validate_components, zero_components};
 use crate::{MathError, Scalar, Tolerance};
 
 /// A finite displacement or direction with a positive runtime dimension.
@@ -19,7 +19,7 @@ impl Vector {
      * Return a zero displacement of the given positive dimension.
      */
     pub fn zero(dimension: usize) -> Result<Self, MathError> {
-        Self::new(vec![0.0; dimension])
+        zero_components(dimension).map(Self)
     }
 
     /**

@@ -1,6 +1,7 @@
 mod error;
 mod linear_path;
 mod path;
+mod progress;
 mod timed_movement;
 
 pub use error::MotionError;

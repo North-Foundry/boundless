@@ -22,14 +22,20 @@ pub fn interpolate_component(
             if start == target {
                 return Ok(start);
             }
-            let difference = target - start;
-            let value = if !difference.is_finite() {
-                // A finite convex combination can have an overflowing difference.
-                start * (1.0 - progress) + target * progress
-            } else if progress <= 0.5 {
-                difference.mul_add(progress, start)
+            let value = if start.is_sign_negative() != target.is_sign_negative() {
+                // Subtraction across zero can overflow or lose a small residual.
+                if progress == 0.5 {
+                    (start + target) * 0.5
+                } else {
+                    start * (1.0 - progress) + target * progress
+                }
             } else {
-                (-difference).mul_add(1.0 - progress, target)
+                let difference = target - start;
+                if progress <= 0.5 {
+                    difference.mul_add(progress, start)
+                } else {
+                    (-difference).mul_add(1.0 - progress, target)
+                }
             };
             finite_result(value).map(|value| value.clamp(start.min(target), start.max(target)))
         }
@@ -68,4 +74,19 @@ pub(crate) fn finite_result(value: Scalar) -> Result<Scalar, MathError> {
         return Err(MathError::NonFiniteResult);
     }
     Ok(value)
+}
+
+/**
+ * Allocate validated positive-dimensional storage initialized to zero.
+ */
+pub(crate) fn zero_components(dimension: usize) -> Result<Vec<Scalar>, MathError> {
+    if dimension == 0 {
+        return Err(MathError::InvalidDimension);
+    }
+    let mut components = Vec::new();
+    components
+        .try_reserve_exact(dimension)
+        .map_err(|_| MathError::AllocationFailed { dimension })?;
+    components.resize(dimension, 0.0);
+    Ok(components)
 }

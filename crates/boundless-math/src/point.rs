@@ -1,4 +1,4 @@
-use crate::scalar::{finite_result, require_dimension, validate_components};
+use crate::scalar::{finite_result, require_dimension, validate_components, zero_components};
 use crate::{MathError, Scalar, Tolerance, Vector, interpolate_component};
 
 /// A finite position in a positive-dimensional affine space.
@@ -19,7 +19,7 @@ impl Point {
      * Construct the origin in the specified positive dimension.
      */
     pub fn origin(dimension: usize) -> Result<Self, MathError> {
-        Self::new(vec![0.0; dimension])
+        zero_components(dimension).map(Self)
     }
 
     /**

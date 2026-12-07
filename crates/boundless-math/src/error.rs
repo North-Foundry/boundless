@@ -5,6 +5,8 @@ use thiserror::Error;
 pub enum MathError {
     #[error("dimension must be positive")]
     InvalidDimension,
+    #[error("could not allocate storage for dimension {dimension}")]
+    AllocationFailed { dimension: usize },
     #[error("expected dimension {expected}, received {actual}")]
     DimensionMismatch { expected: usize, actual: usize },
     #[error("inputs must be finite")]

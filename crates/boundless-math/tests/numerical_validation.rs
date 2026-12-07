@@ -84,3 +84,25 @@ fn extreme_finite_values() {
             .matches(-Scalar::MAX, Scalar::MAX)
     );
 }
+
+/**
+ * Preserve small midpoint residuals between large opposite-sign coordinates.
+ */
+#[test]
+fn preserves_a_cancelling_midpoint() {
+    let start = Point::new([1e16]).unwrap();
+    let target = Point::new([-9_999_999_999_999_998.0]).unwrap();
+    assert_eq!(start.interpolate(&target, 0.5).unwrap().as_slice(), [1.0]);
+    assert_eq!(target.interpolate(&start, 0.5).unwrap().as_slice(), [1.0]);
+}
+
+/**
+ * Reject impossible allocation capacities without panicking.
+ */
+#[test]
+fn rejects_unrepresentable_dimensions() {
+    let dimension = usize::MAX;
+    let expected = MathError::AllocationFailed { dimension };
+    assert_eq!(Vector::zero(dimension), Err(expected.clone()));
+    assert_eq!(Point::origin(dimension), Err(expected));
+}
