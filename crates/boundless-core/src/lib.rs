@@ -9,10 +9,8 @@ pub use axes::{
 
 mod motion;
 
-pub use motion::{LinearPath, MotionError, Path, TimedMovement, validate_path_sample};
-
-pub use motion::{FeedRate, FeedRateError, FeedUnit, MotionTiming};
-
-pub use motion::{EuclideanMetric, MetricError, PathLength, PathMetric};
-
-pub use motion::{MotionPlanner, PlanningError};
+pub use motion::{
+    CommandedVelocity, EuclideanMetric, FeedRate, FeedRateError, FeedUnit, LinearPath, MetricError,
+    MotionError, MotionPlanner, MotionTiming, Path, PathLength, PathMetric, PathVelocity,
+    PlanningError, TimedMovement, validate_path_sample,
+};

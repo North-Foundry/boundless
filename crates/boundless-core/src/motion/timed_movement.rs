@@ -4,8 +4,8 @@ use boundless_math::Scalar;
 
 use super::{path::sample_checked, progress::elapsed_progress};
 use crate::{
-    AxisSpace, LinearPath, MotionError, MotionTiming, Path, PathLength, Position,
-    validate_path_sample,
+    AxisSpace, CommandedVelocity, EuclideanMetric, LinearPath, MotionError, MotionTiming, Path,
+    PathLength, PathMetric, Position, validate_path_sample,
 };
 
 /// A geometric path parameterized by a positive duration and external time.
@@ -14,6 +14,7 @@ pub struct TimedMovement {
     duration: Duration,
     timing: MotionTiming,
     path_length: Option<PathLength>,
+    commanded_velocity: Option<CommandedVelocity>,
     start: Position,
     target: Position,
 }
@@ -36,10 +37,20 @@ impl TimedMovement {
         timing: MotionTiming,
         path_length: Option<PathLength>,
     ) -> Result<Self, MotionError> {
-        let mut movement = Self::new(path, duration)?;
-        movement.timing = timing;
-        movement.path_length = path_length;
-        Ok(movement)
+        if duration.is_zero() {
+            return Err(MotionError::ZeroDuration);
+        }
+        let (start, target) = path.endpoints();
+        let start = start.clone();
+        let target = target.clone();
+        Ok(Self::from_validated(
+            Box::new(path),
+            duration,
+            timing,
+            start,
+            target,
+            path_length,
+        ))
     }
 
     /**
@@ -55,14 +66,44 @@ impl TimedMovement {
         let start = axis_space.position(output.as_slice())?;
         sample_checked(path.as_ref(), 1.0, &mut output)?;
         let target = axis_space.position(output)?;
-        Ok(Self {
+        let path_length = if path.has_linear_progress() {
+            EuclideanMetric.linear_length(&start, &target).ok()
+        } else {
+            None
+        };
+        Ok(Self::from_validated(
             path,
             duration,
-            timing: duration.into(),
-            path_length: None,
+            duration.into(),
             start,
             target,
-        })
+            path_length,
+        ))
+    }
+
+    /**
+     * Assemble validated execution and compute optional velocity diagnostics.
+     */
+    fn from_validated(
+        path: Box<dyn Path>,
+        duration: Duration,
+        timing: MotionTiming,
+        start: Position,
+        target: Position,
+        path_length: Option<PathLength>,
+    ) -> Self {
+        let commanded_velocity = path
+            .has_linear_progress()
+            .then(|| CommandedVelocity::linear(&start, &target, duration, path_length.as_ref()));
+        Self {
+            path,
+            duration,
+            timing,
+            path_length,
+            commanded_velocity,
+            start,
+            target,
+        }
     }
 
     /**
@@ -91,6 +132,14 @@ impl TimedMovement {
      */
     pub fn path_length(&self) -> Option<&PathLength> {
         self.path_length.as_ref()
+    }
+
+    /**
+     * Borrow the constant analytical interior velocity, when the geometry
+     * declares affine progress. Boundary velocity is left to the caller.
+     */
+    pub fn commanded_velocity(&self) -> Option<&CommandedVelocity> {
+        self.commanded_velocity.as_ref()
     }
 
     /**

@@ -82,7 +82,7 @@ fn diagonal_feed_rounds_up_and_samples_from_original_endpoints() {
     assert_eq!(movement.position_at(Duration::ZERO).unwrap(), start);
     assert_eq!(movement.position_at(movement.duration()).unwrap(), target);
     let first_second = movement.position_at(Duration::from_secs(1)).unwrap();
-    assert!((first_second.coordinate("X").unwrap() - 5.071_067_808_865_475).abs() < 1e-8);
+    assert!((first_second.coordinate("X").unwrap() - 5.071_067_808_730_950).abs() < 1e-12);
 }
 
 /**

@@ -10,6 +10,14 @@ pub trait Path {
     fn axis_space(&self) -> &AxisSpace;
 
     /**
+     * Report whether every coordinate is affine in progress between the
+     * sampled endpoints. Override only if this holds across the entire path.
+     */
+    fn has_linear_progress(&self) -> bool {
+        false
+    }
+
+    /**
      * Write every coordinate in axis-space order for finite progress in [0, 1].
      * Reject invalid progress, an incorrect slice length, or a non-finite result.
      * Return the exact start and target coordinates at progress zero and one.

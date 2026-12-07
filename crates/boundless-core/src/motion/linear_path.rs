@@ -37,6 +37,13 @@ impl Path for LinearPath {
     }
 
     /**
+     * Report the affine progress law of this straight path.
+     */
+    fn has_linear_progress(&self) -> bool {
+        true
+    }
+
+    /**
      * Sample each axis from its stored endpoints using the same normalized
      * progress. Preserve the exact coordinates at progress zero and one.
      */
