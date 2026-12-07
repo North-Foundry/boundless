@@ -4,6 +4,7 @@ members = [
     "crates/boundless-core",
     "crates/boundless-sim",
     "crates/boundless-sdk",
+    "crates/boundless-cli",
 ]
 resolver = "3"
 

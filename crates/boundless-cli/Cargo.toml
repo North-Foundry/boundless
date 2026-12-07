@@ -1,0 +1,17 @@
+[package]
+name = "boundless-cli"
+description = "Command-line runner for Boundless simulations"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+
+[[bin]]
+name = "boundless"
+path = "src/main.rs"
+
+[dependencies]
+boundless-sdk.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
+tempfile.workspace = true
