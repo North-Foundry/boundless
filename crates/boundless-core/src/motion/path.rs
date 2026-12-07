@@ -1,0 +1,58 @@
+use boundless_math::Scalar;
+
+use crate::{AxisSpace, MotionError};
+
+/// A deterministic geometric path in a fixed, ordered abstract axis space.
+pub trait Path {
+    /**
+     * Return the immutable axis space used for every sample of this path.
+     */
+    fn axis_space(&self) -> &AxisSpace;
+
+    /**
+     * Write every coordinate in axis-space order for finite progress in [0, 1].
+     * Reject invalid progress, an incorrect slice length, or a non-finite result.
+     * Return the exact start and target coordinates at progress zero and one.
+     * The caller must discard the output if an error is returned.
+     */
+    fn sample(&self, progress: Scalar, output: &mut [Scalar]) -> Result<(), MotionError>;
+}
+
+/**
+ * Check normalized progress and output slice length for a path implementation.
+ */
+pub fn validate_path_sample(
+    axis_space: &AxisSpace,
+    progress: Scalar,
+    output: &[Scalar],
+) -> Result<(), MotionError> {
+    if !(0.0..=1.0).contains(&progress) {
+        return Err(MotionError::InvalidProgress(progress));
+    }
+    let expected = axis_space.dimension();
+    if output.len() != expected {
+        return Err(MotionError::OutputDimension {
+            expected,
+            actual: output.len(),
+        });
+    }
+    Ok(())
+}
+
+/**
+ * Call a path after clearing the buffer, detecting unwritten and non-finite
+ * coordinates even when a custom implementation reports success.
+ */
+pub(super) fn sample_checked(
+    path: &dyn Path,
+    progress: Scalar,
+    output: &mut [Scalar],
+) -> Result<(), MotionError> {
+    validate_path_sample(path.axis_space(), progress, output)?;
+    output.fill(Scalar::NAN);
+    path.sample(progress, output)?;
+    if let Some(index) = output.iter().position(|coordinate| !coordinate.is_finite()) {
+        return Err(MotionError::NonFiniteCoordinate { index });
+    }
+    Ok(())
+}

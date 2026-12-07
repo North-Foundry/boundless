@@ -1,0 +1,102 @@
+use std::time::Duration;
+
+use boundless_math::Scalar;
+
+use super::path::sample_checked;
+use crate::{AxisSpace, MotionError, Path, Position, validate_path_sample};
+
+/// A geometric path parameterized by a positive duration and external time.
+pub struct TimedMovement {
+    path: Box<dyn Path>,
+    duration: Duration,
+    start: Position,
+    target: Position,
+}
+
+impl TimedMovement {
+    /**
+     * Validate the duration and both geometric endpoints before storing an
+     * owned path. An external implementation must keep its geometry fixed.
+     */
+    pub fn new(path: impl Path + 'static, duration: Duration) -> Result<Self, MotionError> {
+        if duration.is_zero() {
+            return Err(MotionError::ZeroDuration);
+        }
+        let axis_space = path.axis_space();
+        let mut output = vec![0.0; axis_space.dimension()];
+        sample_checked(&path, 0.0, &mut output)?;
+        let start = axis_space.position(output.as_slice())?;
+        sample_checked(&path, 1.0, &mut output)?;
+        let target = axis_space.position(output)?;
+        Ok(Self {
+            path: Box::new(path),
+            duration,
+            start,
+            target,
+        })
+    }
+
+    /**
+     * Return the immutable definitions validated at construction.
+     */
+    pub fn axis_space(&self) -> &AxisSpace {
+        self.start.axis_space()
+    }
+
+    /**
+     * Return the full positive movement duration.
+     */
+    pub fn duration(&self) -> Duration {
+        self.duration
+    }
+
+    /**
+     * Borrow the validated absolute position at elapsed time zero.
+     */
+    pub fn start(&self) -> &Position {
+        &self.start
+    }
+
+    /**
+     * Borrow the validated absolute position at the full duration.
+     */
+    pub fn target(&self) -> &Position {
+        &self.target
+    }
+
+    /**
+     * Write a position for an explicitly supplied elapsed time in
+     * [zero, duration]. The buffer must match the movement axis dimension.
+     */
+    pub fn sample(&self, elapsed: Duration, output: &mut [Scalar]) -> Result<(), MotionError> {
+        if elapsed > self.duration {
+            return Err(MotionError::ElapsedOutOfRange {
+                elapsed,
+                duration: self.duration,
+            });
+        }
+        if elapsed.is_zero() || elapsed == self.duration {
+            validate_path_sample(self.axis_space(), 0.0, output)?;
+            let endpoint = if elapsed.is_zero() {
+                &self.start
+            } else {
+                &self.target
+            };
+            output.copy_from_slice(endpoint.as_slice());
+        } else {
+            let ratio = elapsed.as_nanos() as Scalar / self.duration.as_nanos() as Scalar;
+            // Keep a rounded interior time distinct from the final endpoint.
+            sample_checked(self.path.as_ref(), ratio.min(1.0_f64.next_down()), output)?;
+        }
+        Ok(())
+    }
+
+    /**
+     * Return an absolute position associated with this movement's axis space.
+     */
+    pub fn position_at(&self, elapsed: Duration) -> Result<Position, MotionError> {
+        let mut output = vec![0.0; self.axis_space().dimension()];
+        self.sample(elapsed, &mut output)?;
+        Ok(self.axis_space().position(output)?)
+    }
+}

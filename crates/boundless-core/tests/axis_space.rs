@@ -151,4 +151,12 @@ fn validates_empty_spaces_and_custom_units() {
         AxisUnit::custom("ticks/s,"),
         Ok(AxisUnit::Custom("ticks/s,".into()))
     );
+    let invalid_direct_unit = AxisSpace::builder()
+        .axis(AxisConfig::new(
+            "Q",
+            AxisKind::Generic,
+            AxisUnit::Custom(String::new()),
+        ))
+        .build();
+    assert_eq!(invalid_direct_unit, Err(AxisError::InvalidUnitSymbol));
 }

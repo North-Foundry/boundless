@@ -6,3 +6,7 @@ mod axes;
 pub use axes::{
     AxisConfig, AxisError, AxisId, AxisKind, AxisSpace, AxisSpaceBuilder, AxisUnit, Position,
 };
+
+mod motion;
+
+pub use motion::{LinearPath, MotionError, Path, TimedMovement, validate_path_sample};
