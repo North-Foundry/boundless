@@ -1,0 +1,7 @@
+# Mathematics
+
+`Scalar` is native `f64`. Points are affine positions and vectors are displacements. Both store a positive, runtime-defined number of finite components in immutable, ordered storage. Dimension-sensitive operations reject mismatches. Vector addition, subtraction, scaling, division, dot products, norms and normalization operate independently of coordinate units. Points support displacement, translation, distance and linear interpolation.
+
+Norms use successive hypotenuse calculations to avoid directly squaring large or small components. Normalization first scales by the largest magnitude. The dot product accumulates in component order and can lose precision from cancellation or reject overflowing partial sums. Binary64 rounding and underflow still apply. Interpolation preserves exact endpoints and supports finite convex combinations when endpoint subtraction overflows.
+
+Use exact equality for exact comparisons and `Tolerance::new(absolute, relative)` for approximate ones. Each pair of components may differ by at most the larger of the absolute tolerance and the relative tolerance times the larger component magnitude. Tolerances are finite and nonnegative. Non-finite scalar inputs never approximately compare equal.
