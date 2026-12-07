@@ -15,3 +15,6 @@ pub use timing::{FeedRate, FeedRateError, FeedUnit, MotionTiming};
 
 mod metric;
 pub use metric::{EuclideanMetric, MetricError, PathLength, PathMetric};
+
+mod planning;
+pub use planning::{MotionPlanner, PlanningError};

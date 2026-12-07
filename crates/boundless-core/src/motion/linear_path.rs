@@ -19,6 +19,13 @@ impl LinearPath {
         }
         Ok(Self { start, target })
     }
+
+    /**
+     * Borrow the validated endpoints for linear planning.
+     */
+    pub(super) fn endpoints(&self) -> (&Position, &Position) {
+        (&self.start, &self.target)
+    }
 }
 
 impl Path for LinearPath {

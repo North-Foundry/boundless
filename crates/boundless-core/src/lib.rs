@@ -14,3 +14,5 @@ pub use motion::{LinearPath, MotionError, Path, TimedMovement, validate_path_sam
 pub use motion::{FeedRate, FeedRateError, FeedUnit, MotionTiming};
 
 pub use motion::{EuclideanMetric, MetricError, PathLength, PathMetric};
+
+pub use motion::{MotionPlanner, PlanningError};

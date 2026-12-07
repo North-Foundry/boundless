@@ -3,12 +3,17 @@ use std::time::Duration;
 use boundless_math::Scalar;
 
 use super::{path::sample_checked, progress::elapsed_progress};
-use crate::{AxisSpace, MotionError, Path, Position, validate_path_sample};
+use crate::{
+    AxisSpace, LinearPath, MotionError, MotionTiming, Path, PathLength, Position,
+    validate_path_sample,
+};
 
 /// A geometric path parameterized by a positive duration and external time.
 pub struct TimedMovement {
     path: Box<dyn Path>,
     duration: Duration,
+    timing: MotionTiming,
+    path_length: Option<PathLength>,
     start: Position,
     target: Position,
 }
@@ -20,6 +25,21 @@ impl TimedMovement {
      */
     pub fn new(path: impl Path + 'static, duration: Duration) -> Result<Self, MotionError> {
         Self::from_boxed(Box::new(path), duration)
+    }
+
+    /**
+     * Retain the timing request and measurement alongside validated execution.
+     */
+    pub(super) fn from_plan(
+        path: LinearPath,
+        duration: Duration,
+        timing: MotionTiming,
+        path_length: Option<PathLength>,
+    ) -> Result<Self, MotionError> {
+        let mut movement = Self::new(path, duration)?;
+        movement.timing = timing;
+        movement.path_length = path_length;
+        Ok(movement)
     }
 
     /**
@@ -38,6 +58,8 @@ impl TimedMovement {
         Ok(Self {
             path,
             duration,
+            timing: duration.into(),
+            path_length: None,
             start,
             target,
         })
@@ -55,6 +77,20 @@ impl TimedMovement {
      */
     pub fn duration(&self) -> Duration {
         self.duration
+    }
+
+    /**
+     * Return the original programming request used to construct the movement.
+     */
+    pub fn timing(&self) -> MotionTiming {
+        self.timing
+    }
+
+    /**
+     * Borrow the measured path length, if available.
+     */
+    pub fn path_length(&self) -> Option<&PathLength> {
+        self.path_length.as_ref()
     }
 
     /**
