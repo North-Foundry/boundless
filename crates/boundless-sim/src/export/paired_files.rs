@@ -1,10 +1,10 @@
 use std::fs;
-use std::io::{self, Write};
+use std::io;
 use std::path::{Path, PathBuf};
 
 use tempfile::NamedTempFile;
 
-use super::destination::{ExportLock, ExportPaths, parent_directory};
+use super::destination::{ExportLock, ExportPaths};
 use super::error::ExportError;
 
 /**
@@ -13,27 +13,15 @@ use super::error::ExportError;
 pub(super) fn commit_pair(
     paths: &ExportPaths,
     csv_stage: NamedTempFile,
-    metadata: &[u8],
+    metadata_stage: NamedTempFile,
     overwrite: bool,
     _lock: ExportLock,
 ) -> Result<(), ExportError> {
-    let metadata_stage = stage(parent_directory(&paths.csv), metadata)?;
     if overwrite {
         install_overwriting(paths, csv_stage, metadata_stage)
     } else {
         install_new(paths, csv_stage, metadata_stage)
     }
-}
-
-/**
- * Write and flush a temporary sibling so final installation stays on the
- * same filesystem as its destination.
- */
-fn stage(parent: &Path, contents: &[u8]) -> Result<NamedTempFile, ExportError> {
-    let mut file = NamedTempFile::new_in(parent)?;
-    file.write_all(contents)?;
-    file.as_file().sync_all()?;
-    Ok(file)
 }
 
 /**

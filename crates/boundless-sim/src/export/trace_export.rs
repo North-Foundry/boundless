@@ -41,8 +41,14 @@ impl Trace {
             writer.flush()?;
         }
         csv_stage.as_file().sync_all()?;
-        let metadata_payload = super::metadata::encode(self)?;
-        commit_pair(&paths, csv_stage, &metadata_payload, overwrite, lock)?;
+        let mut metadata_stage = NamedTempFile::new_in(parent)?;
+        {
+            let mut writer = BufWriter::new(metadata_stage.as_file_mut());
+            super::metadata::write(self, &mut writer)?;
+            writer.flush()?;
+        }
+        metadata_stage.as_file().sync_all()?;
+        commit_pair(&paths, csv_stage, metadata_stage, overwrite, lock)?;
         Ok(paths)
     }
 }

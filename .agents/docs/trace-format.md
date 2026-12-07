@@ -33,6 +33,6 @@ Version 1 metadata had the same trace-level timing and axis fields, but used `fo
 
 ## File export
 
-Export creates missing parent directories and stages both outputs in the destination directory. The CSV is streamed to its staging file. By default either existing output prevents replacement. Explicit overwrite permits replacement of regular files. An active export reserves its directory with an ephemeral `.boundless-export.lock` directory. A process interrupted during export can leave this directory or recovery files behind. Remove the lock only after confirming that no exporter is active.
+Export creates missing parent directories and stages both outputs in the destination directory. Both CSV and JSON are streamed to their staging files. JSON emits an axis or movement record at a time. By default either existing output prevents replacement. Explicit overwrite permits replacement of regular files. An active export reserves its directory with an ephemeral `.boundless-export.lock` directory. A process interrupted during export can leave this directory or recovery files behind. Remove the lock only after confirming that no exporter is active.
 
 The pair uses separate filesystem operations. Recoverable install failures trigger cleanup or restoration of prior outputs. A crash or outside filesystem change can interrupt installation or recovery.

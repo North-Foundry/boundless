@@ -12,6 +12,9 @@ pub struct TraceMetadata {
     movements: Box<[TraceMovement]>,
 }
 
+// All scalar fields in movement metadata are validated as finite by the core.
+impl Eq for TraceMetadata {}
+
 impl TraceMetadata {
     /**
      * Preserve the completed simulation's axis order, timing and counts.

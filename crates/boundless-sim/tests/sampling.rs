@@ -146,20 +146,31 @@ fn feed_programmed_move_uses_planned_duration() {
         .linear("Y")
         .build()
         .unwrap();
-    let mut simulation = Simulation::builder()
-        .axis_space(space)
-        .initial_position([0.0, 0.0])
-        .cycle_time(Duration::from_millis(500))
-        .build()
-        .unwrap();
-    simulation
-        .move_linear(
-            [12.0, 16.0],
-            FeedRate::millimeters_per_second(10.0).unwrap(),
-        )
-        .unwrap();
-
-    let trace = simulation.run().unwrap();
+    let run_at_cycle = |cycle_time| {
+        let mut simulation = Simulation::builder()
+            .axis_space(space.clone())
+            .initial_position([0.0, 0.0])
+            .cycle_time(cycle_time)
+            .build()
+            .unwrap();
+        simulation
+            .move_linear(
+                [12.0, 16.0],
+                FeedRate::millimeters_per_second(10.0).unwrap(),
+            )
+            .unwrap();
+        simulation.run().unwrap()
+    };
+    let trace = run_at_cycle(Duration::from_millis(500));
+    let faster_grid = run_at_cycle(Duration::from_millis(250));
+    assert_ne!(
+        trace.samples()[1].time_ns(),
+        faster_grid.samples()[1].time_ns()
+    );
+    assert_eq!(
+        trace.samples()[1].commanded_velocity(),
+        faster_grid.samples()[1].commanded_velocity()
+    );
     assert_eq!(trace.metadata().duration_ns(), 2_000_000_000);
     assert_eq!(trace.metadata().sample_count(), 5);
     assert!(trace.samples()[0].commanded_velocity().is_none());
