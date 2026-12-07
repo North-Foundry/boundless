@@ -1,0 +1,16 @@
+# Project instructions
+
+This is the single project instruction entry point. Read the applicable documents in `.agents/docs/` before making changes, and keep those documents and this index synchronized.
+
+- [project.md](.agents/docs/project.md) — purpose, current scope, capabilities, and direction.
+- [architecture.md](.agents/docs/architecture.md) — crate responsibilities, dependencies, and execution flow.
+- [code-style.md](.agents/docs/code-style.md) — Rust source organization, naming, documentation, and error handling.
+- [mathematics.md](.agents/docs/mathematics.md) — numerical types, vectors, points, operations, validation, and tolerances.
+- [axes.md](.agents/docs/axes.md) — axis identity, kinds, ordering, spaces, and positions.
+- [motion.md](.agents/docs/motion.md) — geometric paths, temporal interpolation, extension contracts, and limits.
+- [simulation.md](.agents/docs/simulation.md) — virtual time, movements, sampling, and deterministic execution.
+- [trace-format.md](.agents/docs/trace-format.md) — trace records, CSV, metadata, timestamps, and versioning.
+- [sdk.md](.agents/docs/sdk.md) — public Rust API, extensions, integration, and examples.
+- [testing.md](.agents/docs/testing.md) — test organization, required coverage, and verification commands.
+- [roadmap.md](.agents/docs/roadmap.md) — completed work, current functionality, deferred work, and next increments.
+- [commits.md](.agents/docs/commits.md) — Conventional Commits and incremental change workflow.
