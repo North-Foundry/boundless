@@ -3,10 +3,9 @@
 **Boundless — An extensible CNC motion kernel written in Rust.**
 
 Boundless is North Foundry's hardware-independent foundation for CNC, EDM,
-robotics, scientific instruments, and precision positioning. The initial
-version provides dynamic-dimensional mathematics, configurable axes, geometric
-and temporal interpolation, deterministic simulation, and CSV traces with JSON
-metadata. External Rust applications can add their own geometric paths.
+robotics, scientific instruments, and precision positioning. It provides dynamic-dimensional mathematics, configurable
+axes, duration and feed programming, deterministic simulation, and CSV traces
+with JSON metadata and analytical commanded velocities. External Rust applications can add their own geometric paths.
 
 **This simulation-only foundation must never directly control physical machinery.**
 
@@ -15,15 +14,16 @@ metadata. External Rust applications can add their own geometric paths.
 | Crate | Responsibility |
 | --- | --- |
 | `boundless-math` | Runtime-dimensional affine points and vectors, finite arithmetic and explicit tolerances |
-| `boundless-core` | Axis spaces, absolute positions, geometric paths and interpolation driven by elapsed time |
+| `boundless-core` | Axis spaces, absolute positions, geometric paths, path metrics, motion planning and interpolation driven by elapsed time |
 | `boundless-sim` | Virtual execution, movement sequencing, time-ordered samples and trace export |
 | `boundless-sdk` | Public facade, prelude, extension API and runnable examples |
 | `boundless-cli` | The `boundless` simulation command, built on the SDK |
 
-The application supplies geometry and duration. Core maps elapsed time to
-geometric progress, and the simulator drives core on a global cycle grid with
-additional samples at exact movement endpoints. Linear, rotary and generic
-axes share progress while keeping their own units.
+The application supplies geometry and a duration or requested feed. The core
+planner measures linear paths for feed programming and supplies the executable
+duration to `TimedMovement`. The simulator uses a global cycle grid and samples
+every exact endpoint. Linear, rotary and generic axes share geometric progress
+while keeping their own units.
 
 ## Getting started
 
@@ -34,12 +34,15 @@ build and run the CLI with these commands.
 cargo build --workspace --all-features --locked
 cargo run -p boundless-cli -- simulate demo --output output/trace.csv
 cargo run -p boundless-cli -- simulate linear --axes X,Y,Z --from 0,0,0 --to 10,20,30 --duration-ms 2000 --cycle-us 1000 --output output/linear.csv
+cargo run -p boundless-cli -- simulate linear --axes X,Y --from 0,0 --to 10,10 --feed 600 --feed-unit mm/min --cycle-us 1000 --output output/feed.csv
 cargo run -p boundless-cli -- --help
 ```
 
 The executable is available as `target/debug/boundless` (`boundless.exe` on
 Windows). The configurable command accepts a comma-separated list of linear
-axes of any positive length and decimal or negative coordinates. Output
+axes of any positive length and decimal or negative coordinates. Use either
+`--duration-ms` or `--feed` with `--feed-unit mm/min` or `--feed-unit mm/s`.
+The SDK also accepts `deg/min` and `deg/s` for rotary spaces. Output
 directories are created as needed. Pass `--overwrite` to replace existing
 trace outputs.
 
@@ -78,6 +81,9 @@ cargo run -p boundless-sdk --example linear_3d
 cargo run -p boundless-sdk --example sequential_movements
 cargo run -p boundless-sdk --example multidimensional_axes
 cargo run -p boundless-sdk --example custom_path
+cargo run -p boundless-sdk --example feed_programming
+cargo run -p boundless-sdk --example mixed_programming
+cargo run -p boundless-sdk --example rotary_feed
 ```
 
 Each example writes a distinct CSV and companion JSON file in `output/`.
@@ -85,28 +91,32 @@ Move the existing output pair before rerunning an example.
 
 ## Trace output
 
-The three-axis CLI command above produces these initial CSV rows.
+The feed command above traces a `14.142135623730951 mm` path in
+`1414213563 ns`. The companion JSON records the original `600 mm/min`
+request, executable timing, and velocity units. Interior axis velocities are
+about `7.07106781 mm/s` each. The effective path velocity is about `10 mm/s`.
 
 ```csv
-sample,time_ns,movement_index,X.position,Y.position,Z.position
-0,0,,0,0,0
-1,1000000,0,0.005,0.01,0.015
-2,2000000,0,0.01,0.02,0.03
+sample,time_ns,movement_index,X.position,Y.position,X.velocity,Y.velocity,path.velocity
+0,0,,0,0,,,
+1415,1414213563,0,10,10,,,
 ```
 
-The last row is `2000,2000000000,0,10,20,30`. The companion
-`output/linear.meta.json` contains format version `1`, cycle time
-`1000000`, duration `2000000000`, sample count `2001`, movement count
-`1` and three ordered linear axis definitions with units `mm`. See the
-[version-one file contract](.agents/docs/trace-format.md).
+The two rows shown are the initial and final samples. Trace v2 preserves the
+position columns and appends the axis and path velocity columns. Empty
+velocity fields denote unavailable values, including at movement boundaries.
+See the [trace file contract](.agents/docs/trace-format.md).
 
 ## Current limits
 
-Trace coordinates are ideal commands. Rotary coordinates are continuous and
-mixed-unit axis spaces have no implicit physical metric. Movement boundaries
-can have velocity discontinuities. The kernel provides geometry and explicit
-time parameterization. Physical feedback, hardware integration, real-time
-execution, G-code, kinematics and feed-rate planning are outside this release.
+Trace coordinates and velocities are ideal commands. The default metric
+supports homogeneous millimeter or degree axes. Degree lengths are distances
+in continuous rotary coordinate space. Duration programming also supports
+generic, mixed-unit, and custom paths. Feed programming requires a measurable
+nonzero linear path. The planner rounds the measured length-to-feed ratio
+upward to integer nanoseconds. The constant-progress law permits velocity
+discontinuities. Acceleration planning, real-time execution, hardware
+integration, G-code, and machine kinematics remain outside this milestone.
 
 ## Development
 
@@ -117,6 +127,7 @@ cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
 cargo test --workspace --all-targets --all-features --locked
 cargo test --workspace --doc --all-features --locked
 cargo build --workspace --all-features --locked
+cargo check -p boundless-sdk --no-default-features --all-targets --locked
 cargo test -p boundless-sdk --no-default-features --locked
 ```
 
