@@ -1,0 +1,18 @@
+[package]
+name = "boundless-sdk"
+description = "Public Rust API for the Boundless motion kernel"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+
+[features]
+default = ["simulation"]
+simulation = ["dep:boundless-sim"]
+
+[dependencies]
+boundless-math.workspace = true
+boundless-core.workspace = true
+boundless-sim = { workspace = true, optional = true }
+
+[dev-dependencies]
+tempfile.workspace = true

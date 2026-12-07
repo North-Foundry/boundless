@@ -24,6 +24,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "boundless-sdk"
+version = "0.1.0"
+dependencies = [
+ "boundless-core",
+ "boundless-math",
+ "boundless-sim",
+ "tempfile",
+]
+
+[[package]]
 name = "boundless-sim"
 version = "0.1.0"
 dependencies = [

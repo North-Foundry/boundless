@@ -1,0 +1,9 @@
+//! Convenience imports for defining and sampling motion through the public SDK.
+
+pub use crate::{
+    AxisConfig, AxisKind, AxisSpace, AxisUnit, LinearPath, MotionError, Path, Point, Position,
+    Scalar, TimedMovement, Tolerance, Vector, validate_path_sample,
+};
+
+#[cfg(feature = "simulation")]
+pub use crate::{Simulation, Trace};
