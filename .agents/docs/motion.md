@@ -27,6 +27,8 @@ A valid forward profile has positive duration, finite progress, progress zero at
 
 Sampling maps elapsed time to profile progress, validates the sample, and delegates geometry to the path. Elapsed zero and the full duration return the stored exact endpoint coordinates. Interior samples preserve the existing output-buffer, dimension, and finiteness checks.
 
+Direct profile composition records the profile's effective duration as duration programming. Planner-constrained output retains its original feed-rate request instead.
+
 `profile_sample_at` exposes validated temporal samples. `commanded_velocity_at` derives physical per-axis velocities for affine geometry:
 
 ```text
