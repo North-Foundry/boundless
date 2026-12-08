@@ -257,3 +257,27 @@ fn drive_executor_retains_custom_validation_failure() {
     assert_eq!(executor.snapshot().commanded_position(), &initial);
     assert_eq!(observed, 1);
 }
+
+/**
+ * Require explicit start and preserve an existing fault without making another tick.
+ */
+#[test]
+fn drive_executor_reports_entry_state_without_losing_a_retained_fault() {
+    let axes = AxisSpace::builder().linear("slide").build().unwrap();
+    let mut executor = MotionExecutor::new(axes.position([0.0]).unwrap()).unwrap();
+    let budget = Duration::from_secs(1);
+    let mut observed = 0;
+    let idle = drive_executor(&mut executor, budget, NonZeroUsize::MIN, |_| observed += 1);
+    assert!(matches!(idle, Err(GenericSimulationError::NotStarted)));
+
+    let identifier = executor.enqueue(Faulting).unwrap();
+    executor.start().unwrap();
+    let error = executor.tick(budget).unwrap_err();
+    let retained =
+        drive_executor(&mut executor, budget, NonZeroUsize::MIN, |_| observed += 1).unwrap_err();
+    assert!(matches!(retained, GenericSimulationError::RetainedFault(_)));
+    assert_eq!(retained.fault().unwrap().primitive_id, Some(identifier));
+    assert_eq!(retained.fault().unwrap().code, error.fault().unwrap().code);
+    assert!(retained.partial_step().is_none());
+    assert_eq!(observed, 0);
+}
