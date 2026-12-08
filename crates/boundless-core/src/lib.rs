@@ -4,7 +4,8 @@
 mod axes;
 
 pub use axes::{
-    AxisConfig, AxisError, AxisId, AxisKind, AxisSpace, AxisSpaceBuilder, AxisUnit, Position,
+    AxisConfig, AxisError, AxisId, AxisKind, AxisSpace, AxisSpaceBuilder, AxisTarget,
+    AxisTargetError, AxisUnit, DistanceMode, Position, resolve_axis_targets,
 };
 
 mod motion;
