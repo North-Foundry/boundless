@@ -6,9 +6,14 @@ Program consecutive absolute linear targets using a duration or requested feed, 
 
 The virtual clock uses checked integer nanoseconds and supplies successive global-grid cycle budgets, with the final budget capped at the sequence end. The executor can report movement boundaries that occur inside a regular tick; the simulator records those off-grid events as trace samples without advancing on a second schedule. A coincident boundary and grid tick is recorded once. A boundary belongs to the movement that just completed. The regular grid continues from time zero after each boundary.
 
-The trace records ideal commanded coordinates and available analytical velocities in axis order. Initial, final and shared-boundary samples have unavailable velocity. Movement metadata preserves the programming request and the executable timing. Given the same inputs and deterministic path implementations, repeated runs produce the same result.
+The trace records ideal commanded coordinates and available analytical velocities in axis order. Initial, final and shared-boundary samples have unavailable velocity. Interior samples record the instantaneous commanded velocity reported by the active primitive at that tick, so non-uniform temporal profiles produce time-dependent axis velocities without being approximated as constant. Movement metadata preserves the programming request and the executable timing. Given the same inputs and deterministic path implementations, repeated runs produce the same result.
 
-Each timestamp and the cycle duration must fit in an unsigned 64-bit nanosecond value. Before scheduling a movement, reject traces exceeding 1,000,000 samples or 8,000,000 recorded scalar coordinates. These limits include the sample at time zero and exact off-grid endpoints. A rejected append leaves the sequence unchanged. Interior grid samples share a movement’s velocity data. Each movement contributes a sample at its endpoint, so the existing coordinate limit also bounds the number of stored axis velocity components.
+Each timestamp and the cycle duration must fit in an unsigned 64-bit nanosecond value. Before scheduling a movement, reject traces exceeding 1,000,000 samples or 8,000,000 recorded scalar coordinates. These limits include the sample at time zero and exact off-grid endpoints. A rejected append leaves the sequence unchanged. Each movement contributes a sample at its endpoint, so the existing coordinate limit also bounds the number of stored axis velocity components.
+
+Append a profiled movement with `Simulation::append` when the movement already
+composes a temporal profile. `move_linear` continues to use ordinary
+unconstrained planning. The simulator never assumes that interior velocity is
+constant and never fabricates derivatives that the profile leaves unavailable.
 
 ## Generic executor driving
 

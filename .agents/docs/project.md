@@ -6,7 +6,7 @@
 
 ## Scope
 
-Boundless provides motion geometry, interpolation, planning, externally clocked execution, coordinate management, motion constraints, validation, and diagnostics. Native and external primitives use the same public execution contract. Validators are invoked automatically before proposed motion is committed. A virtual simulator observes execution and exports deterministic CSV/JSON traces with analytical commanded velocities.
+Boundless provides motion geometry, interpolation, extensible temporal motion profiles, profile generation, kinematic constraint projection, constrained planning, externally clocked execution, coordinate management, motion constraints, validation, and diagnostics. Native and external primitives use the same public execution contract. Validators are invoked automatically before proposed motion is committed. A virtual simulator observes execution and exports deterministic CSV/JSON traces with analytical commanded velocities.
 
 Boundless is motion-only. Host applications own PLC logic, process control, machine automation, alarms, and the HMI. Callers supply elapsed time and numerical inputs explicitly.
 
@@ -14,7 +14,7 @@ Extensions are ordinary trusted Rust code with access to the host process. The k
 
 ## Non-goals
 
-Real-time guarantees or scheduling, hardware drivers and fieldbuses, PLC logic, machine inputs and outputs, process control, general machine alarms, G-code, machine kinematics and coordinate transforms, acceleration and jerk planning, a default mixed-unit metric and general curved-path feed planning, production circular or spline motion, fixed-point or arbitrary-precision mathematics, GUIs, and binary trace formats are outside the current scope. Do not add placeholder crates or speculative subsystems for them.
+Real-time guarantees or scheduling, hardware drivers and fieldbuses, PLC logic, machine inputs and outputs, process control, general machine alarms, G-code, machine kinematics and coordinate transforms, jerk-limited generation, S-curves, nonzero boundary velocities, look-ahead, corner blending, dynamic feed override, online replanning, a default mixed-unit metric and general nonlinear path projection, production circular or spline motion, fixed-point or arbitrary-precision mathematics, GUIs, and binary trace formats are outside the current scope. Do not add placeholder crates or speculative subsystems for them.
 
 ## Long-term direction
 

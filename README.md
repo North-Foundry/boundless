@@ -5,10 +5,11 @@
 Boundless is North Foundry's hardware-independent foundation for CNC, EDM,
 robotics, scientific instruments, and precision positioning. It provides
 dynamic-dimensional mathematics, configurable axes, geometric and temporal
-motion, explicit-time behavioral execution, validation hooks, deterministic
-simulation, and CSV traces with JSON metadata and analytical commanded
-velocities. External Rust applications can add geometry, motion primitives,
-and validators.
+motion, extensible temporal profiles, per-axis kinematic constraints,
+constrained planning, explicit-time behavioral execution, validation hooks,
+deterministic simulation, and CSV traces with JSON metadata and analytical
+commanded velocities. External Rust applications can add geometry, profiles,
+profile generators, motion primitives, and validators.
 
 Boundless provides motion infrastructure. Primitives define motion behavior.
 Validators enforce motion constraints. Boundless is motion-only. Host
@@ -24,9 +25,9 @@ requirements, or avoids panics.
 | Crate | Responsibility |
 | --- | --- |
 | `boundless-math` | Runtime-dimensional affine points and vectors, finite arithmetic and explicit tolerances |
-| `boundless-core` | Axis spaces, path and execution contracts, planning, typed limits, validation, interpolation, and shared Euclidean linear-length measurement |
-| `boundless-sdk` | Public extension API over core geometry, planning, execution contracts, and diagnostics |
-| `boundless-standard` | Built-in linear and timed movement primitives, dwell, position-limit validator, and Euclidean metric |
+| `boundless-core` | Axis spaces, path and execution contracts, temporal profiles, kinematic constraints, planning, typed limits, validation, interpolation, and shared Euclidean linear-length measurement |
+| `boundless-sdk` | Public extension API over core geometry, profiles, kinematic planning, execution contracts, and diagnostics |
+| `boundless-standard` | Constant-velocity and trapezoidal profiles, trapezoidal generation, built-in linear and timed movement primitives, dwell, position-limit validator, and Euclidean metric |
 | `boundless-sim` | Bounded virtual observation, movement sequencing, time-ordered samples, and trace export |
 | `boundless-cli` | The `boundless` simulation command, built on the SDK and simulator |
 
@@ -57,6 +58,48 @@ See the focused guides for [execution](.agents/docs/execution.md),
 [trajectories](.agents/docs/trajectories.md),
 [validation](.agents/docs/validation.md), and
 [diagnostics](.agents/docs/diagnostics.md).
+
+## Temporal profiles and constrained planning
+
+Geometry answers where motion happens; a `MotionProfile` answers how normalized
+progress evolves over time. Compose any public profile with a path through
+`TimedMovement::with_profile`. A profile reports normalized progress and
+optional first, second, and third derivatives; unavailable derivatives remain
+`None` and are never treated as zero. Existing duration-based constructors
+retain uniform progression.
+
+For standard feed-programmed linear motion, configure per-axis limits and
+select a profile generator:
+
+```rust
+use boundless_sdk::prelude::*;
+use boundless_standard::{LinearMovement, TrapezoidalProfileGenerator};
+
+let limits = AxisKinematicLimits::builder(axes.clone())
+    .axis(
+        "X",
+        AxisKinematicLimit::default()
+            .with_velocity(120.0)?
+            .with_acceleration(1500.0)?
+            .with_deceleration(1500.0)?,
+    )
+    .build()?;
+
+let movement = LinearMovement::builder()
+    .axis("X", 120.0)
+    .timing(FeedRate::millimeters_per_second(100.0)?)
+    .kinematic_limits(limits)
+    .profile_generator(TrapezoidalProfileGenerator)
+    .build()?;
+```
+
+Per-axis limits are projected onto one normalized progress parameter. Different
+axes may limit velocity, acceleration, and deceleration. The requested feed and
+the projected axis velocity are both upper bounds; short moves become
+triangular. `MotionPlanner::plan_linear_constrained` exposes the same pipeline
+directly, and the generator contract is public, so applications can supply
+custom or future profile strategies without changing the kernel. The standard
+trapezoidal profile is acceleration-limited, not jerk-limited.
 
 Build standard partial-target movements with
 `boundless_standard::primitives::LinearMovement::builder()` and
@@ -155,6 +198,9 @@ cargo run -p boundless-standard --example machine_position_limits
 cargo run -p boundless-standard --example adaptive_movement
 cargo run -p boundless-standard --example adaptive_contour_movement
 cargo run -p boundless-standard --example multidimensional_movement
+cargo run -p boundless-standard --example profiled_linear_movement
+cargo run -p boundless-sim --example profiled_linear_movement
+```
 ```
 
 The `boundless-sim` examples write CSV and companion JSON files in `output/`;
@@ -188,9 +234,13 @@ supports homogeneous millimeter or degree axes. Degree lengths are distances
 in continuous rotary coordinate space. Duration programming also supports
 generic, mixed-unit, and custom paths. Feed programming requires a measurable
 nonzero linear path. The planner rounds the measured length-to-feed ratio
-upward to integer nanoseconds. The constant-progress law permits velocity
-discontinuities. Acceleration planning, real-time execution, hardware
-integration, G-code, and machine kinematics remain outside this milestone.
+upward to integer nanoseconds. Constant-velocity progression still permits
+velocity discontinuities. The trapezoidal profile limits acceleration and
+deceleration but has discontinuous acceleration and undefined jerk at phase
+boundaries. Jerk-limited generation, S-curves, look-ahead, corner blending,
+nonzero boundary velocities, dynamic feed override, online replanning,
+real-time execution, hardware integration, G-code, and machine kinematics
+remain outside this milestone.
 
 ## Development
 

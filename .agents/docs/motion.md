@@ -1,24 +1,103 @@
-# Motion geometry and planning
+# Motion geometry, profiles, and planning
 
-A `Path` consumes finite geometric progress in the closed interval [0, 1] and writes every coordinate in axis-space order into a caller-provided slice. Implementations keep their axis space and output deterministic for their lifetime. Progress parameterizes geometry and carries no physical distance or timing semantics. The public `validate_path_sample` helper checks progress and the slice dimension. Custom implementations should preserve exact endpoints and return errors for invalid inputs or non-finite results.
+Geometry answers where motion happens. `Path` consumes finite geometric progress in the closed interval [0, 1] and writes every coordinate in axis-space order into a caller-provided slice. Implementations keep their axis space and output deterministic for their lifetime. Progress parameterizes geometry and carries no physical distance or timing semantics. The public `validate_path_sample` helper checks progress and the slice dimension. Custom implementations should preserve exact endpoints and return errors for invalid inputs or non-finite results.
 
 `LinearPath` validates that both absolute endpoints belong to compatible axis spaces. It evaluates each component from those endpoints using the same progress across all axes. Stationary components and zero-length paths are valid. Endpoint samples preserve the stored coordinates exactly.
 
-`TimedMovement` pairs an owned path with a positive `Duration`. Direct construction samples and validates both endpoints. Sampling receives elapsed time explicitly, rejects time beyond the duration, and maps interior integer nanosecond counts to binary64 progress. An interior ratio that rounds to one is kept one representable step below the endpoint. Stored endpoints supply exact samples at elapsed zero and at the full duration. Callers must discard the output buffer after an error.
+## Temporal profiles
+
+A `MotionProfile` answers how normalized progress evolves over time. It owns a positive finite `Duration` and samples an explicit elapsed time in [zero, duration]:
+
+```rust
+fn duration(&self) -> Duration;
+fn sample(&self, elapsed: Duration) -> Result<ProfileSample, ProfileError>;
+```
+
+`ProfileSample` reports normalized progress in [0, 1] and optional first, second, and third temporal derivatives of that progress. Units are reciprocal seconds and its powers. These are derivatives of normalized progress, not physical axis velocities and not physical feed rate. An absent derivative means unavailable or mathematically undefined; it is never interpreted as zero.
+
+Profiles are object-safe and independent of axis names, axis counts, positions, paths, machine configuration, hardware, and wall time. A profile may be implemented in an external crate using only `boundless-sdk`. Reverse and adaptive motion remain possible through cursors and custom primitives; the finite forward profile contract applies only to movements that compose one.
+
+A valid forward profile has positive duration, finite progress, progress zero at elapsed zero, progress one at full duration, non-decreasing progress, and finite derivatives when provided. `TimedMovement` validates the endpoints, rejects elapsed time beyond the duration, and validates every sample returned during execution. Monotonicity remains the profile implementation's responsibility; sampling a finite number of points cannot prove it for arbitrary external profiles.
+
+`ProfileError` distinguishes zero duration, out-of-range elapsed time, non-finite or out-of-range progress, invalid initial or final progress, non-finite derivatives, invalid parameters, insufficient or unsupported generator constraints, infeasible profiles, numerical failure, and unrepresentable durations. Errors are preserved when converted into motion or planning errors.
+
+## Timed movements
+
+`TimedMovement` owns a validated geometric path and a temporal profile. The profile is the single authority for duration. `TimedMovement::with_profile` and `from_boxed_with_profile` compose arbitrary public profiles, while `new`, `from_boxed`, and unconstrained planner output retain the legacy uniform progression law through a crate-private compatibility profile. Core never depends on the standard crate, and there is one public constant-velocity implementation in `boundless-standard`.
+
+Sampling maps elapsed time to profile progress, validates the sample, and delegates geometry to the path. Elapsed zero and the full duration return the stored exact endpoint coordinates. Interior samples preserve the existing output-buffer, dimension, and finiteness checks.
+
+`profile_sample_at` exposes validated temporal samples. `commanded_velocity_at` derives physical per-axis velocities for affine geometry:
+
+```text
+delta_i = target_i - start_i
+velocity_i(t) = delta_i * u'(t)
+```
+
+The analytical path velocity, when a path length exists, is the measured length times the same normalized derivative. Nonlinear geometry and profiles without a velocity derivative return unavailable diagnostics. `commanded_velocity` reports a constant velocity only when both the path and profile declare uniform progression. Cursors continue to operate on geometric progress and distance; temporal progress is applied exactly once, during timed execution.
+
+## Kinematic constraints and constrained planning
+
+`AxisKinematicLimit` optionally configures finite, strictly positive velocity, acceleration, deceleration, and jerk limits. Units follow the axis coordinate unit per second and its powers: mm/s for a linear millimeter axis or deg/s for a rotary degree axis. Absent values remain unconfigured and never mean zero. `AxisKinematicLimits` binds one entry per axis to an existing `AxisSpace`, supports named builders, and rejects unknown or duplicate axis names and incompatible spaces.
+
+`ProgressConstraints` carries optional normalized derivative limits consumed by profile generators. `project_linear_constraints(start, target, limits)` converts per-axis limits for an affine movement. For axis displacement magnitude abs(delta_i), it computes:
+
+```text
+V_i = max_velocity_i / abs(delta_i)
+A_i = max_acceleration_i / abs(delta_i)
+B_i = max_deceleration_i / abs(delta_i)
+J_i = max_jerk_i / abs(delta_i)
+```
+
+Each common constraint is the independent minimum across configured, moving axes. Different axes may limit velocity, acceleration, and deceleration. Stationary axes are skipped exactly, without a tolerance, and never divide by zero. Missing limits remain absent. A movement with every axis stationary returns `KinematicError::ZeroLength`. Projection needs no Euclidean mixed-unit length because each limit is divided by displacement in its own coordinate unit; mixed linear and rotary axes therefore project correctly.
+
+`MotionPlanner::plan_linear` is unchanged and remains uniform. `MotionPlanner::plan_linear_constrained` explicitly selects feed-programmed constrained planning:
+
+1. Validate and construct the linear path.
+2. Measure its physical length through the configured metric.
+3. Check feed and length units and reject zero length.
+4. Project per-axis limits onto normalized progress.
+5. Convert the requested feed to normalized velocity as feed per second divided by path length.
+6. Use the smaller of the requested feed and the projected axis velocity.
+7. Pass velocity, acceleration, deceleration, and jerk constraints to the supplied generator.
+8. Compose the generated profile with the path and retain requested feed and path length.
+
+The requested feed is an upper bound. Short movements can produce triangular profiles below it. A mixed-unit path still requires a compatible metric for physical feed planning; the projection utility remains independent of that requirement so applications can define their own mixed-axis policy. Constrained fixed-duration planning is not implemented.
+
+## Profile generators
+
+A `MotionProfile` is an already constructed progression. A `MotionProfileGenerator` constructs one from `ProgressConstraints` and returns `Box<dyn MotionProfile>`. Generators are supplied by applications; the kernel never enumerates profile kinds or contains a type switch over them, and it does not certify an external generator's mathematical adherence to the constraints it receives.
+
+`boundless-standard` provides two public profiles and one generator:
+
+- `ConstantVelocityProfile` implements uniform progression with exact endpoints. Interior velocity is constant; transitions from rest are instantaneous, so it is neither acceleration-limited nor jerk-limited.
+- `TrapezoidalVelocityProfile` accelerates from rest, optionally cruises, and decelerates to rest. It supports different acceleration and deceleration limits and automatically becomes triangular when the configured peak velocity cannot be reached. Phase boundaries preserve position and velocity continuity; acceleration is discontinuous and jerk is unavailable there. Acceleration and jerk at exact endpoints use documented one-sided semantics, and jerk is unavailable.
+- `TrapezoidalProfileGenerator` requires velocity, acceleration, and deceleration constraints and rejects a configured finite jerk constraint rather than ignoring it.
+
+The trapezoidal profile is not jerk-limited. Nonzero boundary velocities, look-ahead, blending, dynamic feed override, jerk-limited transitions, S-curves, online replanning, and general nonlinear projection are future work.
+
+## Planning pipeline
+
+The standard path is:
+
+```text
+Path determines where motion happens.
+MotionProfile determines how progress evolves over time.
+MotionProfileGenerator determines how a profile is constructed.
+MotionPlanner combines geometry, constraints, and profile generation.
+MotionPrimitive determines executable motion behavior.
+MotionExecutor manages execution, validation, and faults.
+```
+
+This pipeline is optional. A custom primitive may compose the supplied parts, use only some of them, or implement an entirely different progression algorithm. The kernel does not require standard planning for executable motion.
 
 ## Motion programming
 
-`MotionTiming` accepts a `Duration` or validated `FeedRate`. A feed retains the requested value and unit (`mm/min`, `mm/s`, `deg/min`, or `deg/s`) and exposes the corresponding rate per second. Feed values and their per-second equivalents must be finite and positive. Unit conversions stay within the same coordinate family.
-
-`MotionPlanner::plan_linear` validates endpoints and resolves a programming request into a `TimedMovement`. With explicit time, a failed metric measurement leaves path length unavailable. With feed, the metric must return a positive path length in the feed's coordinate unit. The standard crate provides `EuclideanMetric` for homogeneous millimeter or degree spaces at `boundless_standard::metrics::EuclideanMetric` and re-exports it from `boundless_standard`. Core retains `euclidean_linear_length`, the shared measurement used by the planner and the default metric behavior of `TimedMovement`. Applications can pass an explicit measurement policy through `MotionPlanner::with_metric`. A stationary segment needs a positive explicit duration.
+`MotionTiming` accepts a `Duration` or validated `FeedRate`. A feed retains the requested value and unit and exposes the corresponding rate per second. Feed values and their per-second equivalents must be finite and positive. Unit conversions stay within the same coordinate family.
 
 Feed planning divides the measured length by the requested rate while retaining binary64 significands and the feed unit's exact seconds basis until integer nanosecond rounding. The resulting duration is rounded upward. A positive move below resolution takes one nanosecond. Unrepresentable durations are rejected. Input and Euclidean length rounding still affect the ratio, and effective velocities use binary64 seconds.
 
-## Commanded velocities
-
-Linear movement has a constant analytical interior velocity. For each axis, divide its signed endpoint displacement by executable duration in seconds. Divide measured length by that same duration for effective path velocity. Axis velocity follows the declared coordinate unit per second. A mixed-unit linear movement can have axis velocities without a path velocity.
-
-A direct `TimedMovement` measures affine geometry with the default metric. External paths inherit unavailable analytical diagnostics and can return true from `Path::has_linear_progress` when every axis is affine over the whole progress interval. An overflowing velocity or nonzero velocity that rounds to zero is unavailable. Stationary components produce zero. An unrepresentable path length can leave path velocity unavailable when coordinates and interpolation remain representable. Boundary velocities are unspecified in simulation traces.
+The standard crate provides `EuclideanMetric` for homogeneous millimeter or degree spaces. Core retains `euclidean_linear_length`, the shared measurement used by the planner and direct timed-movement defaults. Applications can pass an explicit measurement policy through `MotionPlanner::with_metric`. A stationary segment needs a positive explicit duration.
 
 ## Related motion components
 

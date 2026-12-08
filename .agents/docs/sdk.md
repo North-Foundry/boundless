@@ -2,7 +2,8 @@
 
 `boundless-sdk` is the public extension API over `boundless-core` and
 `boundless-math`. Import `boundless_sdk::prelude::*` for axis spaces, paths,
-planning, execution, validation contracts, diagnostics, and reusable cursors.
+temporal profiles, kinematic constraints, planning, execution, validation
+contracts, diagnostics, and reusable cursors.
 The SDK has no simulation feature and does not depend on the standard
 implementations.
 
@@ -13,6 +14,39 @@ validated `FeedRate`, then call `sample(elapsed, buffer)`, `progress_at`, or
 `position_at` on the resulting `TimedMovement`. The direct `LinearPath::new`
 and `TimedMovement::new` APIs accept explicit duration.
 
+## Profiles and kinematic planning
+
+Compose geometry with an application profile through
+`TimedMovement::with_profile(path, profile)`. Implement `MotionProfile` with a
+positive duration and a validated `ProfileSample`. Optional derivatives may be
+omitted when they are unavailable; `None` never means zero.
+
+For constrained linear planning, configure per-axis limits and supply a
+generator. The planner does not know which profile kind the generator
+produces:
+
+```rust
+let limits = AxisKinematicLimits::builder(axes.clone())
+    .axis(
+        "X",
+        AxisKinematicLimit::default()
+            .with_velocity(120.0)?
+            .with_acceleration(1500.0)?
+            .with_deceleration(1500.0)?,
+    )
+    .build()?;
+let constraints = project_linear_constraints(
+    &axes.position([0.0, 0.0])?,
+    &axes.position([120.0, 60.0])?,
+    &limits,
+)?;
+assert_eq!(constraints.max_velocity(), Some(1.0));
+```
+
+`MotionPlanner::plan_linear_constrained` accepts the requested feed, limits,
+and any `MotionProfileGenerator` implementation. Applications can implement
+the generator contract directly and return their own boxed profile.
+
 External geometry implements `Path::axis_space` and `Path::sample`. It must
 write all finite coordinates in axis order with exact endpoints. Use
 `validate_path_sample` for progress and dimension validation. See
@@ -21,10 +55,12 @@ write all finite coordinates in axis order with exact endpoints. Use
 ## Extensions and standard implementations
 
 An application implementing its own behavior depends on `boundless-sdk`.
-Implement `MotionPrimitive` or `MotionValidator` and register the value in the
-executor. Applications can also depend on `boundless-standard` for ready-made
-`LinearMovement`, `Dwell`, `TimedMovementPrimitive`,
-`PositionLimitValidator`, and `EuclideanMetric`.
+Implement `MotionPrimitive`, `MotionValidator`, `MotionProfile`, or
+`MotionProfileGenerator` and supply the value where needed. Applications can
+also depend on `boundless-standard` for ready-made `LinearMovement`, `Dwell`,
+`TimedMovementPrimitive`, `PositionLimitValidator`, `EuclideanMetric`,
+`ConstantVelocityProfile`, `TrapezoidalVelocityProfile`, and
+`TrapezoidalProfileGenerator`.
 
 ```toml
 [dependencies]
@@ -41,9 +77,10 @@ use boundless_standard::{LinearMovement, PositionLimitValidator};
 ```
 
 The SDK exposes `MotionExecutor`, `ExecutionContext`, `ProposedMotion`,
-validation contracts, diagnostics, cursors, and trajectory toolkits. Native
-standard primitives and application primitives enter the same FIFO and pass
-through the same validation pipeline.
+validation contracts, diagnostics, cursors, trajectory toolkits, temporal
+profiles, and kinematic constraint utilities. Native standard primitives and
+application primitives enter the same FIFO and pass through the same
+validation pipeline.
 
 Use `MotionExecutor::new(position)` for an executor without additional
 validators, or `MotionExecutor::builder()` to provide an initial position and
@@ -76,6 +113,8 @@ cargo run -p boundless-sim --example custom_path
 cargo run -p boundless-standard --example primitive_execution
 cargo run -p boundless-standard --example adaptive_movement
 cargo run -p boundless-standard --example custom_validator
+cargo run -p boundless-standard --example profiled_linear_movement
+cargo run -p boundless-sim --example profiled_linear_movement
 ```
 
 Execution examples from standard print or assert results. Simulation examples

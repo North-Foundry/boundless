@@ -54,10 +54,23 @@ existing `MotionPlanner`. Its builder supports `.axis(name, value)`,
 coordinates are the default. Incremental values are added to the committed
 position at activation. Duration and feed timing are supported.
 
+Constrained feed programming is enabled explicitly with
+`.kinematic_limits(AxisKinematicLimits)` together with
+`.profile_generator(generator)`. Both must be supplied, and the timing must be
+a `FeedRate`. The primitive then calls
+`MotionPlanner::plan_linear_constrained` and stores the resulting timed
+movement in the same execution infrastructure. It does not duplicate profile
+math or write positions outside the executor proposal channel. The standard
+`TrapezoidalProfileGenerator` is one possible generator; application
+implementations are accepted through the public contract.
+
 `TimedMovementPrimitive` at the same module adapts an existing `TimedMovement`
 to the core primitive contract. `Dwell` holds the current position for a
 positive duration and reports zero interior axis velocity. Both are also
-re-exported at the standard crate root.
+re-exported at the standard crate root. The timed primitive reports
+instantaneous commanded velocities when the composed profile supplies a
+velocity derivative, so non-uniform movements expose time-dependent
+diagnostics rather than a fabricated constant value.
 
 The complete [standard_only.rs](../../crates/boundless-standard/examples/standard_only.rs)
 example uses SDK contracts and standard implementations without the simulator.

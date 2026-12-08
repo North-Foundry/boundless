@@ -5,9 +5,9 @@
 | Crate | Responsibility | Dependencies |
 | --- | --- | --- |
 | `boundless-math` | Scalar, dynamic-dimensional vectors and points, elementary operations, validation, and math errors. Independent of motion concepts. | No Boundless dependencies |
-| `boundless-core` | Axis model, path geometry and contracts, motion programming and planning, behavioral execution, validation contracts and typed limits, temporal interpolation, analytical kinematics, and the shared Euclidean linear-length measurement. | `boundless-math` |
-| `boundless-sdk` | Public extension API, deliberate re-exports, prelude, motion contracts, execution, validation, diagnostics, and reusable geometry toolkits. | `boundless-math`, `boundless-core` |
-| `boundless-standard` | First-party implementations of SDK contracts: linear and timed movement primitives, dwell, position-limit validator, and Euclidean metric. | `boundless-sdk` |
+| `boundless-core` | Axis model, path geometry and contracts, temporal motion profiles, profile generation and sample validation, motion programming and constrained planning, per-axis kinematic limits and normalized projection, behavioral execution, validation contracts and typed limits, temporal interpolation, analytical kinematics, and the shared Euclidean linear-length measurement. | `boundless-math` |
+| `boundless-sdk` | Public extension API, deliberate re-exports, prelude, profile and kinematic contracts, execution, validation, diagnostics, and reusable geometry toolkits. | `boundless-math`, `boundless-core` |
+| `boundless-standard` | First-party implementations of SDK contracts: constant-velocity and trapezoidal profiles, trapezoidal generation, linear and timed movement primitives, dwell, position-limit validator, and Euclidean metric. | `boundless-sdk` |
 | `boundless-sim` | Simulation configuration, bounded virtual observation, trace recording, and export. Uses SDK execution APIs and the standard borrowed timed primitive. | `boundless-sdk`, `boundless-standard` |
 | `boundless-cli` | Argument handling, simulation orchestration, export, and user-facing summaries. | `boundless-sdk`, `boundless-sim` |
 
@@ -19,7 +19,7 @@ validators, and on standard for ready-made implementations they use.
 
 ## Execution flow
 
-A linear movement request supplies endpoints and `MotionTiming`. In core, `MotionPlanner` resolves feed through a `PathMetric`, or uses the supplied duration directly. The resulting `TimedMovement` maps explicit elapsed time to normalized progress and calls the public geometry contract. Geometry extensions can construct a timed movement directly.
+A linear movement request supplies endpoints and `MotionTiming`. In core, `MotionPlanner` resolves feed through a `PathMetric`, or uses the supplied duration directly. Unconstrained planning composes the path with uniform progression. Explicit constrained planning projects per-axis kinematic limits onto normalized progress, combines them with the requested feed, and asks a supplied `MotionProfileGenerator` for a temporal profile. The resulting `TimedMovement` maps explicit elapsed time through that profile and calls the public geometry contract. Geometry extensions can construct a timed movement directly or compose any public profile.
 
 `MotionExecutor` runs an ordered queue of native or borrowed external
 `MotionPrimitive` values using caller-supplied `Duration` budgets. Each
@@ -33,12 +33,12 @@ export modules. The CLI reads planning results through simulation trace
 metadata.
 
 Core separates the model into `motion/timing`, `motion/metric`,
-`motion/planning`, `motion/primitive`, `motion/execution`, validation,
-geometry and interpolation modules, and commanded-motion diagnostics. Standard
-supplies first-party implementations against SDK contracts. Core owns
-`euclidean_linear_length`, shared by planner and `TimedMovement` defaults. The
-SDK re-exports the extension-facing core API. Simulation remains a separate
-observer crate.
+`motion/profile`, `motion/kinematics`, `motion/planning`, `motion/primitive`,
+`motion/execution`, validation, geometry and interpolation modules, and
+commanded-motion diagnostics. Standard supplies first-party implementations
+against SDK contracts. Core owns `euclidean_linear_length`, shared by planner
+and `TimedMovement` defaults. The SDK re-exports the extension-facing core API.
+Simulation remains a separate observer crate.
 
 The focused contracts are documented in [execution.md](execution.md),
 [primitives.md](primitives.md), [validation.md](validation.md), and
