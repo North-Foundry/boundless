@@ -18,12 +18,12 @@ on:
         default: ""
         type: string
       mode:
-        description: Optional measurement mode override
+        description: Measurement mode override
         required: false
-        default: ""
+        default: all
         type: choice
         options:
-          - ""
+          - all
           - latency
           - throughput
           - allocations
@@ -84,7 +84,7 @@ jobs:
             if [ -n "${FILTER}" ]; then
               args+=(--filter "${FILTER}")
             fi
-            if [ -n "${MODE}" ]; then
+            if [ "${MODE}" != "all" ] && [ -n "${MODE}" ]; then
               args+=(--mode "${MODE}")
             fi
             cargo run --release --locked -p boundless-benchmark -- "${args[@]}"
@@ -93,7 +93,7 @@ jobs:
             if [ -n "${FILTER}" ]; then
               args+=(--filter "${FILTER}")
             fi
-            if [ -n "${MODE}" ]; then
+            if [ "${MODE}" != "all" ] && [ -n "${MODE}" ]; then
               args+=(--mode "${MODE}")
             fi
             cargo run --release --locked -p boundless-benchmark -- "${args[@]}"

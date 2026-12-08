@@ -290,6 +290,15 @@ fn execute_worker(
             ),
         ));
     }
+    if worker.provenance.dirty_fingerprint.is_none()
+        && response.identity.worker_fingerprint != worker.provenance.worker_fingerprint
+    {
+        return Ok(unavailable(
+            checkpoint,
+            CheckpointStatus::Failed,
+            "worker executable fingerprint does not match the build cache entry".to_owned(),
+        ));
+    }
     if calibration.is_none() {
         *calibration = Some(response.calibration.clone());
     }

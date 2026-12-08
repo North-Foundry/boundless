@@ -26,6 +26,13 @@ a revision is measurable only when it contains a compatible benchmark worker
 and the requested workload. Missing production functionality is reported as
 `UNSUPPORTED`; it is never replaced with a different mathematical workload.
 
+Eck performs several untimed process launches before its measured launches.
+Boundless does not repeat complete worker measurements merely to warm the
+process: process startup is outside the timed operation by construction, and the
+worker performs the configured operation-level warm-up before every measured
+repetition. Expensive one-shot programs and simulation workloads use independent
+fixtures per repetition.
+
 ## Crate boundary
 
 The benchmark crate depends on `boundless-sdk`, `boundless-standard`, and, for
@@ -370,13 +377,16 @@ equivalent.
 Do not describe Boundless as hard real-time certified or production-ready on the
 basis of these measurements.
 
-## Current historical limitation
+## Current historical state
 
-Before the benchmark infrastructure is committed, older production revisions do
-not contain `crates/boundless-benchmark`. Those checkpoints are reported as
-`UNSUPPORTED`. Once the benchmark crate is committed, subsequent revisions are
-measurable in detached worktrees. The controlled integration test under
-`crates/boundless-benchmark/tests/historical.rs` exercises two commits, build
-reuse, failed-build caching, worktree cleanup, and preservation of the caller's
-checkout.
+Production revisions before the benchmark infrastructure was introduced do not
+contain `crates/boundless-benchmark`. They are reported as `UNSUPPORTED` rather
+than measured with a substitute workload. The first revision containing a
+compatible worker and a later committed checkpoint are measurable in detached
+worktrees, and HEAD is appended automatically.
+
+The controlled integration test under
+`crates/boundless-benchmark/tests/historical.rs` creates two commits, builds
+both workers, reuses the cached build, caches a failed build, verifies cleanup,
+and confirms that the caller's checkout is unchanged.
 

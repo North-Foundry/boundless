@@ -65,6 +65,7 @@ pub struct CheckpointComparison {
     pub annotation: Option<String>,
     pub measurement_status: CheckpointStatus,
     pub metrics: Vec<MetricDelta>,
+    pub first_metrics: Vec<MetricDelta>,
     pub versus_previous: Option<String>,
     pub versus_first: Option<String>,
     pub error: Option<String>,
@@ -92,6 +93,10 @@ pub struct RunComparison {
     pub regressed: usize,
     pub unchanged: usize,
     pub incompatible: usize,
+    pub new: usize,
+    pub missing: usize,
+    pub insufficient: usize,
+    pub unsupported: usize,
     pub failed: usize,
     pub blocking: bool,
 }
@@ -119,6 +124,7 @@ pub enum ComparisonStatus {
     Incompatible,
     Insufficient,
     Failed,
+    Unsupported,
 }
 
 /**
@@ -144,6 +150,7 @@ pub fn compare_checkpoint_history(
     let mut previous: Option<(String, &BenchmarkResult)> = None;
     for checkpoint in &definition.checkpoints {
         let mut metrics = Vec::new();
+        let mut first_metrics = Vec::new();
         if let Some(measurement) = &checkpoint.measurement {
             if let Some((_name, previous_measurement)) = &previous {
                 metrics.extend(compare_measurements(
@@ -156,9 +163,8 @@ pub fn compare_checkpoint_history(
             if let Some((name, _first_measurement)) = &first
                 && name != &checkpoint.name
             {
-                // First-to-current deltas are represented by the same metric
-                // rows in the machine report; the terminal formatter chooses
-                // which reference to display.
+                first_metrics =
+                    compare_measurements(_first_measurement, measurement, definition, policy);
             }
             previous = Some((checkpoint.name.clone(), measurement));
         } else {
@@ -170,6 +176,7 @@ pub fn compare_checkpoint_history(
             annotation: checkpoint.annotation.clone(),
             measurement_status: checkpoint.status,
             metrics,
+            first_metrics,
             versus_previous: previous.as_ref().map(|(name, _)| name.clone()),
             versus_first: first.as_ref().map(|(name, _)| name.clone()),
             error: checkpoint.error.clone(),
@@ -200,6 +207,10 @@ pub fn compare_runs(
     let mut regressed = 0;
     let mut unchanged = 0;
     let mut incompatible = 0;
+    let mut new = 0;
+    let mut missing = 0;
+    let mut insufficient = 0;
+    let mut unsupported = 0;
     let mut failed = 0;
     let mut blocking = false;
 
@@ -216,6 +227,7 @@ pub fn compare_runs(
                 metrics: Vec::new(),
                 error: None,
             });
+            new += 1;
             continue;
         };
         if baseline_definition.workload_version != candidate_definition.workload_version {
@@ -266,24 +278,47 @@ pub fn compare_runs(
         let candidate_measurement = last_measurement(candidate_definition);
         match (baseline_measurement, candidate_measurement) {
             (Some(_), None) => {
+                let status = if last_checkpoint(candidate_definition)
+                    .is_some_and(|checkpoint| checkpoint.status == CheckpointStatus::Unsupported)
+                {
+                    ComparisonStatus::Unsupported
+                } else {
+                    ComparisonStatus::Failed
+                };
                 definitions.push(DefinitionRunComparison {
                     file: candidate_definition.file.clone(),
                     title: candidate_definition.title.clone(),
-                    status: ComparisonStatus::Failed,
+                    status,
                     metrics: Vec::new(),
                     error: Some("candidate checkpoint failed or is unsupported".to_owned()),
                 });
-                failed += 1;
-                blocking = true;
+                if status == ComparisonStatus::Failed {
+                    failed += 1;
+                    blocking = true;
+                } else {
+                    unsupported += 1;
+                }
             }
             (None, _) => {
+                let status = if last_checkpoint(baseline_definition)
+                    .is_some_and(|checkpoint| checkpoint.status == CheckpointStatus::Unsupported)
+                {
+                    ComparisonStatus::Unsupported
+                } else {
+                    ComparisonStatus::Insufficient
+                };
                 definitions.push(DefinitionRunComparison {
                     file: candidate_definition.file.clone(),
                     title: candidate_definition.title.clone(),
-                    status: ComparisonStatus::Insufficient,
+                    status,
                     metrics: Vec::new(),
                     error: Some("baseline checkpoint has no measurement".to_owned()),
                 });
+                if status == ComparisonStatus::Unsupported {
+                    unsupported += 1;
+                } else {
+                    insufficient += 1;
+                }
             }
             (Some(baseline_measurement), Some(candidate_measurement)) => {
                 if baseline_measurement.status == ResultStatus::Failed
@@ -316,7 +351,7 @@ pub fn compare_runs(
                         }
                     }
                     ComparisonStatus::Unchanged => unchanged += 1,
-                    ComparisonStatus::Insufficient => {}
+                    ComparisonStatus::Insufficient => insufficient += 1,
                     _ => {}
                 }
                 definitions.push(DefinitionRunComparison {
@@ -342,6 +377,7 @@ pub fn compare_runs(
                 metrics: Vec::new(),
                 error: None,
             });
+            missing += 1;
         }
     }
 
@@ -355,6 +391,10 @@ pub fn compare_runs(
         regressed,
         unchanged,
         incompatible,
+        new,
+        missing,
+        insufficient,
+        unsupported,
         failed,
         blocking,
     }
@@ -366,6 +406,10 @@ fn last_measurement(definition: &DefinitionResult) -> Option<&BenchmarkResult> {
         .iter()
         .rev()
         .find_map(|checkpoint| checkpoint.measurement.as_ref())
+}
+
+fn last_checkpoint(definition: &DefinitionResult) -> Option<&CheckpointResult> {
+    definition.checkpoints.last()
 }
 
 fn compare_measurements(

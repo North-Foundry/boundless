@@ -378,9 +378,49 @@ fn run_compare(parsed: &ParsedArguments, current_dir: &Path, check: bool) -> Res
         "checkpoints",
         "head_only",
         "worktree",
+        "against_baseline",
+        "run",
     ])?;
     let mut config = load_config(parsed, current_dir)?;
     apply_measurement_overrides(parsed, &mut config)?;
+    if parsed.flag("against_baseline") {
+        let run_id = parsed.required("run")?;
+        let store = store_from(parsed, current_dir)?;
+        let baseline = store
+            .load_baseline(&config.environment_id, config.profile.as_str())
+            .map_err(|error| CliError::execution(error.to_string()))?;
+        let baseline_run = store
+            .baseline_run(&baseline)
+            .map_err(|error| CliError::execution(error.to_string()))?;
+        let candidate = store
+            .find_run(run_id)
+            .map_err(|error| CliError::execution(error.to_string()))?;
+        let comparison = compare_runs(
+            &baseline_run.run,
+            &candidate.run,
+            &config.policy,
+            parsed.flag("allow_cross_environment"),
+        );
+        if parsed.flag("json") {
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&comparison)
+                    .map_err(|error| CliError::execution(error.to_string()))?
+            );
+        } else {
+            print!("{}", reporting::render_run_comparison(&comparison));
+            if !baseline.trusted {
+                println!("warning: baseline is not trusted (dirty or unknown revision)");
+            }
+        }
+        if comparison.failed > 0 {
+            return Ok(EXIT_EXECUTION);
+        }
+        if check && comparison.blocking {
+            return Ok(EXIT_REGRESSION);
+        }
+        return Ok(EXIT_OK);
+    }
     let base = parsed
         .value("base")
         .ok_or_else(|| CliError::usage("compare requires --base <git-ref>"))?
@@ -966,6 +1006,19 @@ impl ParsedArguments {
                 let key = name.replace('-', "_");
                 let value = if let Some(value) = inline {
                     value
+                } else if matches!(
+                    key.as_str(),
+                    "json"
+                        | "no_save"
+                        | "head_only"
+                        | "checkpoints"
+                        | "worktree"
+                        | "against_baseline"
+                        | "allow_cross_environment"
+                        | "help"
+                        | "version"
+                ) {
+                    String::new()
                 } else if index + 1 < arguments.len() && !arguments[index + 1].starts_with("--") {
                     index += 1;
                     arguments[index].clone()

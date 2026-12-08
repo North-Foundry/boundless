@@ -39,7 +39,7 @@ pub fn render_run(run: &BenchmarkRun) -> String {
         let _ = writeln!(
             output,
             "{:<18} {:<10} {:<12} {:>10} {:>10} {:>10} {:>10} {:>10}",
-            "checkpoint", "commit", "status", "P50", "P99", "alloc/op", "P50 share", "delta P50"
+            "checkpoint", "commit", "status", "P50", "P99", "alloc/op", "budget P99", "delta P50"
         );
         let mut previous: Option<&BenchmarkResult> = None;
         for checkpoint in &definition.checkpoints {
@@ -235,11 +235,11 @@ pub fn render_run_comparison(comparison: &RunComparison) -> String {
                 metric.metric,
                 metric
                     .baseline
-                    .map(format_metric)
+                    .map(|value| format_metric_for(&metric.metric, value))
                     .unwrap_or_else(|| "—".to_owned()),
                 metric
                     .candidate
-                    .map(format_metric)
+                    .map(|value| format_metric_for(&metric.metric, value))
                     .unwrap_or_else(|| "—".to_owned()),
                 change,
                 metric.status.as_str()
@@ -248,11 +248,15 @@ pub fn render_run_comparison(comparison: &RunComparison) -> String {
     }
     let _ = writeln!(
         output,
-        "\nResult: {} improved, {} regressed, {} unchanged, {} incompatible, {} failed{}",
+        "\nResult: {} improved, {} regressed, {} unchanged, {} new, {} missing, {} incompatible, {} unsupported, {} insufficient, {} failed{}",
         comparison.improved,
         comparison.regressed,
         comparison.unchanged,
+        comparison.new,
+        comparison.missing,
         comparison.incompatible,
+        comparison.unsupported,
+        comparison.insufficient,
         comparison.failed,
         if comparison.blocking {
             " (blocking)"
@@ -383,6 +387,15 @@ fn format_metric(value: f64) -> String {
     }
 }
 
+fn format_metric_for(metric: &str, value: f64) -> String {
+    match metric {
+        "throughput_ops_per_second" => format!("{value:.0}"),
+        "allocations_per_operation" => format!("{value:.2}"),
+        "budget_overruns_per_operation" => format!("{value:.4}"),
+        _ => format_metric(value),
+    }
+}
+
 fn format_latency(nanoseconds: u64) -> String {
     if nanoseconds >= 1_000_000 {
         format!("{:.3} ms", nanoseconds as f64 / 1_000_000.0)
@@ -430,6 +443,7 @@ impl ComparisonStatus {
             Self::Incompatible => "incompatible",
             Self::Insufficient => "insufficient",
             Self::Failed => "FAILED",
+            Self::Unsupported => "unsupported",
         }
     }
 }

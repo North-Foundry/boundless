@@ -7,9 +7,10 @@ use boundless_benchmark::results::ResultStatus;
 use support::{definition, measurement, run};
 
 fn policy(mode: PolicyMode) -> RegressionPolicy {
-    let mut policy = RegressionPolicy::default();
-    policy.mode = mode;
-    policy
+    RegressionPolicy {
+        mode,
+        ..RegressionPolicy::default()
+    }
 }
 
 #[test]

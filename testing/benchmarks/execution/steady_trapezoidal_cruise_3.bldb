@@ -8,3 +8,13 @@ axis_count = 3
 variant = "trapezoidal"
 phase = "cruise"
 
+[[checkpoints]]
+name = "production-initial"
+git = "44e20e71e4d148666ca27c2e88c0c27d9aff7c8585dcb18ced2b37caa9117381"
+annotation = "production kernel before benchmark infrastructure"
+
+[[checkpoints]]
+name = "benchmark-infrastructure"
+git = "54d55936e40fbf586790b8b3325fd0520d1b83e7df5b512577b6c0f86368fd16"
+annotation = "first revision containing a compatible measurement worker"
+
