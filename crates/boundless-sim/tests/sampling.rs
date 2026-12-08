@@ -181,10 +181,10 @@ fn feed_programmed_move_uses_planned_duration() {
             .axis_velocities(),
         [Some(6.0), Some(8.0)]
     );
-    assert!(std::ptr::eq(
-        trace.samples()[1].commanded_velocity().unwrap(),
-        trace.samples()[2].commanded_velocity().unwrap(),
-    ));
+    assert_eq!(
+        trace.samples()[1].commanded_velocity(),
+        trace.samples()[2].commanded_velocity(),
+    );
     assert_eq!(
         trace.samples()[2]
             .commanded_velocity()

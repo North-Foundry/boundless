@@ -2,8 +2,8 @@ use std::{sync::Arc, time::Duration};
 
 use boundless_sdk::Scalar;
 use boundless_sdk::{
-    CommandedVelocity, ExecutionError, ExecutionEvent, MotionError, MotionExecutor, MotionPlanner,
-    MotionTiming, Position, TimedMovement,
+    ExecutionError, ExecutionEvent, MotionError, MotionExecutor, MotionPlanner, MotionTiming,
+    Position, TimedMovement,
 };
 use boundless_standard::TimedMovementPrimitive;
 
@@ -20,7 +20,6 @@ struct ScheduledMovement {
     start_time_ns: u64,
     end_time_ns: u64,
     movement: TimedMovement,
-    commanded_velocity: Option<Arc<CommandedVelocity>>,
 }
 
 /// An ordered movement sequence executed using deterministic virtual time.
@@ -105,7 +104,6 @@ impl Simulation {
         self.movements.push(ScheduledMovement {
             start_time_ns,
             end_time_ns,
-            commanded_velocity: movement.commanded_velocity().cloned().map(Arc::new),
             movement,
         });
         self.off_grid_boundaries = off_grid;
@@ -176,13 +174,13 @@ impl Simulation {
             }
 
             if !observed_boundary_at_tick {
-                let scheduled = self.scheduled_movement(movement_index)?;
+                self.scheduled_movement(movement_index)?;
                 samples.push(TraceSample::new(
                     samples.len(),
                     time_ns,
                     Some(movement_index),
                     step.snapshot().commanded_position().as_slice(),
-                    scheduled.commanded_velocity.clone(),
+                    step.snapshot().commanded_velocity().cloned().map(Arc::new),
                 ));
             }
             sample_time_ns = time_ns;
