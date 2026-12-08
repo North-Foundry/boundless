@@ -5,12 +5,19 @@ use boundless_sdk::Scalar;
 use super::TimedMovementPrimitive;
 use boundless_sdk::*;
 
+/// Explicit configuration for constrained feed-programmed planning.
+struct ConstrainedPlanning {
+    limits: AxisKinematicLimits,
+    generator: Box<dyn MotionProfileGenerator>,
+}
+
 /// Plan a named partial target at activation and execute its linear movement.
 pub struct LinearMovement {
     targets: Vec<AxisTarget>,
     distance_mode: DistanceMode,
     timing: MotionTiming,
     planner: MotionPlanner,
+    constrained: Option<ConstrainedPlanning>,
     execution: Option<TimedMovementPrimitive<'static>>,
 }
 
@@ -20,6 +27,8 @@ pub struct LinearMovementBuilder {
     distance_mode: DistanceMode,
     timing: Option<MotionTiming>,
     planner: MotionPlanner,
+    kinematic_limits: Option<AxisKinematicLimits>,
+    profile_generator: Option<Box<dyn MotionProfileGenerator>>,
 }
 
 impl LinearMovement {
@@ -41,6 +50,8 @@ impl LinearMovementBuilder {
             distance_mode: DistanceMode::Absolute,
             timing: None,
             planner: MotionPlanner::new(),
+            kinematic_limits: None,
+            profile_generator: None,
         }
     }
 
@@ -99,6 +110,24 @@ impl LinearMovementBuilder {
     }
 
     /**
+     * Configure per-axis velocity, acceleration, and deceleration limits for
+     * constrained feed programming.
+     */
+    pub fn kinematic_limits(mut self, limits: AxisKinematicLimits) -> Self {
+        self.kinematic_limits = Some(limits);
+        self
+    }
+
+    /**
+     * Select the motion profile generation strategy used with the configured
+     * kinematic limits.
+     */
+    pub fn profile_generator(mut self, generator: impl MotionProfileGenerator + 'static) -> Self {
+        self.profile_generator = Some(Box::new(generator));
+        self
+    }
+
+    /**
      * Validate arguments known before activation and create the primitive.
      */
     pub fn build(self) -> Result<LinearMovement, PrimitiveError> {
@@ -115,11 +144,28 @@ impl LinearMovementBuilder {
                 "a linear movement duration must be positive",
             ));
         }
+        let constrained = match (self.kinematic_limits, self.profile_generator) {
+            (Some(limits), Some(generator)) => Some(ConstrainedPlanning { limits, generator }),
+            (None, None) => None,
+            _ => {
+                return Err(PrimitiveError::new(
+                    "boundless.motion.primitive.incomplete_constraints",
+                    "constrained planning requires both kinematic limits and a profile generator",
+                ));
+            }
+        };
+        if constrained.is_some() && !matches!(timing, MotionTiming::FeedRate(_)) {
+            return Err(PrimitiveError::new(
+                "boundless.motion.primitive.constrained_duration",
+                "constrained linear planning requires a feed rate",
+            ));
+        }
         Ok(LinearMovement {
             targets: self.targets,
             distance_mode: self.distance_mode,
             timing,
             planner: self.planner,
+            constrained,
             execution: None,
         })
     }
@@ -148,9 +194,26 @@ impl MotionPrimitive for LinearMovement {
     fn initialize(&mut self, context: &ExecutionContext<'_>) -> Result<(), PrimitiveError> {
         let start = context.commanded_position();
         let target = resolve_axis_targets(start, &self.targets, self.distance_mode)?;
-        let movement = self
-            .planner
-            .plan_linear(start.clone(), target, self.timing)?;
+        let movement = match &self.constrained {
+            Some(config) => {
+                let MotionTiming::FeedRate(feed) = self.timing else {
+                    return Err(PrimitiveError::new(
+                        "boundless.motion.primitive.constrained_duration",
+                        "constrained linear planning requires a feed rate",
+                    ));
+                };
+                self.planner.plan_linear_constrained(
+                    start.clone(),
+                    target,
+                    feed,
+                    &config.limits,
+                    config.generator.as_ref(),
+                )?
+            }
+            None => self
+                .planner
+                .plan_linear(start.clone(), target, self.timing)?,
+        };
         self.execution = Some(TimedMovementPrimitive::new(movement));
         Ok(())
     }
