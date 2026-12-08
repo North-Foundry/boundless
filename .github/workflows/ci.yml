@@ -41,3 +41,12 @@ jobs:
 
       - name: Build workspace
         run: cargo build --workspace --all-features --locked
+
+      - name: Build benchmark tool
+        run: cargo build -p boundless-benchmark --locked
+
+      - name: Verify benchmark discovery
+        run: cargo run -p boundless-benchmark --locked -- list
+
+      - name: Run benchmark smoke suite
+        run: cargo run -p boundless-benchmark --locked -- run --worktree --profile smoke --no-save

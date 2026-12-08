@@ -1,0 +1,8 @@
+schema = 1
+title = "Absolute target resolution"
+description = "Resolves partial absolute targets against a three-axis position."
+workload_id = "axes.target.absolute"
+workload_version = 1
+[parameters]
+axis_count = 3
+

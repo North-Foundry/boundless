@@ -1,0 +1,14 @@
+schema = 1
+title = "Consecutive linear transition"
+description = "Measures a tick that completes one movement and starts the next."
+workload_id = "execution.transition"
+workload_version = 1
+[parameters]
+kind = "linear_linear"
+axis_count = 3
+[measurement]
+warmup_operations = 10
+iterations = 100
+repetitions = 3
+batch_size = 10
+

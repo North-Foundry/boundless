@@ -8,4 +8,12 @@ Numerical stabilization completed explicit triangular and trapezoidal constructi
 
 The next increment is an independent reader and validator for version-two traces. It can verify column order, units, timing, boundary semantics, and numerical round trips without changing the engine.
 
-Deferred temporal work includes S-curve and jerk-limited profile generation, nonzero boundary velocities, look-ahead, corner blending, dynamic feed override, online replanning, constrained fixed-duration planning, general nonlinear path constraint projection, and independent runtime kinematic validation compatible with arbitrary custom primitives. Production curved paths, explicit mixed-unit metric policies, machine kinematics, PLC and process integration, hardware drivers, real-time execution, dynamic loading and visualization remain out of scope.
+Completed benchmarking infrastructure includes the standalone
+`boundless-benchmark` crate, declarative `.bldb` definitions, an initial
+workload catalog for mathematics, axes, geometry, profiles, planning, executor
+steady state, transitions, validation, end-to-end programs, and simulation,
+isolated allocation instrumentation, execution-budget reporting, versioned JSON
+history, explicit baselines, comparison policies, and detached-worktree
+historical execution with in-memory build reuse.
+
+Deferred temporal work includes S-curve and jerk-limited profile generation, nonzero boundary velocities, look-ahead, corner blending, dynamic feed override, online replanning, constrained fixed-duration planning, general nonlinear path constraint projection, and independent runtime kinematic validation compatible with arbitrary custom primitives. Production curved paths, explicit mixed-unit metric policies, machine kinematics, PLC and process integration, hardware drivers, real-time execution, dynamic loading and visualization remain out of scope. Dedicated performance hardware, persistent historical artifact services, and automated GitHub performance baselines remain future infrastructure work.

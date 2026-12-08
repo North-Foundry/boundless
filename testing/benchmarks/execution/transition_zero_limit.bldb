@@ -1,0 +1,14 @@
+schema = 1
+title = "Bounded zero-time completion yield"
+description = "Verifies the executor stops after 1,024 zero-time completions and retains pending work."
+workload_id = "execution.transition"
+workload_version = 1
+[parameters]
+kind = "zero_limit"
+axis_count = 3
+[measurement]
+warmup_operations = 2
+iterations = 10
+repetitions = 2
+batch_size = 1
+

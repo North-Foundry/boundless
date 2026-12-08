@@ -1,0 +1,15 @@
+schema = 1
+title = "Eight positive-duration completions"
+description = "Measures eight positive-duration primitives completed inside one logical tick."
+workload_id = "execution.transition"
+workload_version = 1
+[parameters]
+kind = "positive_completions"
+axis_count = 3
+count = 8
+[measurement]
+warmup_operations = 10
+iterations = 100
+repetitions = 3
+batch_size = 10
+

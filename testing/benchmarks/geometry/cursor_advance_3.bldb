@@ -1,0 +1,9 @@
+schema = 1
+title = "Path cursor advancement"
+description = "Advances a measured cursor by signed distance."
+workload_id = "geometry.cursor"
+workload_version = 1
+[parameters]
+axis_count = 3
+operation = "advance"
+

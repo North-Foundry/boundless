@@ -1,0 +1,9 @@
+schema = 1
+title = "Unsupported jerk constraint"
+description = "Verifies that the standard trapezoidal generator explicitly rejects a finite jerk constraint."
+workload_id = "profiles.generator"
+workload_version = 1
+[parameters]
+jerk = true
+variant = "trapezoidal"
+

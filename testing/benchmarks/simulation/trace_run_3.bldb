@@ -1,0 +1,15 @@
+schema = 1
+title = "Simulation trace collection"
+description = "Measures trace collection over a multi-axis movement sequence."
+workload_id = "simulation.trace"
+workload_version = 1
+[parameters]
+axis_count = 3
+operation = "run"
+movements = 4
+[measurement]
+warmup_operations = 1
+iterations = 20
+repetitions = 3
+batch_size = 1
+

@@ -1,0 +1,10 @@
+schema = 1
+title = "Three-axis trapezoidal cruise interpolation"
+description = "Measures ticks while the active trapezoidal profile is cruising."
+workload_id = "execution.steady"
+workload_version = 1
+[parameters]
+axis_count = 3
+variant = "trapezoidal"
+phase = "cruise"
+

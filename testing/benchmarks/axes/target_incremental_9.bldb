@@ -1,0 +1,8 @@
+schema = 1
+title = "Incremental target resolution"
+description = "Resolves partial incremental targets against a nine-axis position."
+workload_id = "axes.target.incremental"
+workload_version = 1
+[parameters]
+axis_count = 9
+

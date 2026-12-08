@@ -1,0 +1,13 @@
+schema = 1
+title = "End-to-end three-axis movement"
+description = "Runs a complete three-axis linear program and verifies its final position."
+workload_id = "execution.end_to_end"
+workload_version = 1
+[parameters]
+program = "linear3"
+[measurement]
+warmup_operations = 0
+iterations = 1
+repetitions = 3
+batch_size = 1
+

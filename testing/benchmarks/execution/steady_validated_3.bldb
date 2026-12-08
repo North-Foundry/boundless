@@ -1,0 +1,10 @@
+schema = 1
+title = "Three-axis validated interpolation"
+description = "Measures ticks with a position-limit validator active."
+workload_id = "execution.steady"
+workload_version = 1
+[parameters]
+axis_count = 3
+variant = "constant"
+validator_count = 1
+

@@ -1,0 +1,9 @@
+schema = 1
+title = "Three-dimensional point interpolation"
+description = "Measures midpoint interpolation between dynamic points."
+workload_id = "mathematics.point"
+workload_version = 1
+[parameters]
+operation = "interpolate"
+dimension = 3
+

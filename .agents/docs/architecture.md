@@ -10,6 +10,7 @@
 | `boundless-standard` | First-party implementations of SDK contracts: constant-velocity and trapezoidal profiles, trapezoidal generation, linear and timed movement primitives, dwell, position-limit validator, and Euclidean metric. | `boundless-sdk` |
 | `boundless-sim` | Simulation configuration, bounded virtual observation, trace recording, and export. Uses SDK execution APIs and the standard borrowed timed primitive. | `boundless-sdk`, `boundless-standard` |
 | `boundless-cli` | Argument handling, simulation orchestration, export, and user-facing summaries. | `boundless-sdk`, `boundless-sim` |
+| `boundless-benchmark` | Declarative historical benchmark definitions, versioned workloads, measurement worker, detached Git worktree orchestration, build caching, structured history, and regression comparison. | `boundless-sdk`, `boundless-standard`, `boundless-sim` |
 
 Keep dependencies acyclic and directed inward as shown above. The SDK exposes
 the public extension contracts over core. Standard implements those contracts
@@ -39,6 +40,15 @@ commanded-motion diagnostics. Standard supplies first-party implementations
 against SDK contracts. Core owns `euclidean_linear_length`, shared by planner
 and `TimedMovement` defaults. The SDK re-exports the extension-facing core API.
 Simulation remains a separate observer crate.
+
+Benchmarking is a separate development tool. Definitions under
+`testing/benchmarks/` select versioned Rust workloads and ordered Git
+checkpoints. The orchestrator resolves immutable commits, builds the benchmark
+worker in detached temporary worktrees, and runs the worker in a separate
+process so process startup and compilation never enter interpolation timing.
+Production crates never depend on `boundless-benchmark`. Historical API
+compatibility is confined to the benchmark infrastructure; benchmark-specific
+branches and compatibility aliases are not allowed in production crates.
 
 The focused contracts are documented in [execution.md](execution.md),
 [primitives.md](primitives.md), [validation.md](validation.md), and

@@ -1,0 +1,14 @@
+schema = 1
+title = "Validator fault generation"
+description = "Measures rejection and fault retention for an out-of-limit proposal."
+workload_id = "execution.transition"
+workload_version = 1
+[parameters]
+kind = "fault"
+axis_count = 3
+[measurement]
+warmup_operations = 2
+iterations = 20
+repetitions = 2
+batch_size = 1
+

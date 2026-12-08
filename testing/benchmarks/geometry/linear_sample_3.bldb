@@ -1,0 +1,10 @@
+schema = 1
+title = "Three-axis linear path sampling"
+description = "Samples an affine path at one quarter of geometric progress."
+workload_id = "geometry.linear"
+workload_version = 1
+[parameters]
+axis_count = 3
+operation = "sample"
+progress = 0.25
+

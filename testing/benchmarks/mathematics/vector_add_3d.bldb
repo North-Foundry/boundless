@@ -1,0 +1,9 @@
+schema = 1
+title = "Three-dimensional vector addition"
+description = "Measures additive combination of two dynamic vector fixtures."
+workload_id = "mathematics.vector"
+workload_version = 1
+[parameters]
+operation = "add"
+dimension = 3
+

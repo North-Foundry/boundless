@@ -1,0 +1,14 @@
+schema = 1
+title = "Movement-to-dwell transition"
+description = "Measures a tick crossing from a movement into a dwell."
+workload_id = "execution.transition"
+workload_version = 1
+[parameters]
+kind = "motion_dwell"
+axis_count = 3
+[measurement]
+warmup_operations = 10
+iterations = 100
+repetitions = 3
+batch_size = 10
+

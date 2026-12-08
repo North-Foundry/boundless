@@ -1,0 +1,10 @@
+schema = 1
+title = "Five-axis trajectory traversal"
+description = "Advances through a multi-segment trajectory and crosses corners."
+workload_id = "geometry.trajectory"
+workload_version = 1
+[parameters]
+axis_count = 5
+operation = "traverse"
+segments = 8
+

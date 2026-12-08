@@ -1,0 +1,14 @@
+schema = 1
+title = "Linear primitive activation"
+description = "Measures the first tick after start, including initialization and first sample."
+workload_id = "execution.transition"
+workload_version = 1
+[parameters]
+kind = "activation_linear"
+axis_count = 3
+[measurement]
+warmup_operations = 10
+iterations = 100
+repetitions = 3
+batch_size = 10
+

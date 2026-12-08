@@ -1,0 +1,9 @@
+schema = 1
+title = "Custom primitive steady state"
+description = "Measures a third-party-style primitive implemented only through the SDK."
+workload_id = "execution.steady"
+workload_version = 1
+[parameters]
+axis_count = 3
+variant = "custom_primitive"
+

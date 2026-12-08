@@ -1,0 +1,10 @@
+schema = 1
+title = "Asymmetric deceleration phase"
+description = "Samples a profile with different acceleration and deceleration rates."
+workload_id = "profiles.trapezoidal"
+workload_version = 1
+[parameters]
+operation = "sample"
+variant = "asymmetric"
+phase = "decel"
+

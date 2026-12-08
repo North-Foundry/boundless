@@ -1,0 +1,14 @@
+schema = 1
+title = "Generic executor simulation"
+description = "Measures bounded executor observation without trace serialization."
+workload_id = "simulation.generic"
+workload_version = 1
+[parameters]
+axis_count = 3
+movements = 4
+[measurement]
+warmup_operations = 0
+iterations = 1
+repetitions = 3
+batch_size = 1
+

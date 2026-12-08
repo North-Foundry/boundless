@@ -1,0 +1,9 @@
+schema = 1
+title = "Custom profile steady state"
+description = "Measures interpolation through a custom smooth temporal profile."
+workload_id = "execution.steady"
+workload_version = 1
+[parameters]
+axis_count = 3
+variant = "custom_profile"
+

@@ -1,0 +1,10 @@
+schema = 1
+title = "Constrained planning with a custom generator"
+description = "Uses a custom profile generator through the public SDK extension contract."
+workload_id = "planning.constrained"
+workload_version = 1
+[parameters]
+axis_count = 5
+limits = "differing"
+generator = "custom"
+

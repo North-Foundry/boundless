@@ -1,0 +1,14 @@
+schema = 1
+title = "Rejected position limit"
+description = "Measures structured rejection when a proposal exceeds configured position limits."
+workload_id = "execution.validation"
+workload_version = 1
+[parameters]
+kind = "rejected"
+axis_count = 5
+[measurement]
+warmup_operations = 0
+iterations = 1
+repetitions = 3
+batch_size = 1
+

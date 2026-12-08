@@ -1,0 +1,14 @@
+schema = 1
+title = "Hundreds of short movements"
+description = "Runs a 200-movement program with frequent primitive transitions."
+workload_id = "execution.end_to_end"
+workload_version = 1
+[parameters]
+program = "short_program"
+movements = 200
+[measurement]
+warmup_operations = 0
+iterations = 1
+repetitions = 2
+batch_size = 1
+

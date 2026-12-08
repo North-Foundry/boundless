@@ -1,0 +1,9 @@
+schema = 1
+title = "Nine-axis position clone"
+description = "Clones an owned nine-axis commanded position."
+workload_id = "axes.position.clone"
+workload_version = 1
+[parameters]
+axis_count = 9
+unit = "linear"
+

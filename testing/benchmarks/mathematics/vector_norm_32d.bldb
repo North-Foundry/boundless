@@ -1,0 +1,9 @@
+schema = 1
+title = "Thirty-two-dimensional norm"
+description = "Measures a scaled Euclidean norm over 32 components."
+workload_id = "mathematics.vector"
+workload_version = 1
+[parameters]
+operation = "norm"
+dimension = 32
+

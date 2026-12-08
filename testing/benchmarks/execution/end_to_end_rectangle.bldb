@@ -1,0 +1,13 @@
+schema = 1
+title = "Two-dimensional rectangle"
+description = "Runs a four-segment rectangle and verifies the return to the origin."
+workload_id = "execution.end_to_end"
+workload_version = 1
+[parameters]
+program = "rectangle"
+[measurement]
+warmup_operations = 0
+iterations = 1
+repetitions = 3
+batch_size = 1
+

@@ -1,0 +1,10 @@
+schema = 1
+title = "Three-axis asymmetric deceleration interpolation"
+description = "Measures ticks during a deceleration phase with asymmetric rates."
+workload_id = "execution.steady"
+workload_version = 1
+[parameters]
+axis_count = 3
+variant = "asymmetric"
+phase = "decel"
+

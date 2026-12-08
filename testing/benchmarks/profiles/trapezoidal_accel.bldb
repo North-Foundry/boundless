@@ -1,0 +1,10 @@
+schema = 1
+title = "Trapezoidal acceleration phase"
+description = "Samples a trapezoidal profile during acceleration."
+workload_id = "profiles.trapezoidal"
+workload_version = 1
+[parameters]
+operation = "sample"
+variant = "trapezoidal"
+phase = "accel"
+

@@ -6,6 +6,7 @@ members = [
     "crates/boundless-sim",
     "crates/boundless-sdk",
     "crates/boundless-cli",
+    "crates/boundless-benchmark",
 ]
 resolver = "3"
 
@@ -23,3 +24,5 @@ boundless-math = { path = "crates/boundless-math" }
 thiserror = "2"
 serde_json = "1"
 tempfile = "3"
+serde = { version = "1", features = ["derive"] }
+toml = "1"

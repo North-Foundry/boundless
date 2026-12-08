@@ -1,0 +1,9 @@
+schema = 1
+title = "Five-axis space construction"
+description = "Builds a mixed linear and rotary axis space with dynamic names."
+workload_id = "axes.space.build"
+workload_version = 1
+[parameters]
+axis_count = 5
+unit = "mixed"
+

@@ -1,0 +1,9 @@
+schema = 1
+title = "Five-axis linear path length"
+description = "Measures the shared Euclidean length calculation."
+workload_id = "geometry.linear"
+workload_version = 1
+[parameters]
+axis_count = 5
+operation = "length"
+

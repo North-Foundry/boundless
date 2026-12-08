@@ -16,6 +16,8 @@ This is the single project instruction entry point. Read the applicable document
 - [diagnostics.md](.agents/docs/diagnostics.md) — structured motion faults, codes, sources, and details.
 - [simulation.md](.agents/docs/simulation.md) — virtual time, bounded generic execution, trace observation, and deterministic sampling.
 - [trace-format.md](.agents/docs/trace-format.md) — trace records, CSV, metadata, timestamps, and versioning.
+- [benchmarking.md](.agents/docs/benchmarking.md) — historical benchmark definitions, checkpoints, worker protocol, measurement, storage, and comparison.
+- [performance.md](.agents/docs/performance.md) — performance policy, measurement discipline, and regression expectations.
 - [sdk.md](.agents/docs/sdk.md) — public extension API, standard implementation boundary, integration, and examples.
 - [testing.md](.agents/docs/testing.md) — test organization, required coverage, and verification commands.
 - [roadmap.md](.agents/docs/roadmap.md) — completed work, current functionality, deferred work, and next increments.

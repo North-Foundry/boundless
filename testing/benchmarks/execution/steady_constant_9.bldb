@@ -1,0 +1,9 @@
+schema = 1
+title = "Nine-axis constant-velocity interpolation"
+description = "Measures axis scaling of steady-state interpolation."
+workload_id = "execution.steady"
+workload_version = 1
+[parameters]
+axis_count = 9
+variant = "constant"
+

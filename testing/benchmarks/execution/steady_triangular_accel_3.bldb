@@ -1,0 +1,10 @@
+schema = 1
+title = "Three-axis triangular acceleration interpolation"
+description = "Measures ticks during the acceleration phase of a triangular movement."
+workload_id = "execution.steady"
+workload_version = 1
+[parameters]
+axis_count = 3
+variant = "triangular"
+phase = "accel"
+

@@ -1,0 +1,382 @@
+# Benchmarking and historical performance
+
+## Purpose
+
+`boundless-benchmark` is a standalone development tool for measuring, recording,
+comparing, and reproducing the performance of the Boundless motion kernel across
+Git revisions. It is not a production dependency, it does not change motion
+semantics, and it does not establish hard real-time guarantees.
+
+The architecture follows the checkpoint-based benchmarking model used by the
+Eck project:
+
+- declarative version-controlled benchmark definitions;
+- named historical Git checkpoints with human annotations;
+- automatic inclusion of committed HEAD;
+- detached temporary Git worktrees for historical revisions;
+- release builds outside the measured section;
+- build reuse between benchmark definitions;
+- ordered checkpoint tables with percentage deltas;
+- explicit unsupported and failed historical revisions;
+- automatic temporary-resource cleanup.
+
+Boundless differs from Eck because the measured subject is a Rust library rather
+than an interpreted language. Historical compatibility is therefore explicit:
+a revision is measurable only when it contains a compatible benchmark worker
+and the requested workload. Missing production functionality is reported as
+`UNSUPPORTED`; it is never replaced with a different mathematical workload.
+
+## Crate boundary
+
+The benchmark crate depends on `boundless-sdk`, `boundless-standard`, and, for
+explicit simulation workloads, `boundless-sim`. Production crates never depend
+on `boundless-benchmark`.
+
+The executable has two responsibilities:
+
+1. the historical orchestrator, which resolves Git checkpoints, prepares
+   worktrees, builds workers, launches them, persists results, and compares
+   runs;
+2. the measurement worker, a hidden `worker` command that constructs fixtures
+   and performs fine-grained timing inside its own process.
+
+Process startup, worktree creation, compilation, JSON parsing, and report
+formatting are never included in interpolation latency.
+
+## Benchmark definitions
+
+Definitions live under `testing/benchmarks/` and use the `.bldb` extension.
+They are TOML documents so they remain readable and editable without learning a
+custom parser.
+
+```toml
+schema = 1
+title = "Three-axis trapezoidal cruise interpolation"
+description = "Measures a real steady-state MotionExecutor tick."
+
+workload_id = "execution.steady"
+workload_version = 1
+
+[parameters]
+axis_count = 3
+variant = "trapezoidal"
+phase = "cruise"
+
+[measurement]
+warmup_operations = 1000
+iterations = 10000
+repetitions = 7
+batch_size = 1000
+logical_tick_ns = 1000000
+execution_budget_ns = 250000
+
+[[checkpoints]]
+name = "profiles"
+git = "0123456789abcdef..."
+annotation = "independent temporal profiles"
+comment = """
+Introduced profiled linear movement and the canonical planner path.
+"""
+```
+
+The definition supplies one registered workload, normalized parameters, and
+optional measurement overrides. The workload version changes whenever the
+meaning of a workload changes. Parameters are stored separately from the
+identifier and are part of the comparison identity.
+
+Checkpoints are ordered exactly as declared. HEAD is appended automatically.
+`HEAD` and `WORKTREE` are reserved names. Git references are validated and
+resolved with `git rev-parse --verify --end-of-options`. Full immutable commit
+identifiers are recommended, but branches, tags, and abbreviated references are
+accepted and resolved once at the start of a run.
+
+Discovery accepts files, directories, or the default `testing/benchmarks`
+root. Results are deterministic, overlapping roots are deduplicated, and
+duplicate workload identity plus parameters plus measurement configuration is
+rejected.
+
+## Workload registry
+
+Each workload implements the public `BenchmarkWorkload` contract: a descriptor,
+parameter specifications, fixture preparation, one measured operation, and
+correctness verification. Workloads are registered explicitly; there are no
+procedural macros or dynamic plugin loading.
+
+Adding a workload requires:
+
+1. one implementation under `src/workloads/`;
+2. one registration call in that module's `register` function;
+3. one or more `.bldb` definitions.
+
+The orchestrator, storage format, statistics, and comparison engine do not need
+to change.
+
+## Historical execution
+
+For every selected checkpoint the orchestrator:
+
+1. resolves the reference to a complete commit identifier;
+2. asks the in-memory build manager for that commit;
+3. creates a detached worktree below a unique temporary directory when no
+   compatible worker is cached;
+4. builds `boundless-benchmark` in release mode with an isolated target
+   directory;
+5. validates that the expected executable exists;
+6. sends one versioned JSON request and receives one structured response;
+7. keeps the worktree alive for reuse by later definitions;
+8. removes the worktree and container when the orchestration run ends.
+
+The caller's checkout is never checked out, reset, stashed, or modified. Cleanup
+removes only paths owned by the current run and does not globally prune
+unrelated worktrees.
+
+The build cache is scoped to one orchestration run and keyed by the full
+production commit, worker contract fingerprint, toolchain, target, build
+profile, and Cargo features. Successful and failed builds are cached. A missing
+historical benchmark package is classified as `UNSUPPORTED`; an actual compiler
+or linker failure is `ERROR`.
+
+## Worker protocol
+
+Workers and orchestrators exchange one versioned JSON request and response.
+
+The request records:
+
+- protocol version;
+- workload identifier and version;
+- normalized typed parameters;
+- concrete workload settings;
+- requested measurement modes.
+
+The response records:
+
+- the same protocol version;
+- worker crate, registry, and measurement-implementation versions;
+- the build-time production revision;
+- timer calibration;
+- one structured measurement or one structured failure.
+
+The orchestrator rejects incompatible protocol or contract versions and verifies
+that the worker reports the commit it was asked to build. This prevents an old or
+unrelated executable from being presented as another revision.
+
+## HEAD versus WORKTREE
+
+`--head-only` measures the committed HEAD in a detached worktree.
+
+`--worktree` measures the current executable, including uncommitted changes.
+Provenance records the base commit, a source fingerprint, the build profile, and
+the dirty state. A working-tree result is never presented as a clean measurement
+of HEAD and is not a trusted historical baseline.
+
+`--ref <git-ref>` benchmarks an arbitrary resolved revision. `--checkpoint
+<name>` selects declared checkpoint names.
+
+## Measurement methodology
+
+Profiles provide operation-level and repetition-level settings:
+
+| Setting | Smoke | Standard | Extended |
+| --- | ---: | ---: | ---: |
+| Warm-up operations | 100 | 1,000 | 10,000 |
+| Measured operations per repetition | 1,000 | 10,000 | 100,000 |
+| Repetitions | 1 | 7 | 7 |
+
+The implemented defaults are 1, 7, and 7 measured repetitions respectively.
+Expensive definitions may declare bounded overrides. One-shot end-to-end and
+simulation fixtures expose an operation limit so a larger command-line iteration
+count uses independent repetitions instead of invalidating the fixture.
+
+Latency uses `std::time::Instant` and `std::hint::black_box`. Samples are stored
+as integer nanoseconds and preallocated before measurement. Percentiles use the
+nearest-rank definition: rank `ceil(p / 100 * n)`, clamped to `[1, n]`.
+P90 requires 10 samples, P95 requires 20, P99 requires 100, and P99.9 requires
+1,000; otherwise the metric is unavailable (`null`). No outliers are removed.
+The maximum observation is not a proven worst-case execution time.
+
+Throughput is measured in batches to reduce clock-call overhead. It reports
+operations, wall duration, operations per second, average wall time per
+operation, and, for executor workloads, simulated logical motion time and its
+ratio to wall time. Throughput and tail latency are distinct observations.
+
+Timer calibration reports clock overhead, observable resolution, and
+`black_box` overhead as metadata. Latency samples are never adjusted by
+subtracting calibration values.
+
+## Allocation instrumentation
+
+A thread-local counting allocator wraps the standard allocator. Instrumentation
+is disabled during latency and throughput runs and enabled only around
+allocation-measurement operations. The allocator records successful
+`alloc`, `alloc_zeroed`, `realloc`, and `dealloc` calls without logging or
+allocating from callbacks. A failed allocation is not counted.
+
+`realloc` is one allocation request and one old-block deallocation; the new
+requested size is added to reallocated bytes and the old layout size to
+deallocated bytes. Counters describe allocator requests, not resident memory,
+fragmentation, or total process memory. Allocation mode includes destruction
+that occurs inside the measured operation, including executor steps and
+snapshots.
+
+## Logical time and execution budget
+
+The logical tick supplied to `MotionExecutor::tick()` is simulated motion time.
+The worker never sleeps for it. Wall-clock time is the measured computation
+cost. The execution budget is an independently configurable kernel allowance,
+which may be smaller than the logical cycle.
+
+Budget reporting includes median, P95, P99, and P99.9 utilization, maximum
+observed utilization, remaining budget, overrun count, and overrun ratio. An
+overrun means the measured operation exceeded the configured allowance. It does
+not prove that a physical CNC deadline was missed; fieldbus, feedback,
+diagnostics, and scheduling are outside this measurement.
+
+## Result schema
+
+Results use one canonical JSON schema with a version. A run records:
+
+- run identifier and UTC creation time;
+- orchestrator revision and environment metadata;
+- global configuration;
+- timer calibration;
+- one definition result per `.bldb` file;
+- ordered checkpoint rows with name, reference, resolved commit, annotations,
+  status, build provenance, measurement, and error.
+
+A measurement distinguishes latency, throughput, allocations, budget summaries,
+and per-repetition records. Unsupported checkpoints and failed workloads are
+explicit. Typed parsing rejects unsupported schemas, duplicate identities,
+invalid statistics, inconsistent counts, nonfinite values, and malformed
+checkpoint/provenance combinations.
+
+## History and baselines
+
+Runs are stored under:
+
+```
+.benchmarks/
+├── runs/<environment-id>/<run-id>.json
+└── baselines/<environment-id>/<profile>.json
+```
+
+Existing results are never silently overwritten. Identifiers are validated as
+single path components; traversal attempts are rejected. Writes are staged and
+published without replacing an existing file. Baseline documents reference an
+exact stored run, not a moving branch. Dirty or unknown revisions produce an
+untrusted baseline and a visible warning.
+
+## Comparison and policy
+
+Checkpoint history compares each measured row with the preceding comparable row
+and identifies the first comparable row as the historical reference. Run
+comparison matches workload identifier, version, normalized parameters,
+measurement configuration, and environment.
+
+Metrics distinguish lower-is-better and higher-is-better directions. Zero-valued
+baselines are handled explicitly: a new allocation is reported as an absolute
+increase with no percentage, never as infinity. Statuses include improved,
+unchanged, regressed, new, missing, incompatible, insufficient, and failed.
+
+Default thresholds:
+
+| Metric | Relative | Absolute |
+| --- | ---: | ---: |
+| Median latency | 10% | 50 ns |
+| P95 latency | 15% | 100 ns |
+| P99 latency | 20% | 200 ns |
+| Throughput decrease | 10% | configurable |
+| Allocations per operation | 0% | 0 |
+
+Timing regressions require both the relative and absolute tolerances unless a
+zero baseline requires an absolute decision. `warn` reports performance changes
+without failing; `strict` returns exit status 4 for a blocking regression.
+Correctness failures fail in both modes. Shared CI runners default to warning
+mode. Threshold comparisons are not presented as statistical significance.
+
+## Command line
+
+```bash
+cargo run --release -p boundless-benchmark -- list
+cargo run --release -p boundless-benchmark -- list --category execution
+cargo run --release -p boundless-benchmark -- run testing/benchmarks/execution/steady_constant_3.bldb
+cargo run --release -p boundless-benchmark -- run --checkpoints
+cargo run --release -p boundless-benchmark -- run --head-only
+cargo run --release -p boundless-benchmark -- run --worktree
+cargo run --release -p boundless-benchmark -- run --ref <git-ref>
+cargo run --release -p boundless-benchmark -- compare --base <ref> --head <ref>
+cargo run --release -p boundless-benchmark -- check --base <ref> --head <ref> --policy strict
+cargo run --release -p boundless-benchmark -- compare-results --baseline <run> --candidate <run>
+cargo run --release -p boundless-benchmark -- run --against-baseline
+cargo run --release -p boundless-benchmark -- history
+cargo run --release -p boundless-benchmark -- baseline set --run <run-id>
+cargo run --release -p boundless-benchmark -- show <run-id>
+```
+
+Exit statuses are 0 for success, 2 for invalid arguments or configuration, 3 for
+benchmark execution or correctness failure, and 4 for a blocking strict-policy
+regression.
+
+## Continuous integration
+
+The ordinary verification workflow compiles the benchmark crate and executes a
+smoke run without persisting results. The separate manual benchmark workflow
+accepts a profile, filter, mode, policy, and optional base/head references. It
+builds both revisions on the same runner, executes them, uploads JSON and
+Markdown artifacts, and publishes a job summary. It does not modify or commit
+repository files.
+
+GitHub artifact retention follows the repository or account setting (the default
+is 90 days). A baseline artifact therefore cannot be assumed to remain
+available indefinitely; select a baseline deliberately or rerun the historical
+comparison to reproduce the measurements.
+
+## Adding a checkpoint
+
+1. Commit the production or benchmark change.
+2. Resolve the full commit with `git rev-parse HEAD`.
+3. Add an ordered `[[checkpoints]]` entry with a stable name, full reference,
+   short annotation, and optional explanation.
+4. Verify the revision is compatible by running that checkpoint alone.
+5. Keep the checkpoint only when the workload semantics and measurement
+   boundaries are equivalent.
+
+Do not invent commit identifiers or compare incompatible workloads as
+equivalent.
+
+## Benchmarking a change before and after a refactor
+
+1. Add a definition for the affected primitive or profile, or extend an existing
+   definition with a new parameter set.
+2. Record a checkpoint before the refactor and commit the definition.
+3. Perform and commit the refactor.
+4. Run `boundless-benchmark run <definition>`. The ordered table shows the
+   before row, the after row, and percentage changes. Use `--profile extended`
+   for tail analysis.
+5. For uncommitted work, run `--worktree`. Treat the result as development
+   evidence, not as a trusted baseline.
+
+## Measurement limitations
+
+- A fast benchmark does not prove hard real-time suitability.
+- Maximum observed latency is not a certified worst-case execution time.
+- Operating-system preemption and scheduler jitter affect results.
+- CPU frequency scaling and thermal throttling affect results.
+- Shared CI runners introduce environmental noise.
+- Timing and allocation instrumentation have their own cost.
+- Benchmarks characterize only the workloads actually executed.
+- Third-party primitives, profiles, and validators may behave differently.
+- A logical interpolation cycle is not a physical scheduling guarantee.
+
+Do not describe Boundless as hard real-time certified or production-ready on the
+basis of these measurements.
+
+## Current historical limitation
+
+Before the benchmark infrastructure is committed, older production revisions do
+not contain `crates/boundless-benchmark`. Those checkpoints are reported as
+`UNSUPPORTED`. Once the benchmark crate is committed, subsequent revisions are
+measurable in detached worktrees. The controlled integration test under
+`crates/boundless-benchmark/tests/historical.rs` exercises two commits, build
+reuse, failed-build caching, worktree cleanup, and preservation of the caller's
+checkout.
+

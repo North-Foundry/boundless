@@ -23,6 +23,7 @@ Every implemented crate must have meaningful automated tests, added with its mil
 - **SDK** covers consumer construction of math types and axis spaces, custom paths, interpolation, execution contracts, and external geometry.
 - **Standard** covers first-party primitives, metrics, validation, and extension-compatible execution.
 - **Simulation** covers repeatable traces, exact boundaries, export, and bounded external primitive observation.
+- **Benchmarking** covers definition parsing, recursive discovery, duplicate identities, checkpoint ordering, automatic HEAD, Git reference validation, allocation instrumentation, statistics, result round-trips, storage safety, baseline selection, comparison thresholds, zero-valued baselines, warning versus strict policy, historical worktree builds, build reuse, failed-build caching, and cleanup. A controlled repository test creates two commits, builds both workers, and verifies that the caller's checkout is unchanged.
 
 Keep tests independent of external services, physical hardware and wall-clock delays. Use explicit elapsed time and deterministic virtual execution.
 
@@ -38,6 +39,19 @@ cargo test --workspace --all-targets --all-features --locked
 cargo test --workspace --doc --all-features --locked
 cargo build --workspace --all-features --locked
 ```
+
+Benchmark-specific verification:
+
+```bash
+cargo test -p boundless-benchmark
+cargo build --release -p boundless-benchmark
+cargo run --release -p boundless-benchmark -- list
+cargo run --release -p boundless-benchmark -- run --profile smoke --worktree --no-save
+```
+
+Historical runs build each required commit in a detached worktree. They may be
+slow because every uncached revision is compiled in release mode. Do not replace
+historical execution with fabricated or copied measurements.
 
 ## End-to-end checks
 

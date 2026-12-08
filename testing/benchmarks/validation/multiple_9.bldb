@@ -1,0 +1,10 @@
+schema = 1
+title = "Multiple validators on nine axes"
+description = "Measures an accepted proposal through several ordered validators."
+workload_id = "execution.validation"
+workload_version = 1
+[parameters]
+kind = "multiple"
+axis_count = 9
+validator_count = 4
+

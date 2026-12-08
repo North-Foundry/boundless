@@ -1,0 +1,24 @@
+[package]
+name = "boundless-benchmark"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+publish = false
+description = "Standalone performance measurement and regression infrastructure for Boundless"
+build = "build.rs"
+
+[dependencies]
+boundless-sdk.workspace = true
+boundless-standard.workspace = true
+boundless-sim.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+toml.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[[bin]]
+name = "boundless-benchmark"
+path = "src/main.rs"

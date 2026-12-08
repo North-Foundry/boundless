@@ -1,0 +1,9 @@
+schema = 1
+title = "Path cursor reversal"
+description = "Reverses a measured cursor from the path end."
+workload_id = "geometry.cursor"
+workload_version = 1
+[parameters]
+axis_count = 3
+operation = "reverse"
+

@@ -1,0 +1,15 @@
+schema = 1
+title = "Trace CSV serialization"
+description = "Measures CSV and metadata export, separately from interpolation."
+workload_id = "simulation.trace"
+workload_version = 1
+[parameters]
+axis_count = 3
+operation = "export"
+movements = 4
+[measurement]
+warmup_operations = 1
+iterations = 20
+repetitions = 3
+batch_size = 1
+

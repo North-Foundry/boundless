@@ -1,0 +1,119 @@
+name: Benchmark
+
+on:
+  workflow_dispatch:
+    inputs:
+      profile:
+        description: Measurement profile
+        required: true
+        default: smoke
+        type: choice
+        options:
+          - smoke
+          - standard
+          - extended
+      filter:
+        description: Optional benchmark identifier or file filter
+        required: false
+        default: ""
+        type: string
+      mode:
+        description: Optional measurement mode override
+        required: false
+        default: ""
+        type: choice
+        options:
+          - ""
+          - latency
+          - throughput
+          - allocations
+      policy:
+        description: Regression policy
+        required: true
+        default: warn
+        type: choice
+        options:
+          - warn
+          - strict
+      base:
+        description: Optional baseline Git reference for a same-runner comparison
+        required: false
+        default: ""
+        type: string
+      head:
+        description: Optional candidate Git reference for a same-runner comparison
+        required: false
+        default: ""
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  benchmark:
+    name: Historical benchmark
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Install stable Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Build benchmark tool
+        run: cargo build --release --locked -p boundless-benchmark
+
+      - name: Discover benchmark definitions
+        run: cargo run --release --locked -p boundless-benchmark -- list
+
+      - name: Execute benchmark
+        env:
+          PROFILE: ${{ inputs.profile }}
+          FILTER: ${{ inputs.filter }}
+          MODE: ${{ inputs.mode }}
+          POLICY: ${{ inputs.policy }}
+          BASE: ${{ inputs.base }}
+          HEAD: ${{ inputs.head }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -n "${BASE}" ] && [ -n "${HEAD}" ]; then
+            args=(compare --base "${BASE}" --head "${HEAD}" --profile "${PROFILE}" --policy "${POLICY}" --output benchmark-comparison.json --markdown benchmark-summary.md)
+            if [ -n "${FILTER}" ]; then
+              args+=(--filter "${FILTER}")
+            fi
+            if [ -n "${MODE}" ]; then
+              args+=(--mode "${MODE}")
+            fi
+            cargo run --release --locked -p boundless-benchmark -- "${args[@]}"
+          else
+            args=(run --worktree --profile "${PROFILE}" --policy "${POLICY}" --output benchmark-result.json --markdown benchmark-summary.md --no-save)
+            if [ -n "${FILTER}" ]; then
+              args+=(--filter "${FILTER}")
+            fi
+            if [ -n "${MODE}" ]; then
+              args+=(--mode "${MODE}")
+            fi
+            cargo run --release --locked -p boundless-benchmark -- "${args[@]}"
+          fi
+
+      - name: Publish job summary
+        shell: bash
+        run: |
+          if [ -f benchmark-summary.md ]; then
+            cat benchmark-summary.md >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Upload benchmark artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: boundless-benchmark
+          if-no-files-found: warn
+          retention-days: 90
+          path: |
+            benchmark-result.json
+            benchmark-comparison.json
+            benchmark-summary.md
+

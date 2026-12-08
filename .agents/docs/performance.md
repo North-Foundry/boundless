@@ -1,0 +1,75 @@
+# Performance policy
+
+Boundless performance work balances correctness, predictability, safety,
+numerical robustness, extensibility, and maintainability. Raw speed is valuable,
+but it is not the only concern.
+
+## Correctness first
+
+A faster implementation is valid only when it preserves required mathematical
+and observable behavior, including diagnostics, precision, ordering, validation,
+and lifecycle contracts. A benchmark result never overrides a correctness failure.
+
+## Predictable execution
+
+Prefer bounded, predictable execution costs over changes that improve the average
+while introducing unacceptable latency spikes. Tail latency, execution-budget
+overruns, and allocation behavior are first-class observations alongside
+throughput.
+
+## Measurement before claims
+
+Never describe a change as faster without evidence. When a change touches
+interpolation, motion execution, validation, profile sampling, planning, or
+allocation behavior, add or extend a benchmark definition under
+`testing/benchmarks/`.
+
+State the operations, parameters, units, logical tick, and execution budget so a
+measurement can be reproduced and compared.
+
+## Hot-path benchmarking
+
+Benchmarks must measure the actual public API path, not a duplicate
+implementation. For executor work, prepare fixtures before timing, initialize
+the active primitive, verify that the executor is running, and perform
+correctness checks outside the timed section. Never benchmark a completed
+executor and label it interpolation.
+
+## Planning versus execution
+
+Move invariant work out of the execution hot path when it is mathematically and
+architecturally valid. Do not add benchmark-specific branches to the kernel or
+weaken contracts to obtain favorable measurements.
+
+## Allocation awareness
+
+Avoid unnecessary allocations in execution paths where a predictable allocation
+free alternative is possible. Zero allocation is a design target for suitable
+paths, not a requirement imposed retroactively on existing code. Allocation
+instrumentation is isolated from latency measurement.
+
+## Historical reproducibility
+
+Preserve meaningful checkpoints for major performance-related changes. A
+checkpoint should identify an equivalent workload, measurement boundary, and
+correctness expectation. Prefer full immutable commit identifiers and compare
+revisions on the same machine during the same orchestration run.
+
+## Regression discipline
+
+A meaningful regression requires investigation and an explicit documented
+justification before acceptance. Separate timing noise from deterministic
+regressions such as a new allocation. Correctness failures always block.
+Performance policy on shared runners defaults to warning-only.
+
+Do not remove validation, snapshots, diagnostics, or numerical safeguards merely
+to obtain better benchmark numbers.
+
+## Accepted trade-offs
+
+A change may deliberately trade compile time, binary size, or memory for runtime
+predictability when the benefit is measured and the trade-off is documented.
+Pre-release API evolution must not be constrained by historical benchmark
+convenience; compatibility adapters belong inside the benchmark infrastructure,
+never in production.
+

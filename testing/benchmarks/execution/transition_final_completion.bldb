@@ -1,0 +1,14 @@
+schema = 1
+title = "Final program completion"
+description = "Measures the tick that completes the final primitive and the executor."
+workload_id = "execution.transition"
+workload_version = 1
+[parameters]
+kind = "final_completion"
+axis_count = 3
+[measurement]
+warmup_operations = 10
+iterations = 100
+repetitions = 3
+batch_size = 10
+

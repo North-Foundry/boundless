@@ -1,0 +1,9 @@
+schema = 1
+title = "Nine-dimensional dot product"
+description = "Measures dot-product accumulation across nine components."
+workload_id = "mathematics.vector"
+workload_version = 1
+[parameters]
+operation = "dot"
+dimension = 9
+

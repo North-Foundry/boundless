@@ -30,6 +30,7 @@ requirements, or avoids panics.
 | `boundless-standard` | Constant-velocity and trapezoidal profiles, trapezoidal generation, built-in linear and timed movement primitives, dwell, position-limit validator, and Euclidean metric |
 | `boundless-sim` | Bounded virtual observation, movement sequencing, time-ordered samples, and trace export |
 | `boundless-cli` | The `boundless` simulation command, built on the SDK and simulator |
+| `boundless-benchmark` | Historical benchmark definitions, measurement worker, Git worktree orchestration, versioned results, and regression comparison |
 
 The application supplies geometry and a duration or requested feed. The core
 planner measures linear paths for feed programming through the shared
@@ -58,6 +59,25 @@ See the focused guides for [execution](.agents/docs/execution.md),
 [trajectories](.agents/docs/trajectories.md),
 [validation](.agents/docs/validation.md), and
 [diagnostics](.agents/docs/diagnostics.md).
+
+## Benchmarking
+
+`boundless-benchmark` measures the public motion APIs and can reproduce the
+same workload against historical Git checkpoints. Each `.bldb` definition binds
+a versioned Rust workload to ordered commits; the orchestrator builds compatible
+revisions in detached temporary worktrees and executes a separate measurement
+worker so compilation and process startup never enter interpolation timing.
+
+```bash
+cargo run --release -p boundless-benchmark -- list
+cargo run --release -p boundless-benchmark -- run --worktree --profile smoke
+cargo run --release -p boundless-benchmark -- run --checkpoints
+cargo run --release -p boundless-benchmark -- compare --base <ref> --head <ref>
+```
+
+Results use versioned JSON under `.benchmarks/`. Baselines reference exact
+stored runs. See [benchmarking](.agents/docs/benchmarking.md) and the
+[performance policy](.agents/docs/performance.md).
 
 ## Temporal profiles and constrained planning
 

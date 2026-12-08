@@ -1,0 +1,10 @@
+schema = 1
+title = "Constrained planning with the standard generator"
+description = "Projects per-axis limits and generates a trapezoidal profile."
+workload_id = "planning.constrained"
+workload_version = 1
+[parameters]
+axis_count = 5
+limits = "equal"
+generator = "standard"
+

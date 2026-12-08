@@ -1,0 +1,10 @@
+schema = 1
+title = "Explicit-duration planning with stationary axes"
+description = "Plans a nine-axis movement with partially stationary coordinates."
+workload_id = "planning.linear"
+workload_version = 1
+[parameters]
+axis_count = 9
+timing = "duration"
+stationary_axes = 4
+

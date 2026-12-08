@@ -1,0 +1,9 @@
+schema = 1
+title = "Three-axis constant-velocity interpolation"
+description = "Measures steady-state executor ticks for a constant-velocity linear movement."
+workload_id = "execution.steady"
+workload_version = 1
+[parameters]
+axis_count = 3
+variant = "constant"
+

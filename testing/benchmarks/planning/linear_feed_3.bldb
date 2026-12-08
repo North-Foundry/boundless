@@ -1,0 +1,9 @@
+schema = 1
+title = "Feed-programmed linear planning"
+description = "Plans a three-axis linear movement from a requested feed."
+workload_id = "planning.linear"
+workload_version = 1
+[parameters]
+axis_count = 3
+timing = "feed"
+

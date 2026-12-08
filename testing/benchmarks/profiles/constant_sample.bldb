@@ -1,0 +1,8 @@
+schema = 1
+title = "Constant-velocity profile sampling"
+description = "Samples uniform normalized progression at half duration."
+workload_id = "profiles.constant"
+workload_version = 1
+[parameters]
+operation = "sample"
+
