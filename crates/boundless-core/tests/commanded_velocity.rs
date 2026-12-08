@@ -201,3 +201,24 @@ fn custom_geometry_is_never_assumed_to_be_linear() {
         &[0.25]
     );
 }
+
+/**
+ * Validate externally supplied signed velocity values and reject non-finite diagnostics.
+ */
+#[test]
+fn commanded_velocity_constructors_validate_values() {
+    use boundless_core::{CommandedVelocity, CommandedVelocityError, PathVelocity};
+
+    let path = PathVelocity::new(-2.5, AxisUnit::Millimeters).unwrap();
+    let velocity = CommandedVelocity::new([Some(1.0), None, Some(-3.0)], Some(path)).unwrap();
+    assert_eq!(velocity.axis_velocities(), &[Some(1.0), None, Some(-3.0)]);
+    assert_eq!(velocity.path_velocity().unwrap().value(), -2.5);
+    assert!(matches!(
+        CommandedVelocity::new([Some(f64::INFINITY)], None),
+        Err(CommandedVelocityError::NonFiniteAxisVelocity { index: 0 })
+    ));
+    assert_eq!(
+        PathVelocity::new(f64::NAN, AxisUnit::Degrees).unwrap_err(),
+        CommandedVelocityError::NonFinitePathVelocity
+    );
+}

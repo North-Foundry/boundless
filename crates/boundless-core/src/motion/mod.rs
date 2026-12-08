@@ -8,7 +8,7 @@ mod progress;
 mod timed_movement;
 mod timing;
 
-pub use commanded_velocity::{CommandedVelocity, PathVelocity};
+pub use commanded_velocity::{CommandedVelocity, CommandedVelocityError, PathVelocity};
 pub use error::MotionError;
 pub use linear_path::LinearPath;
 pub use metric::{EuclideanMetric, MetricError, PathLength, PathMetric};

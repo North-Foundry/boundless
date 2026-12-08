@@ -11,7 +11,7 @@ pub use axes::{
 mod motion;
 
 pub use motion::{
-    CommandedVelocity, EuclideanMetric, FeedRate, FeedRateError, FeedUnit, LinearPath, MetricError,
-    MotionError, MotionPlanner, MotionTiming, Path, PathLength, PathMetric, PathVelocity,
-    PlanningError, TimedMovement, validate_path_sample,
+    CommandedVelocity, CommandedVelocityError, EuclideanMetric, FeedRate, FeedRateError, FeedUnit,
+    LinearPath, MetricError, MotionError, MotionPlanner, MotionTiming, Path, PathLength,
+    PathMetric, PathVelocity, PlanningError, TimedMovement, validate_path_sample,
 };
