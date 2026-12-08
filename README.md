@@ -201,7 +201,6 @@ cargo run -p boundless-standard --example multidimensional_movement
 cargo run -p boundless-standard --example profiled_linear_movement
 cargo run -p boundless-sim --example profiled_linear_movement
 ```
-```
 
 The `boundless-sim` examples write CSV and companion JSON files in `output/`;
 move an existing pair before rerunning them. The `boundless-standard` examples
