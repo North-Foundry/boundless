@@ -1,4 +1,4 @@
-//! Axis spaces and externally timed motion interpolation.
+//! Axis geometry, interpolation, and deterministic externally clocked motion execution.
 #![forbid(unsafe_code)]
 
 mod axes;
@@ -13,7 +13,12 @@ pub use axes::{
 mod motion;
 
 pub use motion::{
-    CommandedVelocity, CommandedVelocityError, EuclideanMetric, FeedRate, FeedRateError, FeedUnit,
-    LinearPath, MetricError, MotionError, MotionPlanner, MotionTiming, Path, PathLength,
-    PathMetric, PathVelocity, PlanningError, TimedMovement, validate_path_sample,
+    CommandedVelocity, CommandedVelocityError, EuclideanMetric, ExecutionContext, ExecutionError,
+    ExecutionEvent, ExecutionSnapshot, ExecutionState, ExecutionStep, FaultCode, FaultDetails,
+    FaultSource, FeedRate, FeedRateError, FeedUnit, LinearPath, MetricError, MotionDiagnostics,
+    MotionError, MotionExecutor, MotionExecutorBuilder, MotionFault, MotionPlanner,
+    MotionPrimitive, MotionSegmentRef, MotionTiming, MotionValidator, Path, PathLength, PathMetric,
+    PathVelocity, PlanningError, PositionLimitValidator, PrimitiveError, PrimitiveId,
+    PrimitiveResult, PrimitiveStatus, ProposedMotion, TimedMovement, ValidationContext,
+    ValidationError, ValidationPipeline, validate_path_sample,
 };
