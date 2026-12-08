@@ -3,6 +3,7 @@
 mod axis_config;
 mod axis_id;
 mod axis_kind;
+mod axis_limits;
 mod axis_space;
 mod axis_space_builder;
 mod axis_target;
@@ -14,6 +15,10 @@ mod position;
 pub use axis_config::AxisConfig;
 pub use axis_id::AxisId;
 pub use axis_kind::AxisKind;
+pub use axis_limits::{
+    AxisLimit, AxisLimitBoundary, AxisLimitViolation, AxisLimits, AxisLimitsBuilder,
+    AxisLimitsCheckError, AxisLimitsError,
+};
 pub use axis_space::AxisSpace;
 pub use axis_space_builder::AxisSpaceBuilder;
 pub use axis_target::{AxisTarget, AxisTargetError, resolve_axis_targets};
