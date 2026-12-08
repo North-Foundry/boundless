@@ -12,6 +12,7 @@ mod primitive;
 mod profile;
 mod progress;
 mod timed_movement;
+mod timed_movement_sample;
 mod timing;
 mod trajectory;
 mod validation;
@@ -40,6 +41,7 @@ pub use profile::{
     validate_profile_sample,
 };
 pub use timed_movement::TimedMovement;
+pub use timed_movement_sample::TimedMovementSample;
 pub use timing::{FeedRate, FeedRateError, FeedUnit, MotionTiming};
 pub use trajectory::{Trajectory, TrajectoryBuilder, TrajectoryCursor, TrajectorySegment};
 pub use validation::{

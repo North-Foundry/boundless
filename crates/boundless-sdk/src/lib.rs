@@ -31,9 +31,9 @@ pub use boundless_core::{
     MotionTiming, MotionValidator, Path, PathCursor, PathLength, PathMetric, PathVelocity,
     PlanningError, Position, PrimitiveError, PrimitiveId, PrimitiveResult, PrimitiveStatus,
     ProfileDerivative, ProfileError, ProfileSample, ProgressConstraints, ProposedMotion,
-    TimedMovement, Trajectory, TrajectoryBuilder, TrajectoryCursor, TrajectorySegment,
-    ValidationContext, ValidationError, ValidationPipeline, euclidean_linear_length,
-    project_linear_constraints, resolve_axis_targets, validate_axis_targets, validate_path_sample,
-    validate_profile_sample,
+    TimedMovement, TimedMovementSample, Trajectory, TrajectoryBuilder, TrajectoryCursor,
+    TrajectorySegment, ValidationContext, ValidationError, ValidationPipeline,
+    euclidean_linear_length, project_linear_constraints, resolve_axis_targets,
+    validate_axis_targets, validate_path_sample, validate_profile_sample,
 };
 pub use boundless_math::{MathError, Point, Scalar, Tolerance, Vector, interpolate_component};

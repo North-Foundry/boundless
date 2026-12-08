@@ -13,8 +13,8 @@ pub use crate::{
     MotionValidator, Path, PathCursor, PathLength, PathMetric, PathVelocity, PlanningError, Point,
     Position, PrimitiveError, PrimitiveId, PrimitiveResult, PrimitiveStatus, ProfileDerivative,
     ProfileError, ProfileSample, ProgressConstraints, ProposedMotion, Scalar, TimedMovement,
-    Tolerance, Trajectory, TrajectoryBuilder, TrajectoryCursor, TrajectorySegment,
-    ValidationContext, ValidationError, Vector, euclidean_linear_length,
+    TimedMovementSample, Tolerance, Trajectory, TrajectoryBuilder, TrajectoryCursor,
+    TrajectorySegment, ValidationContext, ValidationError, Vector, euclidean_linear_length,
     project_linear_constraints, resolve_axis_targets, validate_axis_targets, validate_path_sample,
     validate_profile_sample,
 };

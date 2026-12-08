@@ -97,11 +97,11 @@ impl MotionPrimitive for TimedMovementPrimitive<'_> {
         let remaining = duration - self.elapsed;
         let consumed = available_time.min(remaining);
         self.elapsed += consumed;
-        let position = self.movement().position_at(self.elapsed)?;
-        let progress = self.movement().progress_at(self.elapsed)?;
-        let mut diagnostics = MotionDiagnostics::new().with_progress(progress);
-        if let Some(velocity) = self.movement().commanded_velocity_at(self.elapsed)? {
-            diagnostics = diagnostics.with_commanded_velocity(velocity.clone());
+        let (position, profile_sample, velocity) =
+            self.movement().sample_at(self.elapsed)?.into_parts();
+        let mut diagnostics = MotionDiagnostics::new().with_progress(profile_sample.progress());
+        if let Some(velocity) = velocity {
+            diagnostics = diagnostics.with_commanded_velocity(velocity);
         }
         context.command_position_with_diagnostics(position, diagnostics)?;
         Ok(if self.elapsed == duration {

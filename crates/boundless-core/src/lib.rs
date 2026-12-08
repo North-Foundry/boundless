@@ -22,7 +22,8 @@ pub use motion::{
     MotionSegmentRef, MotionTiming, MotionValidator, Path, PathCursor, PathLength, PathMetric,
     PathVelocity, PlanningError, PrimitiveError, PrimitiveId, PrimitiveResult, PrimitiveStatus,
     ProfileDerivative, ProfileError, ProfileSample, ProgressConstraints, ProposedMotion,
-    TimedMovement, Trajectory, TrajectoryBuilder, TrajectoryCursor, TrajectorySegment,
-    ValidationContext, ValidationError, ValidationPipeline, euclidean_linear_length,
-    project_linear_constraints, validate_path_sample, validate_profile_sample,
+    TimedMovement, TimedMovementSample, Trajectory, TrajectoryBuilder, TrajectoryCursor,
+    TrajectorySegment, ValidationContext, ValidationError, ValidationPipeline,
+    euclidean_linear_length, project_linear_constraints, validate_path_sample,
+    validate_profile_sample,
 };

@@ -11,7 +11,7 @@ use super::{
 };
 use crate::{
     AxisSpace, CommandedVelocity, LinearPath, MotionError, MotionTiming, Path, PathLength,
-    PathVelocity, Position, euclidean_linear_length, validate_path_sample,
+    PathVelocity, Position, TimedMovementSample, euclidean_linear_length, validate_path_sample,
 };
 
 /// A geometric path composed with an owned temporal motion profile.
@@ -246,10 +246,56 @@ impl TimedMovement {
         &self,
         elapsed: Duration,
     ) -> Result<Option<CommandedVelocity>, MotionError> {
+        let sample = self.profile_sample_at(elapsed)?;
+        self.velocity_from_profile_sample(&sample)
+    }
+
+    /**
+     * Sample one coherent position, profile, and velocity observation.
+     *
+     * The temporal profile is evaluated exactly once and every returned value
+     * originates from that evaluation.
+     */
+    pub fn sample_at(&self, elapsed: Duration) -> Result<TimedMovementSample, MotionError> {
+        let profile_sample = self.profile_sample_at(elapsed)?;
+        let position = self.position_from_profile_sample(&profile_sample)?;
+        let commanded_velocity = self.velocity_from_profile_sample(&profile_sample)?;
+        Ok(TimedMovementSample::new(
+            position,
+            profile_sample,
+            commanded_velocity,
+        ))
+    }
+
+    /**
+     * Evaluate geometry from an already validated profile sample.
+     */
+    fn position_from_profile_sample(
+        &self,
+        sample: &ProfileSample,
+    ) -> Result<Position, MotionError> {
+        let progress = sample.progress();
+        if progress == 0.0 {
+            return Ok(self.start.clone());
+        }
+        if progress == 1.0 {
+            return Ok(self.target.clone());
+        }
+        let mut output = vec![0.0; self.axis_space().dimension()];
+        sample_checked(self.path.as_ref(), progress, &mut output)?;
+        Ok(self.axis_space().position(output)?)
+    }
+
+    /**
+     * Derive affine velocity diagnostics from an already obtained sample.
+     */
+    fn velocity_from_profile_sample(
+        &self,
+        sample: &ProfileSample,
+    ) -> Result<Option<CommandedVelocity>, MotionError> {
         if !self.path.has_linear_progress() {
             return Ok(None);
         }
-        let sample = self.profile_sample_at(elapsed)?;
         let Some(velocity) = sample.velocity() else {
             return Ok(None);
         };
@@ -306,8 +352,7 @@ impl TimedMovement {
      * Return an absolute position associated with this movement's axis space.
      */
     pub fn position_at(&self, elapsed: Duration) -> Result<Position, MotionError> {
-        let mut output = vec![0.0; self.axis_space().dimension()];
-        self.sample(elapsed, &mut output)?;
-        Ok(self.axis_space().position(output)?)
+        let sample = self.profile_sample_at(elapsed)?;
+        self.position_from_profile_sample(&sample)
     }
 }
