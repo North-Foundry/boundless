@@ -14,6 +14,9 @@ Append a profiled movement with `Simulation::append` when the movement already
 composes a temporal profile. `move_linear` continues to use ordinary
 unconstrained planning. The simulator never assumes that interior velocity is
 constant and never fabricates derivatives that the profile leaves unavailable.
+The coherent timed-movement sample used by the primitive does not change trace
+ordering, off-grid boundaries, completion events, or the Trace v2 policy that
+leaves boundary velocity unavailable.
 
 ## Generic executor driving
 

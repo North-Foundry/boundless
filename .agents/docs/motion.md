@@ -29,6 +29,15 @@ Sampling maps elapsed time to profile progress, validates the sample, and delega
 
 Direct profile composition records the profile's effective duration as duration programming. Planner-constrained output retains its original feed-rate request instead.
 
+`TimedMovement::sample_at` returns a coherent `TimedMovementSample`. Its
+position, profile sample, progress, and optional commanded velocity all come
+from one temporal profile evaluation. The standard timed-movement primitive
+uses this API so a tick samples the profile exactly once. Lightweight accessors
+remain available: `progress_at` only samples the profile, `commanded_velocity_at`
+does not evaluate geometry, and the buffer-oriented `sample` keeps its existing
+contract. Endpoint samples are validated rather than concealed with cached
+geometric coordinates.
+
 `profile_sample_at` exposes validated temporal samples. `commanded_velocity_at` derives physical per-axis velocities for affine geometry:
 
 ```text
@@ -77,6 +86,76 @@ A `MotionProfile` is an already constructed progression. A `MotionProfileGenerat
 - `TrapezoidalProfileGenerator` requires velocity, acceleration, and deceleration constraints and rejects a configured finite jerk constraint rather than ignoring it.
 
 The trapezoidal profile is not jerk-limited. Nonzero boundary velocities, look-ahead, blending, dynamic feed override, jerk-limited transitions, S-curves, online replanning, and general nonlinear projection are future work.
+
+## Numerical construction and duration quantization
+
+Triangular and trapezoidal construction are explicit branches. The theoretical
+triangular peak is calculated from the smaller and larger acceleration limits
+as:
+
+```text
+m = min(A, B)
+M = max(A, B)
+r = m / M
+V_triangle = sqrt(m) * sqrt(2 / (1 + r))
+V_peak = min(V_requested, V_triangle)
+```
+
+This avoids measuring phase distances with `V² / (2A)` expressions that can
+overflow unnecessarily. A triangular profile has exactly zero cruise time and
+exactly zero cruise distance; it never derives a cruise residual by subtracting
+rounded acceleration and deceleration distances from one. A trapezoidal
+profile computes its cruise distance from the remaining normalized distance and
+uses explicit tolerances only for representational residuals. Genuinely
+infeasible or non-finite construction returns a structured profile error.
+
+The profile's represented duration is rounded upward to whole nanoseconds
+within the existing unsigned 64-bit nanosecond range. To keep the evaluated
+progression consistent with that duration, the continuous profile is
+temporally dilated:
+
+```text
+k = T_effective / T_raw >= 1
+u_effective(t) = u_raw(t / k)
+```
+
+Effective phase durations scale by `k`, velocity by `1/k`, acceleration and
+deceleration by `1/k²`, and jerk by `1/k³`. Geometry is unchanged and
+configured bounds are never increased. The initial and final samples remain
+exactly zero and one, and the evaluated movement reaches one at the represented
+duration rather than before it. Duration conversion rejects values at or above
+2^64 nanoseconds explicitly instead of relying on a saturating float-to-integer
+cast.
+
+## Physical velocity diagnostics
+
+Uniform and instantaneous affine diagnostics share a numerically robust
+displacement calculation. A truly stationary axis and an available normalized
+zero velocity both report genuine zero. When direct endpoint subtraction
+overflows, the calculation halves both endpoints and doubles the normalized
+velocity, choosing a multiplication order that avoids unnecessary intermediate
+overflow. A nonzero result that rounds to zero, or a result that overflows, is
+reported as unavailable rather than fabricated zero. Path velocity follows the
+same policy. Nonlinear geometry without sufficient derivative information
+remains unavailable.
+
+For a movement declaring `has_uniform_progress()` and providing a velocity
+derivative, uniform and time-dependent diagnostics are derived from the same
+immutable duration and agree exactly.
+
+## Generator obligations and runtime validation
+
+The `MotionProfileGenerator` contract is an obligation, not a certificate. A
+generator receiving `ProgressConstraints` must respect every supplied velocity,
+acceleration, deceleration, and jerk constraint, and must return a structured
+unsupported or infeasible error when it cannot. Successful generation does not
+independently verify the produced motion.
+
+Kinematic limits are planning inputs. Planning constraints are not a runtime
+kinematic validator and do not constrain arbitrary custom primitives that
+choose another progression algorithm. Centralized proposal validation and
+positional validators remain active, but independent runtime kinematic
+validation is future work; see [validation.md](validation.md).
 
 ## Planning pipeline
 

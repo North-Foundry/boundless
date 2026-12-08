@@ -50,6 +50,21 @@ is silently clamped.
 Missing bounds only mean that software has no configured limit for that axis;
 they do not authorize physical operation without application safeguards.
 
+## Planning constraints versus runtime validation
+
+Per-axis kinematic limits supplied to `MotionPlanner::plan_linear_constrained`
+are planning inputs. They constrain the profile generator and the resulting
+standard movement, but they are not an independent runtime kinematic validator.
+A custom primitive may use another progression algorithm, and a custom
+generator may contain an implementation defect. Planning therefore does not
+establish a machine-wide safety guarantee.
+
+Proposal validation remains centralized in the executor, and configured
+positional validators continue to check initial positions, proposal starts, and
+waypoints automatically. Independent runtime kinematic validation compatible
+with arbitrary custom primitives is recorded as future roadmap work; it is not
+implemented in this milestone.
+
 ## External validator example
 
 The complete example registers a custom interval rule that checks the final

@@ -44,6 +44,11 @@ steps. It returns snapshots and events through `RunOutcome` and the caller's
 observer; it does not fabricate Trace v2 movement metadata for primitives
 whose endpoint, duration, path length, or analytical velocity is unknown.
 
+The coherent `TimedMovementSample` API exposes genuine endpoint velocity when
+the profile supplies it. Trace v2 still leaves initial, final, and shared
+movement-boundary velocity fields unavailable; an unavailable serialized value
+is not interpreted as zero.
+
 ## File export
 
 Export creates missing parent directories and stages both outputs in the destination directory. Both CSV and JSON are streamed to their staging files. JSON emits an axis or movement record at a time. By default either existing output prevents replacement. Explicit overwrite permits replacement of regular files. An active export reserves its directory with an ephemeral `.boundless-export.lock` directory. A process interrupted during export can leave this directory or recovery files behind. Remove the lock only after confirming that no exporter is active.

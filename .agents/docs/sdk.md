@@ -47,6 +47,12 @@ assert_eq!(constraints.max_velocity(), Some(1.0));
 and any `MotionProfileGenerator` implementation. Applications can implement
 the generator contract directly and return their own boxed profile.
 
+Use `TimedMovement::sample_at(elapsed)` to obtain a coherent
+`TimedMovementSample` with position, profile sample, progress, and optional
+commanded velocity from one profile evaluation. The standard timed-movement
+primitive uses this API. Individual accessors remain available when only
+progress or diagnostics are needed.
+
 External geometry implements `Path::axis_space` and `Path::sample`. It must
 write all finite coordinates in axis order with exact endpoints. Use
 `validate_path_sample` for progress and dimension validation. See
