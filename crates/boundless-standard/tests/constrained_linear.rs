@@ -68,13 +68,13 @@ fn constrained_linear_movement_respects_axis_limits() {
 
     let middle = executor.tick(Duration::from_millis(550)).unwrap();
     let position = middle.snapshot().commanded_position().as_slice();
-    assert!((position[0] - 50.0).abs() < 1e-9);
-    assert!((position[1] - 25.0).abs() < 1e-9);
+    assert!((position[0] - 50.0).abs() < 1e-6);
+    assert!((position[1] - 25.0).abs() < 1e-6);
     let velocity = middle.snapshot().commanded_velocity().unwrap();
     assert!(velocity.axis_velocities()[0].unwrap() <= 100.0 + 1e-9);
     assert!(velocity.axis_velocities()[1].unwrap() <= 50.0 + 1e-9);
-    assert_eq!(velocity.axis_velocities()[0], Some(100.0));
-    assert_eq!(velocity.axis_velocities()[1], Some(50.0));
+    assert!((velocity.axis_velocities()[0].unwrap() - 100.0).abs() < 1e-6);
+    assert!((velocity.axis_velocities()[1].unwrap() - 50.0).abs() < 1e-6);
 
     let complete = executor.tick(Duration::from_secs(2)).unwrap();
     assert_eq!(

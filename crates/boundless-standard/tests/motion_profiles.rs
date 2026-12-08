@@ -298,7 +298,7 @@ fn triangular_construction_does_not_reject_rounding_residuals() {
         let lower = acceleration.min(deceleration);
         let upper = acceleration.max(deceleration);
         let expected = lower.sqrt() * (2.0 / (1.0 + lower / upper)).sqrt();
-        close(profile.peak_velocity(), expected);
+        close(profile.peak_velocity(), expected / profile.time_scale());
 
         let duration = profile.duration().as_secs_f64();
         let boundary = profile.acceleration_time();
@@ -318,4 +318,80 @@ fn triangular_construction_does_not_reject_rounding_residuals() {
             previous = sample.progress();
         }
     }
+}
+
+/**
+ * Verify the required short symmetric triangular temporal dilation.
+ */
+#[test]
+fn short_triangular_profile_is_temporally_dilated() {
+    let profile = TrapezoidalVelocityProfile::new(1e9, 5e17, 5e17).unwrap();
+    assert_eq!(profile.duration(), Duration::from_nanos(3));
+    assert!(profile.time_scale() > 1.0);
+    let peak = profile.peak_velocity();
+    let expected_peak = 2.0e9 / 3.0;
+    assert!((peak - expected_peak).abs() <= expected_peak * 1e-12);
+    assert!(peak <= 1e9);
+
+    let expected = [0.0, 2.0 / 9.0, 7.0 / 9.0, 1.0];
+    let mut previous = 0.0;
+    for (nanos, expected_progress) in expected.into_iter().enumerate() {
+        let sample = profile.sample(Duration::from_nanos(nanos as u64)).unwrap();
+        close(sample.progress(), expected_progress);
+        assert!(sample.progress() >= previous);
+        previous = sample.progress();
+        assert!(sample.velocity().unwrap() >= 0.0);
+        assert!(sample.velocity().unwrap() <= 1e9);
+        if let Some(acceleration) = sample.acceleration() {
+            if acceleration >= 0.0 {
+                assert!(acceleration <= 5e17);
+            } else {
+                assert!(-acceleration <= 5e17);
+            }
+        }
+    }
+    assert_eq!(
+        profile.sample(Duration::ZERO).unwrap().velocity(),
+        Some(0.0)
+    );
+    let final_sample = profile.sample(profile.duration()).unwrap();
+    assert_eq!(final_sample.progress(), 1.0);
+    assert_eq!(final_sample.velocity(), Some(0.0));
+}
+
+/**
+ * Check conservative representation at and around whole-nanosecond boundaries.
+ */
+#[test]
+fn reconciles_represented_duration_with_evaluated_profile() {
+    let exact = TrapezoidalVelocityProfile::new(1e9, 1e18, 1e18).unwrap();
+    assert_eq!(exact.duration(), Duration::from_nanos(2));
+    close(exact.time_scale(), 1.0);
+
+    let just_below = TrapezoidalVelocityProfile::new(1e9, 1.000_000_1e18, 1.000_000_1e18).unwrap();
+    assert_eq!(just_below.duration(), Duration::from_nanos(2));
+    assert!(just_below.time_scale() >= 1.0);
+
+    let just_above = TrapezoidalVelocityProfile::new(1e9, 0.999_999_9e18, 0.999_999_9e18).unwrap();
+    assert_eq!(just_above.duration(), Duration::from_nanos(3));
+    assert!(just_above.time_scale() > 1.0);
+    assert_eq!(
+        just_above.sample(just_above.duration()).unwrap().progress(),
+        1.0
+    );
+    assert!(
+        just_above
+            .sample(just_above.duration() - Duration::from_nanos(1))
+            .unwrap()
+            .progress()
+            < 1.0
+    );
+
+    let long = TrapezoidalVelocityProfile::new(1.0, 1e-19, 1e-19).unwrap();
+    assert!(long.duration() > Duration::from_secs(6_000_000_000));
+    assert_eq!(long.sample(long.duration()).unwrap().progress(), 1.0);
+    assert_eq!(
+        TrapezoidalVelocityProfile::new(1.0, 1e-20, 1e-20).err(),
+        Some(ProfileError::UnrepresentableDuration)
+    );
 }
