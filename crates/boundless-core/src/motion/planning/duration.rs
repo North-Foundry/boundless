@@ -14,14 +14,37 @@ const MAX_DURATION_NANOS: u128 = Duration::MAX.as_nanos();
  * conversion before the division.
  */
 pub(super) fn feed_duration(length: Scalar, feed: FeedRate) -> Result<Duration, PlanningError> {
+    scaled_duration(length, feed.value(), u128::from(feed.unit().seconds()))
+        .ok_or(PlanningError::UnrepresentableDuration)
+}
+
+/**
+ * Round a positive distance divided by a positive speed per second up to the
+ * next whole nanosecond, using both binary64 inputs exactly.
+ */
+pub(in crate::motion) fn distance_duration(
+    distance: Scalar,
+    speed_per_second: Scalar,
+) -> Option<Duration> {
+    scaled_duration(distance, speed_per_second, 1)
+}
+
+/**
+ * Calculate time with the supplied speed's exact integer seconds basis.
+ */
+fn scaled_duration(length: Scalar, speed: Scalar, seconds_basis: u128) -> Option<Duration> {
     let (length_significand, length_exponent) = binary_parts(length);
-    let (feed_significand, feed_exponent) = binary_parts(feed.value());
-    let numerator = length_significand * u128::from(feed.unit().seconds()) * NANOS_PER_SECOND;
-    let nanos = ceil_scaled_ratio(numerator, feed_significand, length_exponent - feed_exponent)?;
+    let (speed_significand, speed_exponent) = binary_parts(speed);
+    let numerator = length_significand * seconds_basis * NANOS_PER_SECOND;
+    let nanos = ceil_scaled_ratio(
+        numerator,
+        speed_significand,
+        length_exponent - speed_exponent,
+    )?;
     if nanos > MAX_DURATION_NANOS {
-        return Err(PlanningError::UnrepresentableDuration);
+        return None;
     }
-    Ok(Duration::new(
+    Some(Duration::new(
         (nanos / NANOS_PER_SECOND) as u64,
         (nanos % NANOS_PER_SECOND) as u32,
     ))
@@ -47,33 +70,29 @@ fn binary_parts(value: Scalar) -> (u128, i32) {
  * When a scaled numerator would exceed u128, extend its quotient one bit
  * at a time using the remainder, so neither intermediate needs a wider type.
  */
-fn ceil_scaled_ratio(
-    numerator: u128,
-    denominator: u128,
-    exponent: i32,
-) -> Result<u128, PlanningError> {
+fn ceil_scaled_ratio(numerator: u128, denominator: u128, exponent: i32) -> Option<u128> {
     if exponent < 0 {
         let shift = exponent.unsigned_abs();
         if shift > denominator.leading_zeros() {
-            return Ok(1);
+            return Some(1);
         }
-        return Ok(numerator.div_ceil(denominator << shift));
+        return Some(numerator.div_ceil(denominator << shift));
     }
 
     let shift = exponent as u32;
     if shift <= numerator.leading_zeros() {
-        return Ok((numerator << shift).div_ceil(denominator));
+        return Some((numerator << shift).div_ceil(denominator));
     }
 
     let mut quotient = numerator / denominator;
     let mut remainder = numerator % denominator;
     for _ in 0..shift {
         if quotient > MAX_DURATION_NANOS {
-            return Err(PlanningError::UnrepresentableDuration);
+            return None;
         }
         remainder *= 2;
         quotient = quotient * 2 + remainder / denominator;
         remainder %= denominator;
     }
-    Ok(quotient + u128::from(remainder != 0))
+    Some(quotient + u128::from(remainder != 0))
 }

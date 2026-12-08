@@ -1,4 +1,4 @@
-mod duration;
+pub(super) mod duration;
 mod error;
 mod motion_planner;
 

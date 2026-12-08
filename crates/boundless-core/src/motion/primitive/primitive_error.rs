@@ -3,8 +3,8 @@ use std::{error::Error, time::Duration};
 use thiserror::Error;
 
 use crate::{
-    AxisTargetError, FaultCode, FaultDetails, FaultSource, MotionError, MotionFault, PlanningError,
-    PrimitiveId, ValidationError,
+    AxisTargetError, CursorError, FaultCode, FaultDetails, FaultSource, MotionError, MotionFault,
+    PlanningError, PrimitiveId, ValidationError,
 };
 
 /// An active primitive or one of its motion components could not continue.
@@ -119,5 +119,33 @@ impl From<ValidationError> for PrimitiveError {
      */
     fn from(error: ValidationError) -> Self {
         Self(Box::new(error.into_fault(None, Duration::ZERO)))
+    }
+}
+
+impl From<CursorError> for PrimitiveError {
+    /**
+     * Preserve typed toolkit errors and identify the cursor or trajectory that reported them.
+     */
+    fn from(error: CursorError) -> Self {
+        let (source, code) = match &error {
+            CursorError::InvalidVelocity(_) => ("cursor", "boundless.cursor.invalid_velocity"),
+            CursorError::UnitMismatch { .. } => ("cursor", "boundless.cursor.incompatible_unit"),
+            CursorError::InvalidAdvancement => ("cursor", "boundless.cursor.invalid_distance"),
+            CursorError::DisconnectedSegments => {
+                ("trajectory", "boundless.trajectory.discontinuous_segment")
+            }
+            CursorError::EmptyTrajectory
+            | CursorError::IncompatibleAxisSpace
+            | CursorError::IncompatibleUnits
+            | CursorError::ZeroLengthSegment
+            | CursorError::CumulativeLengthOverflow
+            | CursorError::CumulativeOrderingLost => {
+                ("trajectory", "boundless.trajectory.invalid_geometry")
+            }
+            _ => ("cursor", "boundless.cursor.invalid_path"),
+        };
+        Self::new(code, error.to_string())
+            .with_source(source)
+            .with_cause(error)
     }
 }

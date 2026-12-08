@@ -1,4 +1,5 @@
 mod commanded_velocity;
+mod cursor;
 mod diagnostics;
 mod error;
 mod execution;
@@ -10,9 +11,11 @@ mod primitive;
 mod progress;
 mod timed_movement;
 mod timing;
+mod trajectory;
 mod validation;
 
 pub use commanded_velocity::{CommandedVelocity, CommandedVelocityError, PathVelocity};
+pub use cursor::{CursorBoundary, CursorError, CursorStep, PathCursor};
 pub use diagnostics::{FaultCode, FaultDetails, FaultSource, MotionFault};
 pub use error::MotionError;
 pub use execution::{
@@ -29,6 +32,7 @@ pub use primitive::{
 };
 pub use timed_movement::TimedMovement;
 pub use timing::{FeedRate, FeedRateError, FeedUnit, MotionTiming};
+pub use trajectory::{Trajectory, TrajectoryBuilder, TrajectoryCursor, TrajectorySegment};
 pub use validation::{
     MotionSegmentRef, MotionValidator, PositionLimitValidator, ProposedMotion, ValidationContext,
     ValidationError, ValidationPipeline,

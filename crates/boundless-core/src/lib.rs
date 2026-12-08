@@ -13,13 +13,14 @@ pub use axes::{
 mod motion;
 
 pub use motion::{
-    CommandedVelocity, CommandedVelocityError, Dwell, EuclideanMetric, ExecutionContext,
-    ExecutionError, ExecutionEvent, ExecutionSnapshot, ExecutionState, ExecutionStep, FaultCode,
-    FaultDetails, FaultSource, FeedRate, FeedRateError, FeedUnit, LinearMovement,
-    LinearMovementBuilder, LinearPath, MetricError, MotionDiagnostics, MotionError, MotionExecutor,
-    MotionExecutorBuilder, MotionFault, MotionPlanner, MotionPrimitive, MotionSegmentRef,
-    MotionTiming, MotionValidator, Path, PathLength, PathMetric, PathVelocity, PlanningError,
-    PositionLimitValidator, PrimitiveError, PrimitiveId, PrimitiveResult, PrimitiveStatus,
-    ProposedMotion, TimedMovement, TimedMovementPrimitive, ValidationContext, ValidationError,
-    ValidationPipeline, validate_path_sample,
+    CommandedVelocity, CommandedVelocityError, CursorBoundary, CursorError, CursorStep, Dwell,
+    EuclideanMetric, ExecutionContext, ExecutionError, ExecutionEvent, ExecutionSnapshot,
+    ExecutionState, ExecutionStep, FaultCode, FaultDetails, FaultSource, FeedRate, FeedRateError,
+    FeedUnit, LinearMovement, LinearMovementBuilder, LinearPath, MetricError, MotionDiagnostics,
+    MotionError, MotionExecutor, MotionExecutorBuilder, MotionFault, MotionPlanner,
+    MotionPrimitive, MotionSegmentRef, MotionTiming, MotionValidator, Path, PathCursor, PathLength,
+    PathMetric, PathVelocity, PlanningError, PositionLimitValidator, PrimitiveError, PrimitiveId,
+    PrimitiveResult, PrimitiveStatus, ProposedMotion, TimedMovement, TimedMovementPrimitive,
+    Trajectory, TrajectoryBuilder, TrajectoryCursor, TrajectorySegment, ValidationContext,
+    ValidationError, ValidationPipeline, validate_path_sample,
 };
