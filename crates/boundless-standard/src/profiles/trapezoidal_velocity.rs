@@ -15,6 +15,7 @@ pub struct TrapezoidalVelocityProfile {
     total_seconds: Scalar,
     acceleration_time: Scalar,
     cruise_time: Scalar,
+    deceleration_time: Scalar,
     acceleration: Scalar,
     deceleration: Scalar,
     cruise_velocity: Scalar,
@@ -42,55 +43,91 @@ impl TrapezoidalVelocityProfile {
             }
         }
 
-        let acceleration_distance = max_velocity * max_velocity / (2.0 * max_acceleration);
-        let deceleration_distance = max_velocity * max_velocity / (2.0 * max_deceleration);
-        let uses_cruise = acceleration_distance.is_finite()
-            && deceleration_distance.is_finite()
-            && acceleration_distance + deceleration_distance <= 1.0;
+        let lower_limit = max_acceleration.min(max_deceleration);
+        let upper_limit = max_acceleration.max(max_deceleration);
+        let ratio = lower_limit / upper_limit;
+        let triangular_velocity = lower_limit.sqrt() * (2.0 / (1.0 + ratio)).sqrt();
+        if !triangular_velocity.is_finite() || triangular_velocity <= 0.0 {
+            return Err(ProfileError::NumericalFailure {
+                operation: "triangular peak velocity",
+            });
+        }
 
-        let (velocity, acceleration_time, cruise_time, deceleration_time) = if uses_cruise {
-            let cruise_distance = 1.0 - acceleration_distance - deceleration_distance;
+        let (
+            velocity,
+            acceleration_time,
+            cruise_time,
+            deceleration_time,
+            acceleration_distance,
+            deceleration_distance,
+            cruise_distance,
+        ) = if max_velocity >= triangular_velocity {
+            let velocity = triangular_velocity;
+            let acceleration_time = velocity / max_acceleration;
+            let deceleration_time = velocity / max_deceleration;
             (
-                max_velocity,
-                max_velocity / max_acceleration,
-                cruise_distance / max_velocity,
-                max_velocity / max_deceleration,
+                velocity,
+                acceleration_time,
+                0.0,
+                deceleration_time,
+                0.5 * velocity * acceleration_time,
+                0.5 * velocity * deceleration_time,
+                0.0,
             )
         } else {
-            let reciprocal_sum = max_acceleration.recip() + max_deceleration.recip();
-            if !reciprocal_sum.is_finite() || reciprocal_sum <= 0.0 {
+            let velocity = max_velocity;
+            let acceleration_time = velocity / max_acceleration;
+            let deceleration_time = velocity / max_deceleration;
+            let acceleration_distance = 0.5 * velocity * acceleration_time;
+            let deceleration_distance = 0.5 * velocity * deceleration_time;
+            let mut cruise_distance = 1.0 - acceleration_distance - deceleration_distance;
+            if !cruise_distance.is_finite() {
                 return Err(ProfileError::NumericalFailure {
-                    operation: "triangular peak velocity",
+                    operation: "cruise distance",
                 });
             }
-            let velocity = (2.0 / reciprocal_sum).sqrt();
-            if !velocity.is_finite() || velocity <= 0.0 {
+            if cruise_distance < 0.0 {
+                let tolerance = Tolerance::new(16.0 * Scalar::EPSILON, 0.0).map_err(|_| {
+                    ProfileError::NumericalFailure {
+                        operation: "cruise distance tolerance",
+                    }
+                })?;
+                if tolerance.matches(cruise_distance, 0.0) {
+                    cruise_distance = 0.0;
+                } else {
+                    return Err(ProfileError::InfeasibleProfile {
+                        reason: "accelerating and decelerating distances exceed the unit movement",
+                    });
+                }
+            }
+            if cruise_distance > 1.0 {
                 return Err(ProfileError::NumericalFailure {
-                    operation: "triangular peak velocity",
+                    operation: "cruise distance",
                 });
             }
             (
                 velocity,
-                velocity / max_acceleration,
-                0.0,
-                velocity / max_deceleration,
+                acceleration_time,
+                cruise_distance / velocity,
+                deceleration_time,
+                acceleration_distance,
+                deceleration_distance,
+                cruise_distance,
             )
         };
-
-        let acceleration_distance = if uses_cruise {
-            acceleration_distance
-        } else {
-            velocity * velocity / (2.0 * max_acceleration)
-        };
-        let deceleration_distance = if uses_cruise {
-            deceleration_distance
-        } else {
-            velocity * velocity / (2.0 * max_deceleration)
-        };
-        let cruise_distance = 1.0 - acceleration_distance - deceleration_distance;
-        if cruise_distance < 0.0 {
-            return Err(ProfileError::InfeasibleProfile {
-                reason: "accelerating and decelerating distances exceed the unit movement",
+        if !acceleration_time.is_finite() || acceleration_time <= 0.0 {
+            return Err(ProfileError::NumericalFailure {
+                operation: "acceleration duration",
+            });
+        }
+        if !deceleration_time.is_finite() || deceleration_time <= 0.0 {
+            return Err(ProfileError::NumericalFailure {
+                operation: "deceleration duration",
+            });
+        }
+        if !cruise_time.is_finite() || cruise_time < 0.0 {
+            return Err(ProfileError::NumericalFailure {
+                operation: "cruise duration",
             });
         }
         let total_seconds = acceleration_time + cruise_time + deceleration_time;
@@ -106,6 +143,7 @@ impl TrapezoidalVelocityProfile {
             total_seconds,
             acceleration_time,
             cruise_time,
+            deceleration_time,
             acceleration: max_acceleration,
             deceleration: max_deceleration,
             cruise_velocity: velocity,
@@ -242,7 +280,7 @@ impl TrapezoidalVelocityProfile {
      * Return the deceleration-phase duration in seconds.
      */
     pub fn deceleration_time(&self) -> Scalar {
-        self.total_seconds - self.acceleration_time - self.cruise_time
+        self.deceleration_time
     }
 
     /**

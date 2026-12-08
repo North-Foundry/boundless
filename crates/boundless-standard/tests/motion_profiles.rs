@@ -279,3 +279,43 @@ fn trapezoidal_generator_validates_constraints() {
     let profile = generator.generate(&constraints).unwrap();
     assert_eq!(profile.duration(), Duration::from_millis(2500));
 }
+
+/**
+ * Accept feasible triangular profiles without deriving a negative cruise
+ * distance from independently rounded phase distances.
+ */
+#[test]
+fn triangular_construction_does_not_reject_rounding_residuals() {
+    for (velocity, acceleration, deceleration) in
+        [(10.0, 2.0, 2.0), (10.0, 1.0, 4.0), (10.0, 3.0, 5.0)]
+    {
+        let profile =
+            TrapezoidalVelocityProfile::new(velocity, acceleration, deceleration).unwrap();
+        assert_eq!(profile.cruise_distance(), 0.0);
+        assert_eq!(profile.cruise_time(), 0.0);
+        assert!(profile.acceleration_time() > 0.0);
+        assert!(profile.deceleration_time() > 0.0);
+        let lower = acceleration.min(deceleration);
+        let upper = acceleration.max(deceleration);
+        let expected = lower.sqrt() * (2.0 / (1.0 + lower / upper)).sqrt();
+        close(profile.peak_velocity(), expected);
+
+        let duration = profile.duration().as_secs_f64();
+        let boundary = profile.acceleration_time();
+        let before = sample(&profile, boundary - 1e-9);
+        let after = sample(&profile, boundary + 1e-9);
+        assert!((after.progress() - before.progress()).abs() < 1e-7);
+        assert!((after.velocity().unwrap() - before.velocity().unwrap()).abs() < 1e-7);
+        assert_eq!(sample(&profile, 0.0).velocity(), Some(0.0));
+        assert_eq!(sample(&profile, duration).progress(), 1.0);
+        assert_eq!(sample(&profile, duration).velocity(), Some(0.0));
+
+        let mut previous = 0.0;
+        for step in 0..=2000 {
+            let sample = sample(&profile, duration * step as Scalar / 2000.0);
+            assert!(sample.progress() >= previous - 1e-12);
+            assert!((0.0..=1.0).contains(&sample.progress()));
+            previous = sample.progress();
+        }
+    }
+}
