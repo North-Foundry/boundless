@@ -163,6 +163,13 @@ fn finite_interpolation_survives_unrepresentable_diagnostics() {
         let velocity = movement.commanded_velocity().unwrap();
         assert_eq!(velocity.axis_velocities(), &[None, Some(0.0)]);
         assert!(velocity.path_velocity().is_none());
+        assert_eq!(
+            movement
+                .commanded_velocity_at(duration / 2)
+                .unwrap()
+                .as_ref(),
+            Some(velocity)
+        );
     }
 }
 

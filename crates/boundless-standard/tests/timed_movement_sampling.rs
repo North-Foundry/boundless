@@ -107,10 +107,11 @@ fn standard_timed_primitive_samples_the_profile_once_per_tick() {
     assert_eq!(middle.snapshot().state(), ExecutionState::Running);
 
     calls.set(0);
-    let end = executor.tick(Duration::from_secs(1)).unwrap();
+    let end = executor.tick(Duration::from_secs(3)).unwrap();
     assert_eq!(calls.get(), 1);
     assert_eq!(end.snapshot().commanded_position(), &target);
     assert_eq!(end.consumed_time(), Duration::from_secs(1));
+    assert_eq!(end.remaining_time(), Duration::from_secs(2));
     assert_eq!(end.snapshot().state(), ExecutionState::Completed);
 }
 
