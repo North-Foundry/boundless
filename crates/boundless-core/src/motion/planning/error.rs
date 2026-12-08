@@ -1,6 +1,9 @@
+use boundless_math::Scalar;
 use thiserror::Error;
 
-use crate::{AxisUnit, FeedRateError, FeedUnit, MetricError, MotionError};
+use crate::{
+    AxisUnit, FeedRateError, FeedUnit, KinematicError, MetricError, MotionError, ProfileError,
+};
 
 /// A movement request that cannot be converted into executable motion.
 #[derive(Clone, Debug, Error, PartialEq)]
@@ -15,6 +18,17 @@ pub enum PlanningError {
     ZeroLength,
     #[error("feed-programmed movement duration is outside the representable range")]
     UnrepresentableDuration,
+    #[error("normalized {parameter} constraint {value} must be finite and positive")]
+    InvalidNormalizedConstraint {
+        /// Name of the normalized constraint.
+        parameter: &'static str,
+        /// Rejected normalized value.
+        value: Scalar,
+    },
+    #[error(transparent)]
+    Kinematics(#[from] KinematicError),
+    #[error(transparent)]
+    Profile(#[from] ProfileError),
     #[error(transparent)]
     Geometry(#[from] MotionError),
 }

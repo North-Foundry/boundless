@@ -3,7 +3,7 @@ use std::time::Duration;
 use boundless_math::{MathError, Scalar};
 use thiserror::Error;
 
-use crate::AxisError;
+use crate::{AxisError, CommandedVelocityError, ProfileError};
 
 /// A rejected geometric or temporal interpolation input or result.
 #[derive(Clone, Debug, Error, PartialEq)]
@@ -27,4 +27,8 @@ pub enum MotionError {
     Axis(#[from] AxisError),
     #[error(transparent)]
     Math(#[from] MathError),
+    #[error(transparent)]
+    Profile(#[from] ProfileError),
+    #[error(transparent)]
+    CommandedVelocity(#[from] CommandedVelocityError),
 }

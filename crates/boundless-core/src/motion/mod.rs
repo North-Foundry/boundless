@@ -3,11 +3,13 @@ mod cursor;
 mod diagnostics;
 mod error;
 mod execution;
+mod kinematics;
 mod linear_path;
 mod metric;
 mod path;
 mod planning;
 mod primitive;
+mod profile;
 mod progress;
 mod timed_movement;
 mod timing;
@@ -22,12 +24,20 @@ pub use execution::{
     ExecutionContext, ExecutionError, ExecutionEvent, ExecutionSnapshot, ExecutionState,
     ExecutionStep, MotionDiagnostics, MotionExecutor, MotionExecutorBuilder,
 };
+pub use kinematics::{
+    AxisKinematicLimit, AxisKinematicLimits, AxisKinematicLimitsBuilder, KinematicError,
+    ProgressConstraints, project_linear_constraints,
+};
 pub use linear_path::LinearPath;
 pub use metric::{MetricError, PathLength, PathMetric, euclidean_linear_length};
 pub use path::{Path, validate_path_sample};
 pub use planning::{MotionPlanner, PlanningError};
 pub use primitive::{
     MotionPrimitive, PrimitiveError, PrimitiveId, PrimitiveResult, PrimitiveStatus,
+};
+pub use profile::{
+    MotionProfile, MotionProfileGenerator, ProfileDerivative, ProfileError, ProfileSample,
+    validate_profile_sample,
 };
 pub use timed_movement::TimedMovement;
 pub use timing::{FeedRate, FeedRateError, FeedUnit, MotionTiming};

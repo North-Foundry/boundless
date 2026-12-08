@@ -1,0 +1,292 @@
+use std::time::Duration;
+
+use boundless_core::*;
+use boundless_math::Scalar;
+
+/**
+ * A nonlinear profile supplied only through the public temporal contract.
+ */
+struct QuadraticProfile {
+    duration: Duration,
+}
+
+impl MotionProfile for QuadraticProfile {
+    /**
+     * Return the configured finite duration.
+     */
+    fn duration(&self) -> Duration {
+        self.duration
+    }
+
+    /**
+     * Evaluate normalized progress as the square of normalized time.
+     */
+    fn sample(&self, elapsed: Duration) -> Result<ProfileSample, ProfileError> {
+        if elapsed > self.duration {
+            return Err(ProfileError::ElapsedOutOfRange {
+                elapsed,
+                duration: self.duration,
+            });
+        }
+        let time = elapsed.as_secs_f64();
+        let total = self.duration.as_secs_f64();
+        Ok(ProfileSample::new(
+            (time / total).powi(2),
+            Some(2.0 * time / (total * total)),
+            Some(2.0 / (total * total)),
+            Some(0.0),
+        ))
+    }
+}
+
+/**
+ * A profile whose endpoint or interior value can be deliberately corrupted.
+ */
+struct ScriptedProfile {
+    duration: Duration,
+    initial: Scalar,
+    final_progress: Scalar,
+    interior: Scalar,
+}
+
+impl MotionProfile for ScriptedProfile {
+    /**
+     * Return the scripted duration.
+     */
+    fn duration(&self) -> Duration {
+        self.duration
+    }
+
+    /**
+     * Return scripted endpoint and interior progress values.
+     */
+    fn sample(&self, elapsed: Duration) -> Result<ProfileSample, ProfileError> {
+        let progress = if elapsed.is_zero() {
+            self.initial
+        } else if elapsed == self.duration {
+            self.final_progress
+        } else {
+            self.interior
+        };
+        Ok(ProfileSample::new(
+            progress,
+            Some(1.0),
+            Some(0.0),
+            Some(0.0),
+        ))
+    }
+}
+
+/**
+ * A profile that exposes an infinite velocity derivative.
+ */
+struct InfiniteDerivativeProfile;
+
+impl MotionProfile for InfiniteDerivativeProfile {
+    /**
+     * Return a one-second duration.
+     */
+    fn duration(&self) -> Duration {
+        Duration::from_secs(1)
+    }
+
+    /**
+     * Report valid progress with a non-finite derivative.
+     */
+    fn sample(&self, _: Duration) -> Result<ProfileSample, ProfileError> {
+        Ok(ProfileSample::new(
+            0.5,
+            Some(Scalar::INFINITY),
+            Some(0.0),
+            Some(0.0),
+        ))
+    }
+}
+
+/**
+ * Build the shared one-axis test path.
+ */
+fn path() -> LinearPath {
+    let axes = AxisSpace::builder().linear("slide").build().unwrap();
+    LinearPath::new(
+        axes.position([0.0]).unwrap(),
+        axes.position([10.0]).unwrap(),
+    )
+    .unwrap()
+}
+
+/**
+ * Compose a custom profile with affine geometry without assuming uniform time.
+ */
+#[test]
+fn composes_an_external_profile_with_geometry() {
+    let movement = TimedMovement::with_profile(
+        path(),
+        QuadraticProfile {
+            duration: Duration::from_secs(2),
+        },
+    )
+    .unwrap();
+    assert_eq!(movement.duration(), Duration::from_secs(2));
+    assert_eq!(
+        movement.timing(),
+        MotionTiming::Duration(Duration::from_secs(2))
+    );
+    assert!(!movement.has_uniform_progress());
+    assert!(movement.commanded_velocity().is_none());
+    assert_eq!(movement.progress_at(Duration::from_secs(1)).unwrap(), 0.25);
+    assert_eq!(
+        movement
+            .position_at(Duration::from_secs(1))
+            .unwrap()
+            .as_slice(),
+        [2.5]
+    );
+    assert_eq!(
+        movement
+            .position_at(Duration::from_secs(2))
+            .unwrap()
+            .as_slice(),
+        [10.0]
+    );
+
+    let sample = movement.profile_sample_at(Duration::from_secs(1)).unwrap();
+    assert_eq!(sample.velocity(), Some(0.5));
+    assert_eq!(sample.acceleration(), Some(0.5));
+    let velocity = movement
+        .commanded_velocity_at(Duration::from_secs(1))
+        .unwrap()
+        .unwrap();
+    assert_eq!(velocity.axis_velocities(), [Some(5.0)]);
+    assert!(matches!(
+        movement.profile_sample_at(Duration::from_secs(3)),
+        Err(MotionError::ElapsedOutOfRange { .. })
+    ));
+}
+
+/**
+ * Keep legacy timed movements on uniform progression and constant diagnostics.
+ */
+#[test]
+fn legacy_construction_remains_uniform() {
+    let movement = TimedMovement::new(path(), Duration::from_secs(2)).unwrap();
+    assert!(movement.has_uniform_progress());
+    assert_eq!(movement.progress_at(Duration::from_secs(1)).unwrap(), 0.5);
+    assert_eq!(
+        movement.commanded_velocity().unwrap().axis_velocities(),
+        [Some(5.0)]
+    );
+    assert_eq!(
+        movement
+            .commanded_velocity_at(Duration::from_secs(1))
+            .unwrap()
+            .unwrap()
+            .axis_velocities(),
+        [Some(5.0)]
+    );
+}
+
+/**
+ * Reject endpoint, range, and derivative violations at composition time.
+ */
+#[test]
+fn rejects_invalid_profiles_at_composition() {
+    let duration = Duration::from_secs(1);
+    let cases = [
+        (
+            ScriptedProfile {
+                duration: Duration::ZERO,
+                initial: 0.0,
+                final_progress: 1.0,
+                interior: 0.5,
+            },
+            "zero duration",
+        ),
+        (
+            ScriptedProfile {
+                duration,
+                initial: 0.1,
+                final_progress: 1.0,
+                interior: 0.5,
+            },
+            "initial",
+        ),
+        (
+            ScriptedProfile {
+                duration,
+                initial: 0.0,
+                final_progress: 0.9,
+                interior: 0.5,
+            },
+            "final",
+        ),
+        (
+            ScriptedProfile {
+                duration,
+                initial: Scalar::NAN,
+                final_progress: 1.0,
+                interior: 0.5,
+            },
+            "non-finite progress",
+        ),
+        (
+            ScriptedProfile {
+                duration,
+                initial: 1.5,
+                final_progress: 1.0,
+                interior: 0.5,
+            },
+            "progress range",
+        ),
+    ];
+    for (profile, label) in cases {
+        let error = TimedMovement::with_profile(path(), profile).err().unwrap();
+        match label {
+            "zero duration" => assert!(matches!(
+                error,
+                MotionError::Profile(ProfileError::ZeroDuration)
+            )),
+            "initial" => assert!(matches!(
+                error,
+                MotionError::Profile(ProfileError::InvalidInitialProgress(_))
+            )),
+            "final" => assert!(matches!(
+                error,
+                MotionError::Profile(ProfileError::InvalidFinalProgress(_))
+            )),
+            "non-finite progress" => assert!(matches!(
+                error,
+                MotionError::Profile(ProfileError::NonFiniteProgress(_))
+            )),
+            _ => assert!(matches!(
+                error,
+                MotionError::Profile(ProfileError::ProgressOutOfRange(_))
+            )),
+        }
+    }
+    assert!(matches!(
+        TimedMovement::with_profile(path(), InfiniteDerivativeProfile),
+        Err(MotionError::Profile(ProfileError::NonFiniteDerivative(_)))
+    ));
+}
+
+/**
+ * Validate each sampled profile value during execution, not only endpoints.
+ */
+#[test]
+fn validates_interior_samples_during_execution() {
+    let movement = TimedMovement::with_profile(
+        path(),
+        ScriptedProfile {
+            duration: Duration::from_secs(2),
+            initial: 0.0,
+            final_progress: 1.0,
+            interior: Scalar::NAN,
+        },
+    )
+    .unwrap();
+    assert!(matches!(
+        movement.position_at(Duration::from_secs(1)),
+        Err(MotionError::Profile(ProfileError::NonFiniteProgress(_)))
+    ));
+}

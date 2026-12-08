@@ -2,16 +2,21 @@ use std::time::Duration;
 
 use boundless_math::Scalar;
 
-use super::{path::sample_checked, progress::elapsed_progress};
+use super::{
+    path::sample_checked,
+    profile::{
+        MotionProfile, ProfileError, ProfileSample, UniformProfile, validate_profile_sample,
+    },
+};
 use crate::{
     AxisSpace, CommandedVelocity, LinearPath, MotionError, MotionTiming, Path, PathLength,
-    Position, euclidean_linear_length, validate_path_sample,
+    PathVelocity, Position, euclidean_linear_length, validate_path_sample,
 };
 
-/// A geometric path parameterized by a positive duration and external time.
+/// A geometric path composed with an owned temporal motion profile.
 pub struct TimedMovement {
     path: Box<dyn Path>,
-    duration: Duration,
+    profile: Box<dyn MotionProfile>,
     timing: MotionTiming,
     path_length: Option<PathLength>,
     commanded_velocity: Option<CommandedVelocity>,
@@ -22,14 +27,52 @@ pub struct TimedMovement {
 impl TimedMovement {
     /**
      * Validate the duration and both geometric endpoints before storing an
-     * owned path. An external implementation must keep its geometry fixed.
+     * owned path. This constructor retains legacy uniform progression.
      */
     pub fn new(path: impl Path + 'static, duration: Duration) -> Result<Self, MotionError> {
         Self::from_boxed(Box::new(path), duration)
     }
 
     /**
-     * Retain the timing request and measurement alongside validated execution.
+     * Compose an owned path with an application-supplied temporal profile.
+     */
+    pub fn with_profile(
+        path: impl Path + 'static,
+        profile: impl MotionProfile + 'static,
+    ) -> Result<Self, MotionError> {
+        Self::from_boxed_with_profile(Box::new(path), Box::new(profile))
+    }
+
+    /**
+     * Validate the duration and both geometric endpoints of a dynamically
+     * selected owned path using legacy uniform progression.
+     */
+    pub fn from_boxed(path: Box<dyn Path>, duration: Duration) -> Result<Self, MotionError> {
+        if duration.is_zero() {
+            return Err(MotionError::ZeroDuration);
+        }
+        Self::assemble(
+            path,
+            Box::new(UniformProfile::new(duration)?),
+            duration.into(),
+            None,
+        )
+    }
+
+    /**
+     * Compose a dynamically selected path with a dynamically selected profile.
+     */
+    pub fn from_boxed_with_profile(
+        path: Box<dyn Path>,
+        profile: Box<dyn MotionProfile>,
+    ) -> Result<Self, MotionError> {
+        let timing = MotionTiming::Duration(profile.duration());
+        Self::assemble(path, profile, timing, None)
+    }
+
+    /**
+     * Retain the timing request and measurement alongside legacy uniform
+     * execution.
      */
     pub(super) fn from_plan(
         path: LinearPath,
@@ -40,70 +83,73 @@ impl TimedMovement {
         if duration.is_zero() {
             return Err(MotionError::ZeroDuration);
         }
-        let (start, target) = path.endpoints();
-        let start = start.clone();
-        let target = target.clone();
-        Ok(Self::from_validated(
-            Box::new(path),
-            duration,
+        Self::from_plan_with_profile(
+            path,
+            Box::new(UniformProfile::new(duration)?),
             timing,
-            start,
-            target,
             path_length,
-        ))
+        )
     }
 
     /**
-     * Validate endpoints of a dynamically selected owned path.
+     * Retain planner metadata while composing a generated temporal profile.
      */
-    pub fn from_boxed(path: Box<dyn Path>, duration: Duration) -> Result<Self, MotionError> {
+    pub(super) fn from_plan_with_profile(
+        path: LinearPath,
+        profile: Box<dyn MotionProfile>,
+        timing: MotionTiming,
+        path_length: Option<PathLength>,
+    ) -> Result<Self, MotionError> {
+        Self::assemble(Box::new(path), profile, timing, path_length)
+    }
+
+    /**
+     * Validate profile endpoints, geometric endpoints, and affine length before
+     * storing the composed movement. The profile is the duration authority.
+     */
+    fn assemble(
+        path: Box<dyn Path>,
+        profile: Box<dyn MotionProfile>,
+        timing: MotionTiming,
+        path_length: Option<PathLength>,
+    ) -> Result<Self, MotionError> {
+        let duration = profile.duration();
         if duration.is_zero() {
-            return Err(MotionError::ZeroDuration);
+            return Err(MotionError::Profile(ProfileError::ZeroDuration));
         }
+        let initial = profile.sample(Duration::ZERO)?;
+        validate_profile_sample(&initial)?;
+        if initial.progress() != 0.0 {
+            return Err(ProfileError::InvalidInitialProgress(initial.progress()).into());
+        }
+        let final_sample = profile.sample(duration)?;
+        validate_profile_sample(&final_sample)?;
+        if final_sample.progress() != 1.0 {
+            return Err(ProfileError::InvalidFinalProgress(final_sample.progress()).into());
+        }
+
         let axis_space = path.axis_space();
         let mut output = vec![0.0; axis_space.dimension()];
         sample_checked(path.as_ref(), 0.0, &mut output)?;
         let start = axis_space.position(output.as_slice())?;
         sample_checked(path.as_ref(), 1.0, &mut output)?;
         let target = axis_space.position(output)?;
-        let path_length = if path.has_linear_progress() {
-            euclidean_linear_length(&start, &target).ok()
-        } else {
-            None
-        };
-        Ok(Self::from_validated(
-            path,
-            duration,
-            duration.into(),
-            start,
-            target,
-            path_length,
-        ))
-    }
-
-    /**
-     * Assemble validated execution and compute optional velocity diagnostics.
-     */
-    fn from_validated(
-        path: Box<dyn Path>,
-        duration: Duration,
-        timing: MotionTiming,
-        start: Position,
-        target: Position,
-        path_length: Option<PathLength>,
-    ) -> Self {
-        let commanded_velocity = path
-            .has_linear_progress()
+        let path_length = path_length.or_else(|| {
+            path.has_linear_progress()
+                .then(|| euclidean_linear_length(&start, &target).ok())
+                .flatten()
+        });
+        let commanded_velocity = (path.has_linear_progress() && profile.has_uniform_progress())
             .then(|| CommandedVelocity::linear(&start, &target, duration, path_length.as_ref()));
-        Self {
+        Ok(Self {
             path,
-            duration,
+            profile,
             timing,
             path_length,
             commanded_velocity,
             start,
             target,
-        }
+        })
     }
 
     /**
@@ -114,10 +160,10 @@ impl TimedMovement {
     }
 
     /**
-     * Return the full positive movement duration.
+     * Return the authoritative movement duration supplied by the profile.
      */
     pub fn duration(&self) -> Duration {
-        self.duration
+        self.profile.duration()
     }
 
     /**
@@ -135,8 +181,22 @@ impl TimedMovement {
     }
 
     /**
-     * Borrow the constant analytical interior velocity, when the geometry
-     * declares affine progress. Boundary velocity is left to the caller.
+     * Borrow the temporal profile in use.
+     */
+    pub fn profile(&self) -> &dyn MotionProfile {
+        self.profile.as_ref()
+    }
+
+    /**
+     * Report whether the active profile guarantees uniform progression.
+     */
+    pub fn has_uniform_progress(&self) -> bool {
+        self.profile.has_uniform_progress()
+    }
+
+    /**
+     * Borrow the constant analytical interior velocity, available only when
+     * both the geometry and the profile declare uniform progression.
      */
     pub fn commanded_velocity(&self) -> Option<&CommandedVelocity> {
         self.commanded_velocity.as_ref()
@@ -157,23 +217,59 @@ impl TimedMovement {
     }
 
     /**
+     * Sample the temporal profile and validate its normalized result.
+     */
+    pub fn profile_sample_at(&self, elapsed: Duration) -> Result<ProfileSample, MotionError> {
+        let duration = self.duration();
+        if elapsed > duration {
+            return Err(MotionError::ElapsedOutOfRange { elapsed, duration });
+        }
+        let sample = self.profile.sample(elapsed)?;
+        validate_profile_sample(&sample)?;
+        Ok(sample)
+    }
+
+    /**
      * Return normalized progress for elapsed time in [zero, duration].
-     * Preserve exact endpoint values and keep interior progress below one.
      */
     pub fn progress_at(&self, elapsed: Duration) -> Result<Scalar, MotionError> {
-        if elapsed > self.duration {
-            return Err(MotionError::ElapsedOutOfRange {
-                elapsed,
-                duration: self.duration,
-            });
+        Ok(self.profile_sample_at(elapsed)?.progress())
+    }
+
+    /**
+     * Derive instantaneous commanded per-axis velocities for affine geometry.
+     * Return unavailable diagnostics for nonlinear paths or profiles without a
+     * normalized velocity derivative.
+     */
+    pub fn commanded_velocity_at(
+        &self,
+        elapsed: Duration,
+    ) -> Result<Option<CommandedVelocity>, MotionError> {
+        if !self.path.has_linear_progress() {
+            return Ok(None);
         }
-        Ok(if elapsed.is_zero() {
-            0.0
-        } else if elapsed == self.duration {
-            1.0
-        } else {
-            elapsed_progress(elapsed, self.duration)
-        })
+        let sample = self.profile_sample_at(elapsed)?;
+        let Some(velocity) = sample.velocity() else {
+            return Ok(None);
+        };
+        let axes: Vec<Option<Scalar>> = self
+            .start
+            .as_slice()
+            .iter()
+            .zip(self.target.as_slice())
+            .map(|(&start, &target)| {
+                let value = (target - start) * velocity;
+                value.is_finite().then_some(value)
+            })
+            .collect();
+        let path = self.path_length.as_ref().and_then(|length| {
+            let value = length.value() * velocity;
+            value
+                .is_finite()
+                .then(|| PathVelocity::new(value, length.unit().clone()).ok())
+                .flatten()
+        });
+        Ok(Some(CommandedVelocity::new(axes, path)?))
     }
 
     /**
@@ -182,7 +278,7 @@ impl TimedMovement {
      */
     pub fn sample(&self, elapsed: Duration, output: &mut [Scalar]) -> Result<(), MotionError> {
         let progress = self.progress_at(elapsed)?;
-        if elapsed.is_zero() || elapsed == self.duration {
+        if elapsed.is_zero() || elapsed == self.duration() {
             validate_path_sample(self.axis_space(), 0.0, output)?;
             let endpoint = if elapsed.is_zero() {
                 &self.start

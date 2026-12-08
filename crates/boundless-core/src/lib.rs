@@ -13,13 +13,16 @@ pub use axes::{
 mod motion;
 
 pub use motion::{
-    CommandedVelocity, CommandedVelocityError, CursorBoundary, CursorError, CursorStep,
-    ExecutionContext, ExecutionError, ExecutionEvent, ExecutionSnapshot, ExecutionState,
-    ExecutionStep, FaultCode, FaultDetails, FaultSource, FeedRate, FeedRateError, FeedUnit,
-    LinearPath, MetricError, MotionDiagnostics, MotionError, MotionExecutor, MotionExecutorBuilder,
-    MotionFault, MotionPlanner, MotionPrimitive, MotionSegmentRef, MotionTiming, MotionValidator,
-    Path, PathCursor, PathLength, PathMetric, PathVelocity, PlanningError, PrimitiveError,
-    PrimitiveId, PrimitiveResult, PrimitiveStatus, ProposedMotion, TimedMovement, Trajectory,
-    TrajectoryBuilder, TrajectoryCursor, TrajectorySegment, ValidationContext, ValidationError,
-    ValidationPipeline, euclidean_linear_length, validate_path_sample,
+    AxisKinematicLimit, AxisKinematicLimits, AxisKinematicLimitsBuilder, CommandedVelocity,
+    CommandedVelocityError, CursorBoundary, CursorError, CursorStep, ExecutionContext,
+    ExecutionError, ExecutionEvent, ExecutionSnapshot, ExecutionState, ExecutionStep, FaultCode,
+    FaultDetails, FaultSource, FeedRate, FeedRateError, FeedUnit, KinematicError, LinearPath,
+    MetricError, MotionDiagnostics, MotionError, MotionExecutor, MotionExecutorBuilder,
+    MotionFault, MotionPlanner, MotionPrimitive, MotionProfile, MotionProfileGenerator,
+    MotionSegmentRef, MotionTiming, MotionValidator, Path, PathCursor, PathLength, PathMetric,
+    PathVelocity, PlanningError, PrimitiveError, PrimitiveId, PrimitiveResult, PrimitiveStatus,
+    ProfileDerivative, ProfileError, ProfileSample, ProgressConstraints, ProposedMotion,
+    TimedMovement, Trajectory, TrajectoryBuilder, TrajectoryCursor, TrajectorySegment,
+    ValidationContext, ValidationError, ValidationPipeline, euclidean_linear_length,
+    project_linear_constraints, validate_path_sample, validate_profile_sample,
 };
