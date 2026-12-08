@@ -165,22 +165,22 @@ fn constrained_linear_movement_rejects_finite_jerk() {
 }
 
 /**
- * A custom uniform profile supplied by a consumer of the public SDK.
+ * A cubic smoothstep profile with consistent analytical derivatives.
  */
-struct ConsumerProfile {
+struct SmoothstepProfile {
     duration: Duration,
 }
 
-impl MotionProfile for ConsumerProfile {
+impl MotionProfile for SmoothstepProfile {
     /**
-     * Return the requested duration.
+     * Return the conservatively rounded duration.
      */
     fn duration(&self) -> Duration {
         self.duration
     }
 
     /**
-     * Sample uniform progress through the public contract.
+     * Evaluate smoothstep progression and its first three derivatives.
      */
     fn sample(&self, elapsed: Duration) -> Result<ProfileSample, ProfileError> {
         if elapsed > self.duration {
@@ -189,34 +189,74 @@ impl MotionProfile for ConsumerProfile {
                 duration: self.duration,
             });
         }
-        let progress = if elapsed.is_zero() {
-            0.0
-        } else if elapsed == self.duration {
-            1.0
+        let total = self.duration.as_secs_f64();
+        let ratio = elapsed.as_secs_f64() / total;
+        let progress = 3.0 * ratio * ratio - 2.0 * ratio * ratio * ratio;
+        let velocity = (6.0 * ratio - 6.0 * ratio * ratio) / total;
+        let acceleration = (6.0 - 12.0 * ratio) / (total * total);
+        let jerk = if elapsed.is_zero() || elapsed == self.duration {
+            None
         } else {
-            elapsed.as_secs_f64() / self.duration.as_secs_f64()
+            Some(-12.0 / (total * total * total))
         };
         Ok(ProfileSample::new(
             progress,
-            Some(1.0),
-            Some(0.0),
-            Some(0.0),
+            Some(velocity),
+            Some(acceleration),
+            jerk,
         ))
     }
 }
 
 /**
- * A consumer generator accepted by the standard primitive.
+ * A consumer generator that respects the normalized constraints it receives.
  */
 struct ConsumerGenerator;
 
 impl MotionProfileGenerator for ConsumerGenerator {
     /**
-     * Build a ten-second movement ignoring the constraints for this test.
+     * Build a smoothstep profile whose duration respects every constraint.
      */
-    fn generate(&self, _: &ProgressConstraints) -> Result<Box<dyn MotionProfile>, ProfileError> {
-        Ok(Box::new(ConsumerProfile {
-            duration: Duration::from_secs(10),
+    fn generate(
+        &self,
+        constraints: &ProgressConstraints,
+    ) -> Result<Box<dyn MotionProfile>, ProfileError> {
+        if constraints.max_jerk().is_some() {
+            return Err(ProfileError::UnsupportedConstraint {
+                parameter: "max_jerk",
+            });
+        }
+        let velocity = constraints
+            .max_velocity()
+            .ok_or(ProfileError::InsufficientConstraint {
+                parameter: "max_velocity",
+            })?;
+        let acceleration =
+            constraints
+                .max_acceleration()
+                .ok_or(ProfileError::InsufficientConstraint {
+                    parameter: "max_acceleration",
+                })?;
+        let deceleration =
+            constraints
+                .max_deceleration()
+                .ok_or(ProfileError::InsufficientConstraint {
+                    parameter: "max_deceleration",
+                })?;
+        let seconds = (1.5 / velocity)
+            .max((6.0 / acceleration).sqrt())
+            .max((6.0 / deceleration).sqrt());
+        if !seconds.is_finite() || seconds <= 0.0 {
+            return Err(ProfileError::NumericalFailure {
+                operation: "smoothstep duration",
+            });
+        }
+        let nanos = (seconds * 1e9).ceil();
+        if !nanos.is_finite() || nanos < 1.0 || nanos >= 18_446_744_073_709_551_616.0 {
+            return Err(ProfileError::UnrepresentableDuration);
+        }
+        Ok(Box::new(SmoothstepProfile {
+            duration: Duration::from_nanos(nanos as u64),
         }))
     }
 }
@@ -241,9 +281,60 @@ fn custom_generator_integrates_with_the_standard_primitive() {
         .unwrap();
     executor.start().unwrap();
     let middle = executor.tick(Duration::from_secs(5)).unwrap();
+    let ratio = 1.0 / 3.0;
+    let progress = 3.0 * ratio * ratio - 2.0 * ratio * ratio * ratio;
+    let velocity = (6.0 * ratio - 6.0 * ratio * ratio) / 15.0;
+    assert!((middle.snapshot().commanded_position().as_slice()[0] - 100.0 * progress).abs() < 1e-9);
+    assert!((middle.snapshot().primitive_progress().unwrap() - progress).abs() < 1e-12);
+    let commanded = middle.snapshot().commanded_velocity().unwrap();
+    assert!(commanded.axis_velocities()[0].unwrap() <= 10.0 + 1e-9);
+    assert!((commanded.axis_velocities()[0].unwrap() - 100.0 * velocity).abs() < 1e-9);
+
+    let complete = executor.tick(Duration::from_secs(20)).unwrap();
     assert_eq!(
-        middle.snapshot().commanded_position().as_slice(),
-        [50.0, 0.0]
+        complete.snapshot().commanded_position().as_slice(),
+        [100.0, 0.0]
     );
-    assert_eq!(middle.snapshot().primitive_progress(), Some(0.5));
+}
+
+/**
+ * Verify the custom smoothstep fixture honors velocity and acceleration
+ * constraints and rejects unsupported jerk.
+ */
+#[test]
+fn custom_generator_fixture_is_mathematically_consistent() {
+    let constraints = ProgressConstraints::new(Some(0.1), Some(10.0), Some(10.0), None).unwrap();
+    let profile = ConsumerGenerator.generate(&constraints).unwrap();
+    assert_eq!(profile.duration(), Duration::from_secs(15));
+    assert_eq!(profile.sample(Duration::ZERO).unwrap().progress(), 0.0);
+    assert_eq!(
+        profile.sample(Duration::ZERO).unwrap().velocity(),
+        Some(0.0)
+    );
+    assert_eq!(profile.sample(profile.duration()).unwrap().progress(), 1.0);
+    assert_eq!(
+        profile.sample(profile.duration()).unwrap().velocity(),
+        Some(0.0)
+    );
+    let mut previous = 0.0;
+    for step in 0..=2000 {
+        let elapsed = profile.duration().mul_f64(step as f64 / 2000.0);
+        let sample = profile.sample(elapsed).unwrap();
+        assert!(sample.progress() >= previous - 1e-12);
+        assert!((0.0..=1.0).contains(&sample.progress()));
+        previous = sample.progress();
+        assert!(sample.velocity().unwrap() <= 0.1 + 1e-12);
+        if let Some(acceleration) = sample.acceleration() {
+            assert!(acceleration <= 10.0 + 1e-9);
+            assert!(-acceleration <= 10.0 + 1e-9);
+        }
+    }
+    let unsupported =
+        ProgressConstraints::new(Some(0.1), Some(10.0), Some(10.0), Some(1.0)).unwrap();
+    assert_eq!(
+        ConsumerGenerator.generate(&unsupported).err(),
+        Some(ProfileError::UnsupportedConstraint {
+            parameter: "max_jerk"
+        })
+    );
 }

@@ -3,22 +3,22 @@ use std::{cell::RefCell, time::Duration};
 use boundless_core::*;
 
 /**
- * A uniform test profile whose duration gives the requested normalized velocity.
+ * A cubic smoothstep profile with consistent analytical derivatives.
  */
-struct UniformTestProfile {
+struct SmoothstepTestProfile {
     duration: Duration,
 }
 
-impl MotionProfile for UniformTestProfile {
+impl MotionProfile for SmoothstepTestProfile {
     /**
-     * Return the requested duration.
+     * Return the conservatively rounded duration.
      */
     fn duration(&self) -> Duration {
         self.duration
     }
 
     /**
-     * Sample uniform progression and its constant derivative.
+     * Evaluate smoothstep progression and its derivatives.
      */
     fn sample(&self, elapsed: Duration) -> Result<ProfileSample, ProfileError> {
         if elapsed > self.duration {
@@ -27,26 +27,22 @@ impl MotionProfile for UniformTestProfile {
                 duration: self.duration,
             });
         }
-        let progress = if elapsed.is_zero() {
-            0.0
-        } else if elapsed == self.duration {
-            1.0
+        let total = self.duration.as_secs_f64();
+        let ratio = elapsed.as_secs_f64() / total;
+        let progress = 3.0 * ratio * ratio - 2.0 * ratio * ratio * ratio;
+        let velocity = (6.0 * ratio - 6.0 * ratio * ratio) / total;
+        let acceleration = (6.0 - 12.0 * ratio) / (total * total);
+        let jerk = if elapsed.is_zero() || elapsed == self.duration {
+            None
         } else {
-            elapsed.as_secs_f64() / self.duration.as_secs_f64()
+            Some(-12.0 / (total * total * total))
         };
         Ok(ProfileSample::new(
             progress,
-            Some(self.duration.as_secs_f64().recip()),
-            Some(0.0),
-            Some(0.0),
+            Some(velocity),
+            Some(acceleration),
+            jerk,
         ))
-    }
-
-    /**
-     * Declare uniform progression.
-     */
-    fn has_uniform_progress(&self) -> bool {
-        true
     }
 }
 
@@ -91,10 +87,43 @@ impl MotionProfileGenerator for RecordingGenerator {
         if let Some(error) = &self.error {
             return Err(error.clone());
         }
+        if constraints.max_jerk().is_some() {
+            return Err(ProfileError::UnsupportedConstraint {
+                parameter: "max_jerk",
+            });
+        }
+        let velocity = constraints
+            .max_velocity()
+            .ok_or(ProfileError::InsufficientConstraint {
+                parameter: "max_velocity",
+            })?;
+        let acceleration =
+            constraints
+                .max_acceleration()
+                .ok_or(ProfileError::InsufficientConstraint {
+                    parameter: "max_acceleration",
+                })?;
+        let deceleration =
+            constraints
+                .max_deceleration()
+                .ok_or(ProfileError::InsufficientConstraint {
+                    parameter: "max_deceleration",
+                })?;
         *self.constraints.borrow_mut() = Some(*constraints);
-        let velocity = constraints.max_velocity().unwrap();
-        Ok(Box::new(UniformTestProfile {
-            duration: Duration::from_secs_f64(velocity.recip()),
+        let seconds = (1.5 / velocity)
+            .max((6.0 / acceleration).sqrt())
+            .max((6.0 / deceleration).sqrt());
+        if !seconds.is_finite() || seconds <= 0.0 {
+            return Err(ProfileError::NumericalFailure {
+                operation: "smoothstep duration",
+            });
+        }
+        let nanos = (seconds * 1e9).ceil();
+        if !nanos.is_finite() || nanos < 1.0 || nanos >= 18_446_744_073_709_551_616.0 {
+            return Err(ProfileError::UnrepresentableDuration);
+        }
+        Ok(Box::new(SmoothstepTestProfile {
+            duration: Duration::from_nanos(nanos as u64),
         }))
     }
 }
@@ -145,7 +174,7 @@ fn requested_feed_and_axis_velocity_are_combined() {
     let constraints = generator.constraints.borrow().unwrap();
     assert_eq!(constraints.max_velocity(), Some(0.5));
     assert_eq!(constraints.max_acceleration(), Some(5.0));
-    assert_eq!(movement.duration(), Duration::from_secs(2));
+    assert_eq!(movement.duration(), Duration::from_secs(3));
     assert_eq!(movement.path_length().unwrap().value(), 100.0);
     assert_eq!(
         movement.timing(),
@@ -165,7 +194,7 @@ fn requested_feed_and_axis_velocity_are_combined() {
         generator.constraints.borrow().unwrap().max_velocity(),
         Some(0.2)
     );
-    assert_eq!(feed_limited.duration(), Duration::from_secs(5));
+    assert_eq!(feed_limited.duration(), Duration::from_millis(7500));
 }
 
 /**
