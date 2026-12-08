@@ -184,3 +184,40 @@ fn extreme_parameter_combinations_are_structured() {
         );
     }
 }
+
+/**
+ * Sample immediately around the triangular/trapezoidal transition.
+ */
+#[test]
+fn profiles_near_the_triangular_transition_stay_coherent() {
+    let cases: [(Scalar, Scalar); 3] = [(1.0, 4.0), (3.0, 5.0), (2.0, 2.0)];
+    for (acceleration, deceleration) in cases {
+        let lower = acceleration.min(deceleration);
+        let upper = acceleration.max(deceleration);
+        let triangle = lower.sqrt() * (2.0 / (1.0 + lower / upper)).sqrt();
+        for factor in [1.0 - 1e-12, 1.0, 1.0 + 1e-12] {
+            let profile =
+                TrapezoidalVelocityProfile::new(triangle * factor, acceleration, deceleration)
+                    .unwrap();
+            let duration = profile.duration().as_secs_f64();
+            let boundary = profile.acceleration_time();
+            let before = profile
+                .sample(Duration::from_secs_f64(boundary - 1e-9))
+                .unwrap();
+            let after = profile
+                .sample(Duration::from_secs_f64(boundary + 1e-9))
+                .unwrap();
+            assert!((after.progress() - before.progress()).abs() < 1e-7);
+            assert!((after.velocity().unwrap() - before.velocity().unwrap()).abs() < 1e-7);
+            let mut previous = 0.0;
+            for step in 0..=1000 {
+                let sample = profile
+                    .sample(Duration::from_secs_f64(duration * step as f64 / 1000.0))
+                    .unwrap();
+                assert!(sample.progress() >= previous - 1e-12);
+                previous = sample.progress();
+            }
+            assert_eq!(profile.sample(profile.duration()).unwrap().progress(), 1.0);
+        }
+    }
+}

@@ -316,6 +316,36 @@ fn different_axes_limit_velocity_and_acceleration() {
 }
 
 /**
+ * Use separate axes for velocity, acceleration, and deceleration limits.
+ */
+#[test]
+fn velocity_acceleration_and_deceleration_can_have_different_limits() {
+    let space = space(&["X", "Y", "Z"]);
+    let start = space.position([0.0, 0.0, 0.0]).unwrap();
+    let target = space.position([100.0, 100.0, 100.0]).unwrap();
+    let limits = [
+        AxisLimit {
+            velocity: 100.0,
+            acceleration: 10_000.0,
+            deceleration: 10_000.0,
+        },
+        AxisLimit {
+            velocity: 10_000.0,
+            acceleration: 100.0,
+            deceleration: 10_000.0,
+        },
+        AxisLimit {
+            velocity: 10_000.0,
+            acceleration: 10_000.0,
+            deceleration: 100.0,
+        },
+    ];
+    let feed = (3.0_f64 * 100.0 * 100.0).sqrt();
+    let movement = plan(&space, start.as_slice(), target.as_slice(), &limits, feed);
+    verify_affine_progression(&movement, &start, &target, &limits);
+}
+
+/**
  * Verify repeatable traces for non-uniform movements.
  */
 #[test]
