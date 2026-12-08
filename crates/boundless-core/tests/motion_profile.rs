@@ -1,4 +1,4 @@
-use std::time::Duration;
+use std::{cell::Cell, rc::Rc, time::Duration};
 
 use boundless_core::*;
 use boundless_math::Scalar;
@@ -394,4 +394,114 @@ fn geometric_cursors_ignore_temporal_profiles() {
         [2.5]
     );
     assert_eq!(cursor.distance(), 2.0);
+}
+
+/**
+ * A finite forward profile that reports a negative normalized velocity.
+ */
+struct NegativeVelocityProfile;
+
+impl MotionProfile for NegativeVelocityProfile {
+    /**
+     * Return a one-second duration.
+     */
+    fn duration(&self) -> Duration {
+        Duration::from_secs(1)
+    }
+
+    /**
+     * Report valid progress but a negative normalized velocity.
+     */
+    fn sample(&self, elapsed: Duration) -> Result<ProfileSample, ProfileError> {
+        let progress = elapsed.as_secs_f64();
+        Ok(ProfileSample::new(
+            progress,
+            Some(-0.1),
+            Some(0.0),
+            Some(0.0),
+        ))
+    }
+}
+
+/**
+ * Reject negative finite normalized velocity while leaving physical axis
+ * velocity signed.
+ */
+#[test]
+fn rejects_negative_normalized_velocity() {
+    assert!(matches!(
+        TimedMovement::with_profile(path(), NegativeVelocityProfile),
+        Err(MotionError::Profile(ProfileError::NegativeVelocity(
+            value
+        ))) if value == -0.1
+    ));
+}
+
+/**
+ * A profile whose final progress can change after composition.
+ */
+struct DriftingEndpointProfile {
+    duration: Duration,
+    final_progress: Rc<Cell<Scalar>>,
+}
+
+impl MotionProfile for DriftingEndpointProfile {
+    /**
+     * Return the configured duration.
+     */
+    fn duration(&self) -> Duration {
+        self.duration
+    }
+
+    /**
+     * Read the mutable final endpoint value at full duration.
+     */
+    fn sample(&self, elapsed: Duration) -> Result<ProfileSample, ProfileError> {
+        let progress = if elapsed.is_zero() {
+            0.0
+        } else if elapsed == self.duration {
+            self.final_progress.get()
+        } else {
+            0.5
+        };
+        Ok(ProfileSample::new(
+            progress,
+            Some(self.duration.as_secs_f64().recip()),
+            Some(0.0),
+            Some(0.0),
+        ))
+    }
+}
+
+/**
+ * Report an invalid endpoint sample instead of concealing it with cached
+ * geometric endpoints.
+ */
+#[test]
+fn validates_endpoint_samples_during_execution() {
+    let final_progress = Rc::new(Cell::new(1.0));
+    let movement = TimedMovement::with_profile(
+        path(),
+        DriftingEndpointProfile {
+            duration: Duration::from_secs(2),
+            final_progress: final_progress.clone(),
+        },
+    )
+    .unwrap();
+    final_progress.set(0.9);
+    assert!(matches!(
+        movement.progress_at(movement.duration()),
+        Err(MotionError::Profile(ProfileError::InvalidFinalProgress(value)))
+            if value == 0.9
+    ));
+    let mut output = [0.0];
+    assert!(matches!(
+        movement.sample(movement.duration(), &mut output),
+        Err(MotionError::Profile(ProfileError::InvalidFinalProgress(_)))
+    ));
+    assert_eq!(output, [0.0]);
+    assert!(matches!(
+        movement.sample_at(movement.duration()),
+        Err(MotionError::Profile(ProfileError::InvalidFinalProgress(_)))
+    ));
 }

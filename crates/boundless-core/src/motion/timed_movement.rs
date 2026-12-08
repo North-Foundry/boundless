@@ -227,6 +227,12 @@ impl TimedMovement {
         }
         let sample = self.profile.sample(elapsed)?;
         validate_profile_sample(&sample)?;
+        if elapsed.is_zero() && sample.progress() != 0.0 {
+            return Err(ProfileError::InvalidInitialProgress(sample.progress()).into());
+        }
+        if elapsed == duration && sample.progress() != 1.0 {
+            return Err(ProfileError::InvalidFinalProgress(sample.progress()).into());
+        }
         Ok(sample)
     }
 

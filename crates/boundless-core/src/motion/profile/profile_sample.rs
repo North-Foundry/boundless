@@ -3,6 +3,9 @@ use boundless_math::Scalar;
 use super::{ProfileDerivative, ProfileError};
 
 /// Normalized path progression and its available temporal derivatives.
+///
+/// An absent derivative means unavailable or mathematically undefined. It is
+/// never interpreted as zero.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ProfileSample {
     progress: Scalar,
@@ -39,6 +42,7 @@ impl ProfileSample {
 
     /**
      * Return the first temporal derivative of progress, in reciprocal seconds.
+     * A valid finite forward profile reports a nonnegative value when present.
      */
     pub fn velocity(&self) -> Option<Scalar> {
         self.velocity
@@ -60,8 +64,9 @@ impl ProfileSample {
 }
 
 /**
- * Reject non-finite progress, progress outside [0, 1], and non-finite
- * derivatives. An absent derivative is valid and never treated as zero.
+ * Reject non-finite progress, progress outside [0, 1], non-finite derivatives,
+ * and negative normalized velocity. An absent derivative is valid and never
+ * treated as zero.
  */
 pub fn validate_profile_sample(sample: &ProfileSample) -> Result<(), ProfileError> {
     if !sample.progress.is_finite() {
@@ -78,6 +83,11 @@ pub fn validate_profile_sample(sample: &ProfileSample) -> Result<(), ProfileErro
         if value.is_some_and(|value| !value.is_finite()) {
             return Err(ProfileError::NonFiniteDerivative(derivative));
         }
+    }
+    if let Some(velocity) = sample.velocity
+        && velocity < 0.0
+    {
+        return Err(ProfileError::NegativeVelocity(velocity));
     }
     Ok(())
 }

@@ -56,6 +56,9 @@ pub enum ProfileError {
     /// A provided normalized derivative was NaN or infinite.
     #[error("normalized profile {0} must be finite when provided")]
     NonFiniteDerivative(ProfileDerivative),
+    /// A finite normalized velocity was negative.
+    #[error("normalized profile velocity {0} must not be negative")]
+    NegativeVelocity(Scalar),
     /// A configured profile parameter was non-finite or not strictly positive.
     #[error("profile parameter {parameter} = {value} must be finite and strictly positive")]
     InvalidParameter {
