@@ -287,7 +287,11 @@ measurement configuration, and environment.
 Metrics distinguish lower-is-better and higher-is-better directions. Zero-valued
 baselines are handled explicitly: a new allocation is reported as an absolute
 increase with no percentage, never as infinity. Statuses include improved,
-unchanged, regressed, new, missing, incompatible, insufficient, and failed.
+unchanged, regressed, new, missing, incompatible, unsupported, insufficient, and
+failed.
+
+Cross-environment comparisons require an explicit flag and remain descriptive.
+They never produce a blocking strict-policy decision.
 
 Default thresholds:
 

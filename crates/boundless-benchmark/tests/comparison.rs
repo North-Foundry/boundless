@@ -186,3 +186,22 @@ fn failed_candidate_is_never_an_improvement() {
     assert_eq!(comparison.failed, 1);
     assert!(comparison.blocking);
 }
+
+#[test]
+fn cross_environment_comparisons_are_descriptive_only() {
+    let baseline = run(
+        "baseline",
+        definition(measurement("mathematics.vector", 1_000, 3, 2_000_000.0)),
+    );
+    let mut candidate = run(
+        "candidate",
+        definition(measurement("mathematics.vector", 2_000, 8, 500_000.0)),
+    );
+    candidate.environment.id = "other-machine".to_owned();
+    let comparison = compare_runs(&baseline, &candidate, &policy(PolicyMode::Strict), true);
+    assert_eq!(
+        comparison.definitions[0].status,
+        ComparisonStatus::Regressed
+    );
+    assert!(!comparison.blocking);
+}

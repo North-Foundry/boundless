@@ -381,6 +381,11 @@ pub fn compare_runs(
         }
     }
 
+    if !environment_compatible {
+        // Cross-environment numbers are descriptive only and never form a
+        // trusted regression decision, even under strict policy.
+        blocking = false;
+    }
     RunComparison {
         baseline_run_id: baseline.run_id.clone(),
         candidate_run_id: candidate.run_id.clone(),
