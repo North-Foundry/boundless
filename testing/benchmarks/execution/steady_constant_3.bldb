@@ -7,3 +7,21 @@ workload_version = 1
 axis_count = 3
 variant = "constant"
 
+[[checkpoints]]
+name = "production-initial"
+git = "44e20e71e4d148666ca27c2e88c0c27d9aff7c8585dcb18ced2b37caa9117381"
+annotation = "production kernel before benchmark infrastructure"
+comment = """
+This revision predates crates/boundless-benchmark and is expected to be
+reported as UNSUPPORTED rather than measured with a substitute workload.
+"""
+
+[[checkpoints]]
+name = "benchmark-infrastructure"
+git = "54d55936e40fbf586790b8b3325fd0520d1b83e7df5b512577b6c0f86368fd16"
+annotation = "first revision containing a compatible measurement worker"
+comment = """
+The workload and measurement boundaries are equivalent to later revisions;
+this checkpoint establishes the first reproducible historical measurement.
+"""
+
