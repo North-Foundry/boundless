@@ -23,13 +23,4 @@ impl VirtualClock {
         self.next_tick = tick.checked_add(self.cycle_time_ns);
         Some(tick)
     }
-
-    /**
-     * Consume a tick coincident with an endpoint to avoid a duplicate sample.
-     */
-    pub(crate) fn pass_boundary(&mut self, boundary: u64) {
-        if self.next_tick == Some(boundary) {
-            self.next_tick = boundary.checked_add(self.cycle_time_ns);
-        }
-    }
 }

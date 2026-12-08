@@ -1,7 +1,9 @@
-use std::sync::Arc;
-use std::time::Duration;
+use std::{sync::Arc, time::Duration};
 
-use boundless_core::{CommandedVelocity, MotionPlanner, MotionTiming, Position, TimedMovement};
+use boundless_core::{
+    CommandedVelocity, ExecutionError, ExecutionEvent, MotionError, MotionExecutor, MotionPlanner,
+    MotionTiming, Position, TimedMovement, TimedMovementPrimitive,
+};
 use boundless_math::Scalar;
 
 use crate::trace::{Trace, TraceMetadata, TraceMovement, TraceSample};
@@ -115,6 +117,14 @@ impl Simulation {
      */
     pub fn run(&self) -> Result<Trace, SimulationError> {
         let mut clock = VirtualClock::new(self.cycle_time_ns);
+        let mut executor = MotionExecutor::new(self.initial_position.clone())
+            .map_err(simulation_execution_error)?;
+        for scheduled in &self.movements {
+            executor
+                .enqueue(TimedMovementPrimitive::borrowed(&scheduled.movement))
+                .map_err(simulation_execution_error)?;
+        }
+        executor.start().map_err(simulation_execution_error)?;
         let mut samples = Vec::with_capacity(self.sample_count);
         samples.push(TraceSample::new(
             0,
@@ -123,26 +133,58 @@ impl Simulation {
             self.initial_position.as_slice(),
             None,
         ));
-        let mut position_buffer = vec![0.0; self.initial_position.axis_space().dimension()];
-        for (movement_index, scheduled) in self.movements.iter().enumerate() {
-            let boundary = scheduled.end_time_ns;
-            while let Some(tick) = clock.take_tick_before(boundary) {
-                record_sample(
-                    scheduled,
-                    tick,
-                    movement_index,
-                    &mut position_buffer,
-                    &mut samples,
-                )?;
+        let mut sample_time_ns = 0;
+        let mut movement_index = 0;
+        let duration_ns = self.duration_ns();
+        while sample_time_ns < duration_ns {
+            let time_ns = clock.take_tick_before(duration_ns).unwrap_or(duration_ns);
+            let budget = Duration::from_nanos(time_ns - sample_time_ns);
+            let step = executor.tick(budget).map_err(simulation_execution_error)?;
+            if step.consumed_time() != budget {
+                return Err(SimulationError::Execution(
+                    "executor stopped before the scheduled sample time".to_owned(),
+                ));
             }
-            record_sample(
-                scheduled,
-                boundary,
-                movement_index,
-                &mut position_buffer,
-                &mut samples,
-            )?;
-            clock.pass_boundary(boundary);
+
+            let mut observed_boundary_at_tick = false;
+            for event in step.events() {
+                if let ExecutionEvent::PrimitiveCompleted {
+                    execution_time,
+                    position,
+                    ..
+                } = event
+                {
+                    let boundary = u64::try_from(execution_time.as_nanos())
+                        .map_err(|_| SimulationError::TimestampOverflow)?;
+                    let scheduled = self.scheduled_movement(movement_index)?;
+                    if boundary != scheduled.end_time_ns {
+                        return Err(SimulationError::Execution(
+                            "timed movement completed at an unexpected boundary".to_owned(),
+                        ));
+                    }
+                    samples.push(TraceSample::new(
+                        samples.len(),
+                        boundary,
+                        Some(movement_index),
+                        position.as_slice(),
+                        None,
+                    ));
+                    movement_index += 1;
+                    observed_boundary_at_tick = boundary == time_ns;
+                }
+            }
+
+            if !observed_boundary_at_tick {
+                let scheduled = self.scheduled_movement(movement_index)?;
+                samples.push(TraceSample::new(
+                    samples.len(),
+                    time_ns,
+                    Some(movement_index),
+                    step.snapshot().commanded_position().as_slice(),
+                    scheduled.commanded_velocity.clone(),
+                ));
+            }
+            sample_time_ns = time_ns;
         }
         let movements = self
             .movements
@@ -158,11 +200,22 @@ impl Simulation {
         let metadata = TraceMetadata::new(
             self.initial_position.axis_space().clone(),
             self.cycle_time_ns,
-            self.duration_ns(),
+            duration_ns,
             samples.len(),
             movements,
         );
         Ok(Trace::new(metadata, samples))
+    }
+
+    /**
+     * Borrow the next scheduled movement while associating executor events with Trace v2 metadata.
+     */
+    fn scheduled_movement(&self, index: usize) -> Result<&ScheduledMovement, SimulationError> {
+        self.movements.get(index).ok_or_else(|| {
+            SimulationError::Execution(
+                "executor observations exceeded the scheduled moves".to_owned(),
+            )
+        })
     }
 
     /**
@@ -187,27 +240,16 @@ impl Simulation {
 }
 
 /**
- * Evaluate the production temporal interpolator and retain the sampled values.
+ * Recover a typed motion failure from the executor's structured fault cause.
  */
-fn record_sample(
-    scheduled: &ScheduledMovement,
-    time_ns: u64,
-    movement_index: usize,
-    output: &mut [Scalar],
-    samples: &mut Vec<TraceSample>,
-) -> Result<(), SimulationError> {
-    let elapsed = Duration::from_nanos(time_ns - scheduled.start_time_ns);
-    scheduled.movement.sample(elapsed, output)?;
-    samples.push(TraceSample::new(
-        samples.len(),
-        time_ns,
-        Some(movement_index),
-        output,
-        if time_ns < scheduled.end_time_ns {
-            scheduled.commanded_velocity.clone()
-        } else {
-            None
-        },
-    ));
-    Ok(())
+fn simulation_execution_error(error: ExecutionError) -> SimulationError {
+    if let Some(motion_error) = error
+        .fault()
+        .and_then(|fault| fault.cause())
+        .and_then(|cause| cause.downcast_ref::<MotionError>())
+    {
+        SimulationError::Motion(motion_error.clone())
+    } else {
+        SimulationError::Execution(error.to_string())
+    }
 }

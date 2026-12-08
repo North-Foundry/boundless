@@ -12,6 +12,8 @@ pub enum SimulationError {
     ZeroCycleTime,
     #[error("simulation time exceeds the u64 nanosecond range")]
     TimestampOverflow,
+    #[error("production executor failed: {0}")]
+    Execution(String),
     #[error("movement axis space is incompatible with the simulation")]
     IncompatibleAxisSpace,
     #[error("movement start does not match the previous absolute position")]
