@@ -1,3 +1,5 @@
+use std::collections::HashSet;
+
 use boundless_math::Scalar;
 use thiserror::Error;
 
@@ -29,7 +31,7 @@ impl AxisTarget {
     }
 
     /**
-     * Return the finite coordinate or displacement value.
+     * Return the supplied coordinate or displacement value.
      */
     pub fn value(&self) -> Scalar {
         self.value
@@ -63,6 +65,29 @@ pub enum AxisTargetError {
 }
 
 /**
+ * Reject invalid target definitions before an axis space is available.
+ */
+pub(crate) fn validate_axis_targets(targets: &[AxisTarget]) -> Result<(), AxisTargetError> {
+    if targets.is_empty() {
+        return Err(AxisTargetError::EmptyTargets);
+    }
+    let mut supplied = HashSet::with_capacity(targets.len());
+    for target in targets {
+        let name = target.name();
+        if name.is_empty() || name.trim() != name || name.chars().any(char::is_control) {
+            return Err(AxisTargetError::InvalidAxisName(name.to_owned()));
+        }
+        if !target.value.is_finite() {
+            return Err(AxisTargetError::NonFiniteValue(name.to_owned()));
+        }
+        if !supplied.insert(name) {
+            return Err(AxisTargetError::DuplicateAxis(name.to_owned()));
+        }
+    }
+    Ok(())
+}
+
+/**
  * Resolve named partial targets into a full position in the current axis space.
  *
  * Unspecified coordinates retain their current values. Axis names are bound
@@ -74,34 +99,14 @@ pub fn resolve_axis_targets(
     targets: &[AxisTarget],
     mode: DistanceMode,
 ) -> Result<Position, AxisTargetError> {
-    if targets.is_empty() {
-        return Err(AxisTargetError::EmptyTargets);
-    }
-
+    validate_axis_targets(targets)?;
     let space = current.axis_space();
     let mut coordinates = current.as_slice().to_vec();
-    let mut supplied = vec![false; space.dimension()];
-
     for target in targets {
-        if target.name.is_empty()
-            || target.name.trim() != target.name
-            || target.name.chars().any(char::is_control)
-        {
-            return Err(AxisTargetError::InvalidAxisName(target.name.clone()));
-        }
-        if !target.value.is_finite() {
-            return Err(AxisTargetError::NonFiniteValue(target.name.clone()));
-        }
-
         let index = space
             .axis_id(&target.name)
             .map_err(|_| AxisTargetError::UnknownAxis(target.name.clone()))?
             .index();
-        if supplied[index] {
-            return Err(AxisTargetError::DuplicateAxis(target.name.clone()));
-        }
-        supplied[index] = true;
-
         let resolved = match mode {
             DistanceMode::Absolute => target.value,
             DistanceMode::Incremental => coordinates[index] + target.value,

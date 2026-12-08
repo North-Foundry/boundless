@@ -21,6 +21,7 @@ pub use axis_limits::{
 };
 pub use axis_space::AxisSpace;
 pub use axis_space_builder::AxisSpaceBuilder;
+pub(crate) use axis_target::validate_axis_targets;
 pub use axis_target::{AxisTarget, AxisTargetError, resolve_axis_targets};
 pub use axis_unit::AxisUnit;
 pub use distance_mode::DistanceMode;

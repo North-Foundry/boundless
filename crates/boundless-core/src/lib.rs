@@ -13,12 +13,13 @@ pub use axes::{
 mod motion;
 
 pub use motion::{
-    CommandedVelocity, CommandedVelocityError, EuclideanMetric, ExecutionContext, ExecutionError,
-    ExecutionEvent, ExecutionSnapshot, ExecutionState, ExecutionStep, FaultCode, FaultDetails,
-    FaultSource, FeedRate, FeedRateError, FeedUnit, LinearPath, MetricError, MotionDiagnostics,
-    MotionError, MotionExecutor, MotionExecutorBuilder, MotionFault, MotionPlanner,
-    MotionPrimitive, MotionSegmentRef, MotionTiming, MotionValidator, Path, PathLength, PathMetric,
-    PathVelocity, PlanningError, PositionLimitValidator, PrimitiveError, PrimitiveId,
-    PrimitiveResult, PrimitiveStatus, ProposedMotion, TimedMovement, ValidationContext,
-    ValidationError, ValidationPipeline, validate_path_sample,
+    CommandedVelocity, CommandedVelocityError, Dwell, EuclideanMetric, ExecutionContext,
+    ExecutionError, ExecutionEvent, ExecutionSnapshot, ExecutionState, ExecutionStep, FaultCode,
+    FaultDetails, FaultSource, FeedRate, FeedRateError, FeedUnit, LinearMovement,
+    LinearMovementBuilder, LinearPath, MetricError, MotionDiagnostics, MotionError, MotionExecutor,
+    MotionExecutorBuilder, MotionFault, MotionPlanner, MotionPrimitive, MotionSegmentRef,
+    MotionTiming, MotionValidator, Path, PathLength, PathMetric, PathVelocity, PlanningError,
+    PositionLimitValidator, PrimitiveError, PrimitiveId, PrimitiveResult, PrimitiveStatus,
+    ProposedMotion, TimedMovement, TimedMovementPrimitive, ValidationContext, ValidationError,
+    ValidationPipeline, validate_path_sample,
 };

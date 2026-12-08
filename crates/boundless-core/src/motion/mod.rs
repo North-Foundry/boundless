@@ -24,7 +24,8 @@ pub use metric::{EuclideanMetric, MetricError, PathLength, PathMetric};
 pub use path::{Path, validate_path_sample};
 pub use planning::{MotionPlanner, PlanningError};
 pub use primitive::{
-    MotionPrimitive, PrimitiveError, PrimitiveId, PrimitiveResult, PrimitiveStatus,
+    Dwell, LinearMovement, LinearMovementBuilder, MotionPrimitive, PrimitiveError, PrimitiveId,
+    PrimitiveResult, PrimitiveStatus, TimedMovementPrimitive,
 };
 pub use timed_movement::TimedMovement;
 pub use timing::{FeedRate, FeedRateError, FeedUnit, MotionTiming};

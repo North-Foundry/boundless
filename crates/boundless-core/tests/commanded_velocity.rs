@@ -221,4 +221,5 @@ fn commanded_velocity_constructors_validate_values() {
         PathVelocity::new(f64::NAN, AxisUnit::Degrees).unwrap_err(),
         CommandedVelocityError::NonFinitePathVelocity
     );
+    assert!(PathVelocity::new(1.0, AxisUnit::Custom(String::new())).is_err());
 }

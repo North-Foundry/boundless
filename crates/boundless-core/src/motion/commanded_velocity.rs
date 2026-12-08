@@ -53,6 +53,16 @@ impl CommandedVelocity {
     }
 
     /**
+     * Report zero axis velocities for a stationary primitive with no path metric.
+     */
+    pub(super) fn stationary(dimension: usize) -> Self {
+        Self {
+            axes: vec![Some(0.0); dimension].into(),
+            path: None,
+        }
+    }
+
+    /**
      * Derive velocities from the executed duration and validated linear geometry.
      */
     pub(super) fn linear(
@@ -144,39 +154,5 @@ fn representable_velocity(velocity: Scalar, stationary: bool) -> Option<Scalar> 
         Some(0.0)
     } else {
         (velocity.is_finite() && velocity != 0.0).then_some(velocity)
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::{CommandedVelocity, CommandedVelocityError, PathVelocity};
-    use crate::AxisUnit;
-
-    /**
-     * Accept finite signed path and axis velocities from an external primitive.
-     */
-    #[test]
-    fn public_constructors_accept_signed_finite_velocities() {
-        let path = PathVelocity::new(-2.5, AxisUnit::Millimeters).unwrap();
-        let velocity = CommandedVelocity::new([Some(1.0), None, Some(-3.0)], Some(path)).unwrap();
-
-        assert_eq!(velocity.axis_velocities(), &[Some(1.0), None, Some(-3.0)]);
-        assert_eq!(velocity.path_velocity().unwrap().value(), -2.5);
-    }
-
-    /**
-     * Reject non-finite values and invalid units at their public constructors.
-     */
-    #[test]
-    fn public_constructors_reject_invalid_values() {
-        assert!(matches!(
-            CommandedVelocity::new([Some(f64::INFINITY)], None),
-            Err(CommandedVelocityError::NonFiniteAxisVelocity { index: 0 })
-        ));
-        assert_eq!(
-            PathVelocity::new(f64::NAN, AxisUnit::Degrees).unwrap_err(),
-            CommandedVelocityError::NonFinitePathVelocity
-        );
-        assert!(PathVelocity::new(1.0, AxisUnit::Custom(String::new())).is_err());
     }
 }
