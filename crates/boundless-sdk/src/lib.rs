@@ -1,4 +1,4 @@
-//! Public API for Boundless coordinate geometry, motion planning and interpolation.
+//! Public API for Boundless geometry, planning, and extensible motion execution.
 //!
 //! The default `simulation` feature adds virtual execution and trace export.
 //!
@@ -21,15 +21,25 @@
 pub mod prelude;
 
 pub use boundless_core::{
-    AxisConfig, AxisError, AxisId, AxisKind, AxisSpace, AxisSpaceBuilder, AxisUnit,
-    CommandedVelocity, EuclideanMetric, FeedRate, FeedRateError, FeedUnit, LinearPath, MetricError,
-    MotionError, MotionPlanner, MotionTiming, Path, PathLength, PathMetric, PathVelocity,
-    PlanningError, Position, TimedMovement, validate_path_sample,
+    AxisConfig, AxisError, AxisId, AxisKind, AxisLimit, AxisLimitBoundary, AxisLimitViolation,
+    AxisLimits, AxisLimitsBuilder, AxisLimitsCheckError, AxisLimitsError, AxisSpace,
+    AxisSpaceBuilder, AxisTarget, AxisTargetError, AxisUnit, CommandedVelocity,
+    CommandedVelocityError, CursorBoundary, CursorError, CursorStep, DistanceMode, Dwell,
+    EuclideanMetric, ExecutionContext, ExecutionError, ExecutionEvent, ExecutionSnapshot,
+    ExecutionState, ExecutionStep, FaultCode, FaultDetails, FaultSource, FeedRate, FeedRateError,
+    FeedUnit, LinearMovement, LinearMovementBuilder, LinearPath, MetricError, MotionDiagnostics,
+    MotionError, MotionExecutor, MotionExecutorBuilder, MotionFault, MotionPlanner,
+    MotionPrimitive, MotionSegmentRef, MotionTiming, MotionValidator, Path, PathCursor, PathLength,
+    PathMetric, PathVelocity, PlanningError, Position, PositionLimitValidator, PrimitiveError,
+    PrimitiveId, PrimitiveResult, PrimitiveStatus, ProposedMotion, TimedMovement,
+    TimedMovementPrimitive, Trajectory, TrajectoryBuilder, TrajectoryCursor, TrajectorySegment,
+    ValidationContext, ValidationError, ValidationPipeline, resolve_axis_targets,
+    validate_path_sample,
 };
 pub use boundless_math::{MathError, Point, Scalar, Tolerance, Vector, interpolate_component};
 
 #[cfg(feature = "simulation")]
 pub use boundless_sim::{
-    ExportError, ExportPaths, Simulation, SimulationBuilder, SimulationError, Trace, TraceMetadata,
-    TraceMovement, TraceSample,
+    ExportError, ExportPaths, GenericSimulationError, RunOutcome, Simulation, SimulationBuilder,
+    SimulationError, Trace, TraceMetadata, TraceMovement, TraceSample, drive_executor,
 };
