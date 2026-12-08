@@ -230,7 +230,8 @@ fn available_memory() -> Option<u64> {
             .ok()
             .and_then(|text| {
                 text.lines()
-                    .find_map(|line| line.strip_prefix("MemTotal:"))
+                    .find_map(|line| line.strip_prefix("MemAvailable:"))
+                    .or_else(|| text.lines().find_map(|line| line.strip_prefix("MemTotal:")))
                     .and_then(|value| value.split_whitespace().next())
                     .and_then(|value| value.parse::<u64>().ok())
                     .and_then(|kilobytes| kilobytes.checked_mul(1024))

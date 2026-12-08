@@ -91,6 +91,11 @@ optional measurement overrides. The workload version changes whenever the
 meaning of a workload changes. Parameters are stored separately from the
 identifier and are part of the comparison identity.
 
+Precedence is: explicit command-line values, then definition measurement
+overrides, then profile or configuration-file defaults. This lets expensive
+definitions impose bounded sample counts while still allowing a developer to
+request a different count explicitly.
+
 Checkpoints are ordered exactly as declared. HEAD is appended automatically.
 `HEAD` and `WORKTREE` are reserved names. Git references are validated and
 resolved with `git rev-parse --verify --end-of-options`. Full immutable commit
