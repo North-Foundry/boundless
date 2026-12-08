@@ -350,3 +350,38 @@ fn supports_arbitrary_axis_counts() {
     .unwrap();
     assert_eq!(projected.max_velocity(), Some(1.0));
 }
+
+/**
+ * Reject non-finite displacement and projected constraint results.
+ */
+#[test]
+fn rejects_non_finite_projection_results() {
+    let space = AxisSpace::builder().linear("X").build().unwrap();
+    let limits = AxisKinematicLimits::builder(space.clone())
+        .axis(
+            "X",
+            AxisKinematicLimit::default()
+                .with_velocity(Scalar::MAX)
+                .unwrap()
+                .with_acceleration(Scalar::MAX)
+                .unwrap(),
+        )
+        .build()
+        .unwrap();
+    assert!(matches!(
+        project_linear_constraints(
+            &space.position([0.0]).unwrap(),
+            &space.position([Scalar::MIN_POSITIVE]).unwrap(),
+            &limits,
+        ),
+        Err(KinematicError::UnrepresentableConstraint { .. })
+    ));
+    assert!(matches!(
+        project_linear_constraints(
+            &space.position([-Scalar::MAX]).unwrap(),
+            &space.position([Scalar::MAX]).unwrap(),
+            &AxisKinematicLimits::unconstrained(space),
+        ),
+        Err(KinematicError::NumericalFailure { .. })
+    ));
+}

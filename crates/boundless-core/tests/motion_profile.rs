@@ -290,3 +290,55 @@ fn validates_interior_samples_during_execution() {
         Err(MotionError::Profile(ProfileError::NonFiniteProgress(_)))
     ));
 }
+
+/**
+ * A deliberately nonlinear path for diagnostics checks.
+ */
+struct QuadraticPath {
+    axis_space: AxisSpace,
+}
+
+impl Path for QuadraticPath {
+    /**
+     * Return the two-axis space for the nonlinear extension.
+     */
+    fn axis_space(&self) -> &AxisSpace {
+        &self.axis_space
+    }
+
+    /**
+     * Write a parabola from the origin to [1, 1].
+     */
+    fn sample(&self, progress: Scalar, output: &mut [Scalar]) -> Result<(), MotionError> {
+        validate_path_sample(self.axis_space(), progress, output)?;
+        output[0] = progress;
+        output[1] = progress * progress;
+        Ok(())
+    }
+}
+
+/**
+ * Do not fabricate physical derivatives for nonlinear geometry.
+ */
+#[test]
+fn nonlinear_geometry_has_unavailable_physical_derivatives() {
+    let axis_space = AxisSpace::builder()
+        .linear("X")
+        .linear("Y")
+        .build()
+        .unwrap();
+    let movement = TimedMovement::with_profile(
+        QuadraticPath { axis_space },
+        QuadraticProfile {
+            duration: Duration::from_secs(2),
+        },
+    )
+    .unwrap();
+    assert!(movement.commanded_velocity().is_none());
+    assert!(
+        movement
+            .commanded_velocity_at(Duration::from_secs(1))
+            .unwrap()
+            .is_none()
+    );
+}
