@@ -1,4 +1,4 @@
-use boundless_core::AxisSpace;
+use boundless_sdk::AxisSpace;
 
 use super::TraceMovement;
 

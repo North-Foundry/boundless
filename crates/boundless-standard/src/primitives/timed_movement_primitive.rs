@@ -1,6 +1,6 @@
 use std::time::Duration;
 
-use boundless_core::*;
+use boundless_sdk::*;
 
 /// Execute a preplanned timed movement, borrowed or owned.
 pub struct TimedMovementPrimitive<'movement> {

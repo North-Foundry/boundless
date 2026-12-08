@@ -1,5 +1,6 @@
 use crate::simulation::SimulationResult;
-use boundless_sdk::{MotionTiming, TraceMovement};
+use boundless_sdk::MotionTiming;
+use boundless_sim::TraceMovement;
 
 /**
  * Format a concise deterministic summary from SDK trace metadata and samples.

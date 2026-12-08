@@ -56,11 +56,11 @@ The complete example registers a custom interval rule that checks the final
 commanded position. It verifies that rejecting a target preserves the last
 committed position.
 
-- [custom_validator.rs](../../crates/boundless-sdk/examples/custom_validator.rs)
-- [machine_position_limits.rs](../../crates/boundless-sdk/examples/machine_position_limits.rs)
+- [custom_validator.rs](../../crates/boundless-standard/examples/custom_validator.rs)
+- [machine_position_limits.rs](../../crates/boundless-standard/examples/machine_position_limits.rs)
 
-Run either example with `cargo run -p boundless-sdk --example
-custom_validator` or `cargo run -p boundless-sdk --example
+Run either example with `cargo run -p boundless-standard --example
+custom_validator` or `cargo run -p boundless-standard --example
 machine_position_limits`.
 
 See [diagnostics.md](diagnostics.md) for the fault details returned by a

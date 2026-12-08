@@ -1,4 +1,4 @@
-use boundless_core::{AxisConfig, AxisKind, AxisSpace, AxisUnit, MetricError, PathMetric};
+use boundless_sdk::{AxisConfig, AxisKind, AxisSpace, AxisUnit, MetricError, PathMetric};
 use boundless_standard::metrics::EuclideanMetric;
 
 /**
@@ -155,6 +155,6 @@ fn euclidean_metric_matches_core_shared_measurement() {
     let target = axes.position([4.0, 2.0]).unwrap();
     assert_eq!(
         EuclideanMetric.linear_length(&start, &target),
-        boundless_core::euclidean_linear_length(&start, &target)
+        boundless_sdk::euclidean_linear_length(&start, &target)
     );
 }

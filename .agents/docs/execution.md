@@ -73,7 +73,7 @@ The simulation crate's bounded `drive_executor` helper is documented in
 
 This complete example enqueues a native linear primitive and advances it with
 an explicit duration. Run the longer mixed sequence with
-`cargo run -p boundless-sdk --example primitive_execution`.
+`cargo run -p boundless-standard --example primitive_execution`.
 
 ```rust
 use std::time::Duration;

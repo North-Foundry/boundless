@@ -1,52 +1,10 @@
 [package]
 name = "boundless-sdk"
-description = "Public Rust API for the Boundless motion kernel"
+description = "Public extension API for the Boundless motion kernel"
 version.workspace = true
 edition.workspace = true
 authors.workspace = true
 
-[features]
-default = ["simulation"]
-simulation = ["dep:boundless-sim"]
-
 [dependencies]
 boundless-math.workspace = true
 boundless-core.workspace = true
-boundless-standard.workspace = true
-boundless-sim = { workspace = true, optional = true }
-
-[dev-dependencies]
-tempfile.workspace = true
-boundless-standard.workspace = true
-
-[[example]]
-name = "linear_2d"
-required-features = ["simulation"]
-
-[[example]]
-name = "linear_3d"
-required-features = ["simulation"]
-
-[[example]]
-name = "sequential_movements"
-required-features = ["simulation"]
-
-[[example]]
-name = "multidimensional_axes"
-required-features = ["simulation"]
-
-[[example]]
-name = "custom_path"
-required-features = ["simulation"]
-
-[[example]]
-name = "feed_programming"
-required-features = ["simulation"]
-
-[[example]]
-name = "mixed_programming"
-required-features = ["simulation"]
-
-[[example]]
-name = "rotary_feed"
-required-features = ["simulation"]

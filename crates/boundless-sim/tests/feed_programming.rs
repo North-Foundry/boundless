@@ -1,8 +1,7 @@
-#![cfg(feature = "simulation")]
-
 use std::time::Duration;
 
 use boundless_sdk::prelude::*;
+use boundless_sim::Simulation;
 
 /**
  * Verify planned feed timing and analytical velocity reach simulation traces.

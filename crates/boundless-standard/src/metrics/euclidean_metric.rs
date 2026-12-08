@@ -1,4 +1,4 @@
-use boundless_core::{MetricError, PathLength, PathMetric, Position, euclidean_linear_length};
+use boundless_sdk::{MetricError, PathLength, PathMetric, Position, euclidean_linear_length};
 
 /// Euclidean distance across homogeneous millimeter or degree axes.
 #[derive(Clone, Copy, Debug, Default)]

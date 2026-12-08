@@ -1,74 +1,82 @@
 # SDK
 
-Use `boundless-sdk` as a normal Cargo dependency. Its root and `boundless_sdk::prelude::*` preserve the established imports, including the built-in standard types re-exported from `boundless-standard`. Their canonical paths are `boundless_standard::primitives::{LinearMovement, LinearMovementBuilder, TimedMovementPrimitive, Dwell}`, `boundless_standard::validation::PositionLimitValidator`, and `boundless_standard::metrics::EuclideanMetric`; each is also re-exported from `boundless_standard` root. The default `simulation` feature includes the virtual simulator, bounded generic executor driver, and trace export. Set `default-features = false` to retain standard primitives and metrics with geometry, planning, validation, and motion execution while omitting simulation; this configuration remains free of serde.
+`boundless-sdk` is the public extension API over `boundless-core` and
+`boundless-math`. Import `boundless_sdk::prelude::*` for axis spaces, paths,
+planning, execution, validation contracts, diagnostics, and reusable cursors.
+The SDK has no simulation feature and does not depend on the standard
+implementations.
 
-Define an `AxisSpace` with its builder and construct absolute coordinates using `space.position([...])`. Use `MotionPlanner::new().plan_linear(start, target, timing)` with a `Duration` or validated `FeedRate`, then call `sample(elapsed, buffer)` or `position_at(elapsed)` on the resulting `TimedMovement`. Inspect the requested timing using `timing()` and available kinematics using `path_length()` and `commanded_velocity()`. The direct `LinearPath::new` and `TimedMovement::new` API also accepts explicit duration. In a simulation, use `Simulation::builder()` to supply the axis space, initial coordinates and optional cycle time. Append targets with `move_linear(target, timing)`, then call `run()?.export_csv(path)`.
+Define an `AxisSpace` with its builder and construct absolute coordinates
+using `space.position([...])`. Use
+`MotionPlanner::new().plan_linear(start, target, timing)` with a `Duration` or
+validated `FeedRate`, then call `sample(elapsed, buffer)`, `progress_at`, or
+`position_at` on the resulting `TimedMovement`. The direct `LinearPath::new`
+and `TimedMovement::new` APIs accept explicit duration.
 
-External geometry implements `Path::axis_space` and `Path::sample`. It must write all finite coordinates in axis order for a given progress with exact endpoints. Use `validate_path_sample` for progress and dimension validation. Pass the owned path to `TimedMovement::new`. To append it, the start must match the simulation's last absolute position. The default `Path::has_linear_progress` leaves commanded velocities unavailable. See [motion.md](motion.md) for details.
+External geometry implements `Path::axis_space` and `Path::sample`. It must
+write all finite coordinates in axis order with exact endpoints. Use
+`validate_path_sample` for progress and dimension validation. See
+[motion.md](motion.md) for details.
 
-## Motion primitives and validation
+## Extensions and standard implementations
+
+An application implementing its own behavior depends on `boundless-sdk`.
+Implement `MotionPrimitive` or `MotionValidator` and register the value in the
+executor. Applications can also depend on `boundless-standard` for ready-made
+`LinearMovement`, `Dwell`, `TimedMovementPrimitive`,
+`PositionLimitValidator`, and `EuclideanMetric`.
+
+```toml
+[dependencies]
+boundless-sdk = { path = "../boundless/crates/boundless-sdk" }
+boundless-standard = { path = "../boundless/crates/boundless-standard" }
+```
+
+`boundless-standard` depends on the SDK surface and implements the same
+contracts available to application extensions.
+
+```rust
+use boundless_sdk::prelude::*;
+use boundless_standard::{LinearMovement, PositionLimitValidator};
+```
+
+The SDK exposes `MotionExecutor`, `ExecutionContext`, `ProposedMotion`,
+validation contracts, diagnostics, cursors, and trajectory toolkits. Native
+standard primitives and application primitives enter the same FIFO and pass
+through the same validation pipeline.
 
 Use `MotionExecutor::new(position)` for an executor without additional
 validators, or `MotionExecutor::builder()` to provide an initial position and
-ordered validators. Enqueue built-in `Dwell` or `LinearMovement` values and
-application types implementing `MotionPrimitive`, call `start`, then supply
-logical time with `tick(Duration)`. Native and external primitives use the
-same contract. The executor and its validators share a lifetime with borrowed
-primitives, so an extension may borrow application state without a `'static`
-requirement.
+ordered validators. Call `start`, then supply logical time with
+`tick(Duration)`. The executor and its validators share a lifetime with
+borrowed primitives, so an extension may borrow application state without a
+`'static` requirement.
 
-Build partial linear moves with `LinearMovement::builder().axis(name, value)`
-or `.target(AxisTarget::new(name, value))`. Values are absolute by default;
-`.incremental()` interprets them as offsets from the position at activation.
-The builder validates target names, uniqueness, finite values, and timing
-before execution, then resolves names against the current axis space when the
-primitive activates.
+For inclusive machine-coordinate bounds, configure `AxisLimits` from the SDK
+and construct `boundless_standard::PositionLimitValidator`. The validator
+checks initial positions and every proposal automatically.
 
-For inclusive machine-coordinate bounds, use
-`AxisLimits::builder(axes.clone())`, add named entries with
-`.axis(name, AxisLimit::new(Some(minimum), Some(maximum))?)`, and call
-`.build()?`. Unmentioned axes are unconstrained. Pass the resulting value to
-the infallible `PositionLimitValidator::new(limits)` and add it through the
-executor builder's `.validator(...)`. A bound violation reports the extensible
-fault code `boundless.axis.position_limit` and structured axis, value,
-boundary, bound, and unit details. Fault code and source are extensible
-strings. A custom `MotionValidator` receives `ValidationContext` with
-`current_position()`, `axis_space()`, `execution_time()`, and
-`primitive_id()`, plus each proposed segment through `ProposedMotion`.
+## Simulation
 
-The simulation-enabled SDK also provides `drive_executor`. It takes a mutable
-executor, a positive `Duration` cycle, a `NonZeroUsize` tick limit, and an
-`FnMut(&ExecutionStep)` observer. It returns `RunOutcome` or
-`GenericSimulationError`; the observer receives a partial step before a typed
-execution error is returned. Unused cycle time is carried into the next tick
-before another full cycle is supplied. See [execution.md](execution.md),
-[primitives.md](primitives.md), [validation.md](validation.md), and
-[diagnostics.md](diagnostics.md).
+Simulation lives in `boundless-sim`, which depends on the SDK and standard
+implementations. Use `Simulation::builder()` for repeatable traces or
+`drive_executor` for a bounded observer around an executor containing external
+primitives.
 
-Reusable `PathCursor` and trajectory cursor contracts are documented in
-[cursors.md](cursors.md) and [trajectories.md](trajectories.md).
-`PathCursor` can retain a borrowed custom path for its own lifetime, and a
-`TrajectoryBuilder` can retain a borrowed custom metric for the builder's
-lifetime; neither requires those extension values to be `'static`.
+`drive_executor` takes a mutable executor, a positive `Duration` cycle, a
+`NonZeroUsize` tick limit, and an `FnMut(&ExecutionStep)` observer. It returns
+`RunOutcome` or `GenericSimulationError`, and carries unused cycle time into
+the next tick.
 
-From the workspace root, run any of the executable examples:
+Examples are owned by the crate that provides their behavior:
 
 ```bash
-cargo run -p boundless-sdk --example linear_2d
-cargo run -p boundless-sdk --example linear_3d
-cargo run -p boundless-sdk --example sequential_movements
-cargo run -p boundless-sdk --example multidimensional_axes
-cargo run -p boundless-sdk --example custom_path
-cargo run -p boundless-sdk --example feed_programming
-cargo run -p boundless-sdk --example mixed_programming
-cargo run -p boundless-sdk --example rotary_feed
-cargo run -p boundless-sdk --example primitive_execution
-cargo run -p boundless-sdk --example multidimensional_movement
-cargo run -p boundless-sdk --example pause_and_resume
-cargo run -p boundless-sdk --example adaptive_movement
-cargo run -p boundless-sdk --example adaptive_contour_movement
-cargo run -p boundless-sdk --example machine_position_limits
-cargo run -p boundless-sdk --example custom_validator
+cargo run -p boundless-sim --example linear_2d
+cargo run -p boundless-sim --example custom_path
+cargo run -p boundless-standard --example primitive_execution
+cargo run -p boundless-standard --example adaptive_movement
+cargo run -p boundless-standard --example custom_validator
 ```
 
-Only the original timed simulation examples create `output/<example>.csv` and `output/<example>.meta.json` pairs. Move any existing pair before rerunning those examples. The new core execution, cursor, primitive, and validator examples print or assert results; they do not write trace files. The `custom_path` example defines geometry outside the kernel and exercises the production temporal interpolator. `feed_programming` changes feeds between moves, `mixed_programming` combines duration and feed with a stationary timed segment, and `rotary_feed` programs continuous rotary axes in degrees per minute.
+Execution examples from standard print or assert results. Simulation examples
+write CSV and JSON trace pairs under `output/`.

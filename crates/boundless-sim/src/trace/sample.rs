@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
-use boundless_core::CommandedVelocity;
-use boundless_math::Scalar;
+use boundless_sdk::CommandedVelocity;
+use boundless_sdk::Scalar;
 
 /// A commanded position and its location in the virtual execution sequence.
 #[derive(Clone, Debug, PartialEq)]

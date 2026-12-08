@@ -1,6 +1,7 @@
 use std::time::Duration;
 
 use boundless_sdk::prelude::*;
+use boundless_sim::Simulation;
 
 /**
  * Simulate interpolation over linear, rotary, and application-defined axes.

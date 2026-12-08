@@ -1,10 +1,10 @@
 use std::fs;
 use std::time::Duration;
 
-use boundless_core::{
+use boundless_sdk::Scalar;
+use boundless_sdk::{
     AxisSpace, FeedRate, FeedUnit, MotionError, Path, TimedMovement, validate_path_sample,
 };
-use boundless_math::Scalar;
 use boundless_sim::{ExportError, Simulation, Trace};
 use serde_json::Value;
 use tempfile::tempdir;

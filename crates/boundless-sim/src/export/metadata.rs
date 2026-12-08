@@ -1,6 +1,6 @@
 use std::io::Write;
 
-use boundless_core::MotionTiming;
+use boundless_sdk::MotionTiming;
 use serde_json::{Value, json};
 
 use crate::{ExportError, Trace, TraceMovement};

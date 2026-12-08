@@ -1,7 +1,7 @@
 use std::time::Duration;
 
-use boundless_core::AxisSpace;
-use boundless_math::Scalar;
+use boundless_sdk::AxisSpace;
+use boundless_sdk::Scalar;
 
 use crate::{Simulation, SimulationError};
 

@@ -1,17 +1,17 @@
 use std::time::Duration;
 
-use boundless_core::{AxisSpace, MotionError};
+use boundless_sdk::{AxisSpace, MotionError};
 use boundless_sim::{Simulation, SimulationError};
 
 struct FailsInsidePath {
-    axis_space: boundless_core::AxisSpace,
+    axis_space: boundless_sdk::AxisSpace,
 }
 
-impl boundless_core::Path for FailsInsidePath {
+impl boundless_sdk::Path for FailsInsidePath {
     /**
      * Return the path's fixed one-axis space.
      */
-    fn axis_space(&self) -> &boundless_core::AxisSpace {
+    fn axis_space(&self) -> &boundless_sdk::AxisSpace {
         &self.axis_space
     }
 
@@ -40,7 +40,7 @@ fn simulation_keeps_typed_motion_error_from_primitive_fault() {
     let path = FailsInsidePath {
         axis_space: axis_space.clone(),
     };
-    let movement = boundless_core::TimedMovement::new(path, Duration::from_millis(2)).unwrap();
+    let movement = boundless_sdk::TimedMovement::new(path, Duration::from_millis(2)).unwrap();
     let mut simulation = Simulation::builder()
         .axis_space(axis_space)
         .initial_position([0.0])

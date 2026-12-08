@@ -1,6 +1,7 @@
 use std::time::Duration;
 
 use boundless_sdk::prelude::*;
+use boundless_sim::Simulation;
 
 /**
  * Simulate consecutive absolute moves with a four-millisecond sampling cycle.

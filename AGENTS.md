@@ -16,7 +16,7 @@ This is the single project instruction entry point. Read the applicable document
 - [diagnostics.md](.agents/docs/diagnostics.md) — structured motion faults, codes, sources, and details.
 - [simulation.md](.agents/docs/simulation.md) — virtual time, bounded generic execution, trace observation, and deterministic sampling.
 - [trace-format.md](.agents/docs/trace-format.md) — trace records, CSV, metadata, timestamps, and versioning.
-- [sdk.md](.agents/docs/sdk.md) — public Rust API, extensions, integration, and examples.
+- [sdk.md](.agents/docs/sdk.md) — public extension API, standard implementation boundary, integration, and examples.
 - [testing.md](.agents/docs/testing.md) — test organization, required coverage, and verification commands.
 - [roadmap.md](.agents/docs/roadmap.md) — completed work, current functionality, deferred work, and next increments.
 - [commits.md](.agents/docs/commits.md) — Conventional Commits and incremental change workflow.

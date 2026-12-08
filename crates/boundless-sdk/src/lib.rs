@@ -1,6 +1,4 @@
-//! Public API for Boundless geometry, planning, and extensible motion execution.
-//!
-//! The default `simulation` feature adds virtual execution and trace export.
+//! Public extension API for Boundless geometry, planning, and motion execution.
 //!
 //! ```
 //! use std::time::Duration;
@@ -32,17 +30,7 @@ pub use boundless_core::{
     Path, PathCursor, PathLength, PathMetric, PathVelocity, PlanningError, Position,
     PrimitiveError, PrimitiveId, PrimitiveResult, PrimitiveStatus, ProposedMotion, TimedMovement,
     Trajectory, TrajectoryBuilder, TrajectoryCursor, TrajectorySegment, ValidationContext,
-    ValidationError, ValidationPipeline, resolve_axis_targets, validate_axis_targets,
-    validate_path_sample,
+    ValidationError, ValidationPipeline, euclidean_linear_length, resolve_axis_targets,
+    validate_axis_targets, validate_path_sample,
 };
 pub use boundless_math::{MathError, Point, Scalar, Tolerance, Vector, interpolate_component};
-pub use boundless_standard::{
-    Dwell, EuclideanMetric, LinearMovement, LinearMovementBuilder, PositionLimitValidator,
-    TimedMovementPrimitive,
-};
-
-#[cfg(feature = "simulation")]
-pub use boundless_sim::{
-    ExportError, ExportPaths, GenericSimulationError, RunOutcome, Simulation, SimulationBuilder,
-    SimulationError, Trace, TraceMetadata, TraceMovement, TraceSample, drive_executor,
-};

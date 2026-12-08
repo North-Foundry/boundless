@@ -1,6 +1,7 @@
 use std::{cell::RefCell, time::Duration};
 
 use boundless_sdk::prelude::*;
+use boundless_standard::{Dwell, LinearMovement, TimedMovementPrimitive};
 
 #[path = "../examples/adaptive_contour_movement.rs"]
 mod adaptive_contour_movement;

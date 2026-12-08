@@ -1,9 +1,9 @@
 use std::time::Duration;
 
-use boundless_math::Scalar;
+use boundless_sdk::Scalar;
 
 use super::TimedMovementPrimitive;
-use boundless_core::*;
+use boundless_sdk::*;
 
 /// Plan a named partial target at activation and execute its linear movement.
 pub struct LinearMovement {

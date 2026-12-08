@@ -1,4 +1,4 @@
-use boundless_core::{AxisError, MotionError, PlanningError};
+use boundless_sdk::{AxisError, MotionError, PlanningError};
 use thiserror::Error;
 
 /// An invalid simulation configuration or a failure to execute a movement.

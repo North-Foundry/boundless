@@ -45,9 +45,11 @@ primitive.
 
 ## Built-in primitives
 
-The standard crate provides `LinearMovement` at `boundless_standard::primitives::LinearMovement` and at its crate root. It resolves named partial targets at activation and delegates
-planning to the existing `MotionPlanner`. Its builder supports `.axis(name,
-value)`, `.target(AxisTarget::new(name, value))`, `.targets(...)`,
+The standard crate provides `LinearMovement` at
+`boundless_standard::primitives::LinearMovement` and at its crate root. It
+resolves named partial targets at activation and delegates planning to the
+existing `MotionPlanner`. Its builder supports `.axis(name, value)`,
+`.target(AxisTarget::new(name, value))`, `.targets(...)`,
 `.distance_mode(...)`, and the `.incremental()` convenience method. Absolute
 coordinates are the default. Incremental values are added to the committed
 position at activation. Duration and feed timing are supported.
@@ -58,7 +60,7 @@ positive duration and reports zero interior axis velocity. Both are also
 re-exported at the standard crate root.
 
 The complete [standard_only.rs](../../crates/boundless-standard/examples/standard_only.rs)
-example uses core and standard directly, without the SDK or simulator.
+example uses SDK contracts and standard implementations without the simulator.
 
 ## External primitive example
 
@@ -68,14 +70,14 @@ meets a timing requirement, or avoids panics. The complete adaptive example
 implements `MotionPrimitive`, owns a reusable `PathCursor`, and changes signed
 velocity without special executor behavior:
 
-- [adaptive_movement.rs](../../crates/boundless-sdk/examples/adaptive_movement.rs)
-- [adaptive_contour_movement.rs](../../crates/boundless-sdk/examples/adaptive_contour_movement.rs)
+- [adaptive_movement.rs](../../crates/boundless-standard/examples/adaptive_movement.rs)
+- [adaptive_contour_movement.rs](../../crates/boundless-standard/examples/adaptive_contour_movement.rs)
 
 Run the examples from the workspace root.
 
 ```bash
-cargo run -p boundless-sdk --example adaptive_movement
-cargo run -p boundless-sdk --example adaptive_contour_movement
+cargo run -p boundless-standard --example adaptive_movement
+cargo run -p boundless-standard --example adaptive_contour_movement
 ```
 
 The contour example traverses multiple segments and reports crossed corners

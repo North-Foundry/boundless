@@ -1,6 +1,7 @@
 use std::time::Duration;
 
 use boundless_sdk::prelude::*;
+use boundless_standard::LinearMovement;
 
 /**
  * Resolve absolute and incremental partial targets in a six-axis mixed-unit space.

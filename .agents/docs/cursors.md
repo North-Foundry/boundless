@@ -39,7 +39,7 @@ coincident start and end boundaries.
 ## Example
 
 This is the cursor usage from the complete
-[adaptive_movement.rs](../../crates/boundless-sdk/examples/adaptive_movement.rs)
+[adaptive_movement.rs](../../crates/boundless-standard/examples/adaptive_movement.rs)
 primitive:
 
 ```rust
@@ -51,5 +51,5 @@ context.command_position_with_diagnostics(
 ```
 
 The executable example defines the surrounding primitive and its error
-handling. Run it with `cargo run -p boundless-sdk --example adaptive_movement`.
+handling. Run it with `cargo run -p boundless-standard --example adaptive_movement`.
 For connected multi-segment geometry, see [trajectories.md](trajectories.md).

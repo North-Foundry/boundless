@@ -1,6 +1,7 @@
 use std::time::Duration;
 
 use boundless_sdk::prelude::*;
+use boundless_standard::LinearMovement;
 
 /**
  * Pause a movement while retaining its position and logical execution time.

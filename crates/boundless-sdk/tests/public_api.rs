@@ -4,7 +4,7 @@ use boundless_sdk::prelude::*;
 
 /**
  * Verify downstream use of math, axis configuration and linear interpolation
- * using only the public SDK imports and without a simulation dependency.
+ * using only the public SDK imports.
  */
 #[test]
 fn construct_and_evaluate_motion_through_sdk() {
@@ -28,10 +28,10 @@ fn construct_and_evaluate_motion_through_sdk() {
 }
 
 /**
- * Verify duration planning is available without the optional simulation feature.
+ * Verify duration planning is available through the public SDK.
  */
 #[test]
-fn plan_duration_through_core_only_sdk() {
+fn plan_duration_through_sdk() {
     let axes = AxisSpace::builder().linear("X").build().unwrap();
     let start = axes.position([2.0]).unwrap();
     let target = axes.position([12.0]).unwrap();
@@ -55,7 +55,7 @@ fn plan_duration_through_core_only_sdk() {
  * Verify feed planning and velocity metadata are available in core-only mode.
  */
 #[test]
-fn plan_feed_through_core_only_sdk() {
+fn plan_feed_through_sdk() {
     let axes = AxisSpace::builder()
         .linear("X")
         .linear("Y")

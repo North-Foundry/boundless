@@ -1,6 +1,6 @@
 use std::time::Duration;
 
-use boundless_core::{AxisSpace, AxisTarget, DistanceMode, MotionExecutor, MotionPlanner};
+use boundless_sdk::{AxisSpace, AxisTarget, DistanceMode, MotionExecutor, MotionPlanner};
 use boundless_standard::{Dwell, LinearMovement, TimedMovementPrimitive};
 
 /**
@@ -17,7 +17,7 @@ fn axes() -> AxisSpace {
 /**
  * Resolve a requested coordinate in the common test axis space.
  */
-fn position(x: f64, y: f64) -> boundless_core::Position {
+fn position(x: f64, y: f64) -> boundless_sdk::Position {
     axes().position([x, y]).unwrap()
 }
 
@@ -64,7 +64,7 @@ fn borrowed_timed_movement_advances_and_reports_velocity() {
     assert_eq!(end.snapshot().commanded_position(), &target);
     assert_eq!(
         end.snapshot().state(),
-        boundless_core::ExecutionState::Completed
+        boundless_sdk::ExecutionState::Completed
     );
 }
 
@@ -116,7 +116,7 @@ fn dwell_holds_position_until_its_duration_expires() {
     );
     assert_eq!(
         running.snapshot().state(),
-        boundless_core::ExecutionState::Running
+        boundless_sdk::ExecutionState::Running
     );
 
     let complete = executor.tick(Duration::from_millis(500)).unwrap();
@@ -125,7 +125,7 @@ fn dwell_holds_position_until_its_duration_expires() {
     assert_eq!(complete.remaining_time(), Duration::from_millis(250));
     assert_eq!(
         complete.snapshot().state(),
-        boundless_core::ExecutionState::Completed
+        boundless_sdk::ExecutionState::Completed
     );
     assert_eq!(
         complete
@@ -133,7 +133,7 @@ fn dwell_holds_position_until_its_duration_expires() {
             .iter()
             .filter(|event| matches!(
                 event,
-                boundless_core::ExecutionEvent::PrimitiveCompleted { .. }
+                boundless_sdk::ExecutionEvent::PrimitiveCompleted { .. }
             ))
             .count(),
         1
@@ -159,7 +159,7 @@ fn standard_builders_reject_invalid_durations_and_targets() {
  */
 #[test]
 fn mixed_axis_moves_require_a_compatible_feed_metric() {
-    use boundless_core::{ExecutionState, FeedRate, PlanningError};
+    use boundless_sdk::{ExecutionState, FeedRate, PlanningError};
 
     let axes = AxisSpace::builder()
         .linear("slide")

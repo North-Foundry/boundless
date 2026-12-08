@@ -1,6 +1,9 @@
 use std::time::Duration;
 
 use boundless_sdk::prelude::*;
+use boundless_standard::EuclideanMetric;
+#[cfg(not(test))]
+use boundless_standard::PositionLimitValidator;
 
 /// A technology-neutral, cycle-driven movement along an affine path.
 pub struct AdaptiveMovement {

@@ -1,6 +1,6 @@
 use std::{num::NonZeroUsize, time::Duration};
 
-use boundless_core::{
+use boundless_sdk::{
     ExecutionError, ExecutionSnapshot, ExecutionState, ExecutionStep, MotionExecutor, MotionFault,
 };
 use thiserror::Error;

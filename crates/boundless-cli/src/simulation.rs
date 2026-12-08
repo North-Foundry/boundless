@@ -1,6 +1,6 @@
 use crate::arguments::SimulationArguments;
 use boundless_sdk::prelude::*;
-use boundless_sdk::{ExportError, ExportPaths};
+use boundless_sim::{ExportError, ExportPaths, Simulation, Trace};
 use std::error::Error;
 
 /**
@@ -12,7 +12,7 @@ pub struct SimulationResult {
 }
 
 /**
- * Build and run the SDK simulation, validate output conflicts, and export files.
+ * Build and run the simulator, validate output conflicts, and export files.
  */
 pub fn execute(arguments: SimulationArguments) -> Result<SimulationResult, Box<dyn Error>> {
     let mut axis_builder = AxisSpace::builder();

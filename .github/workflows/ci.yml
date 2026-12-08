@@ -41,9 +41,3 @@ jobs:
 
       - name: Build workspace
         run: cargo build --workspace --all-features --locked
-
-      - name: Check SDK without default features
-        run: cargo check -p boundless-sdk --no-default-features --all-targets --locked
-
-      - name: Test SDK without default features
-        run: cargo test -p boundless-sdk --no-default-features --all-targets --locked

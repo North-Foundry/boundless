@@ -1,6 +1,6 @@
 use std::{num::NonZeroUsize, time::Duration};
 
-use boundless_core::{
+use boundless_sdk::{
     AxisSpace, ExecutionContext, ExecutionError, ExecutionState, FaultDetails, MotionError,
     MotionExecutor, MotionFault, MotionPrimitive, MotionValidator, Position, PrimitiveError,
     PrimitiveResult, ProposedMotion, ValidationContext, ValidationError,
@@ -22,7 +22,7 @@ impl MotionPrimitive for Instantaneous {
      */
     fn tick(
         &mut self,
-        context: &mut boundless_core::ExecutionContext<'_>,
+        context: &mut boundless_sdk::ExecutionContext<'_>,
         _available_time: Duration,
     ) -> Result<PrimitiveResult, PrimitiveError> {
         context.command_position(context.commanded_position().clone())?;
@@ -132,7 +132,7 @@ impl MotionPrimitive for Faulting {
      */
     fn tick(
         &mut self,
-        _context: &mut boundless_core::ExecutionContext<'_>,
+        _context: &mut boundless_sdk::ExecutionContext<'_>,
         _available_time: Duration,
     ) -> Result<PrimitiveResult, PrimitiveError> {
         Err(MotionError::ZeroDuration.into())

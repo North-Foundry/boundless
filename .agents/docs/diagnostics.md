@@ -38,12 +38,12 @@ validator does fault that execution.
 ## External validator example
 
 The complete
-[custom_validator.rs](../../crates/boundless-sdk/examples/custom_validator.rs)
+[custom_validator.rs](../../crates/boundless-standard/examples/custom_validator.rs)
 example returns an application-defined code and source, attaches metadata,
 and checks the original committed position after rejection. Run it with:
 
 ```bash
-cargo run -p boundless-sdk --example custom_validator
+cargo run -p boundless-standard --example custom_validator
 ```
 
 Motion faults are Rust data structures. The core does not require JSON

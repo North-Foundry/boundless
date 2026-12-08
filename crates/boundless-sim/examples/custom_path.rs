@@ -1,6 +1,7 @@
 use std::time::Duration;
 
 use boundless_sdk::prelude::*;
+use boundless_sim::Simulation;
 
 /**
  * A two-dimensional parabolic arch from the origin to (10, 0).

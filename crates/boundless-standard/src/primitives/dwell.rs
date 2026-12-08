@@ -1,6 +1,6 @@
 use std::time::Duration;
 
-use boundless_core::*;
+use boundless_sdk::*;
 
 /// Hold the current commanded position for a fixed positive duration.
 pub struct Dwell {

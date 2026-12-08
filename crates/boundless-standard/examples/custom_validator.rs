@@ -1,6 +1,7 @@
 use std::time::Duration;
 
 use boundless_sdk::prelude::*;
+use boundless_standard::LinearMovement;
 
 /// Rejects a final commanded position inside an application-defined interval.
 struct ForbiddenTarget {

@@ -1,6 +1,6 @@
 use std::time::Duration;
 
-use boundless_core::{
+use boundless_sdk::{
     AxisSpace, FeedRate, LinearPath, MetricError, MotionError, PlanningError, TimedMovement,
 };
 use boundless_sim::{Simulation, SimulationError};

@@ -6,9 +6,8 @@ edition.workspace = true
 authors.workspace = true
 
 [dependencies]
-boundless-core.workspace = true
 boundless-standard.workspace = true
-boundless-math.workspace = true
+boundless-sdk.workspace = true
 thiserror.workspace = true
 serde_json.workspace = true
 tempfile.workspace = true

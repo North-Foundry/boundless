@@ -34,13 +34,13 @@ blending, or physical corner feasibility is implied.
 ## Example
 
 The full four-axis, multi-segment external primitive is in
-[adaptive_contour_movement.rs](../../crates/boundless-sdk/examples/adaptive_contour_movement.rs).
+[adaptive_contour_movement.rs](../../crates/boundless-standard/examples/adaptive_contour_movement.rs).
 It constructs connected `LinearPath` segments, advances one
 `TrajectoryCursor`, and submits all crossed waypoints through one primitive.
 Run it with:
 
 ```bash
-cargo run -p boundless-sdk --example adaptive_contour_movement
+cargo run -p boundless-standard --example adaptive_contour_movement
 ```
 
 See [cursors.md](cursors.md) for the shared signed-velocity and time-budget

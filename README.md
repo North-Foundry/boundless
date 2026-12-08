@@ -25,10 +25,10 @@ requirements, or avoids panics.
 | --- | --- |
 | `boundless-math` | Runtime-dimensional affine points and vectors, finite arithmetic and explicit tolerances |
 | `boundless-core` | Axis spaces, path and execution contracts, planning, typed limits, validation, interpolation, and shared Euclidean linear-length measurement |
+| `boundless-sdk` | Public extension API over core geometry, planning, execution contracts, and diagnostics |
 | `boundless-standard` | Built-in linear and timed movement primitives, dwell, position-limit validator, and Euclidean metric |
-| `boundless-sim` | Bounded virtual observation, movement sequencing, time-ordered samples and trace export; uses the borrowed timed primitive from standard |
-| `boundless-sdk` | Public facade, prelude, extension API and runnable examples; re-exports standard types at existing root and prelude paths |
-| `boundless-cli` | The `boundless` simulation command, built on the SDK |
+| `boundless-sim` | Bounded virtual observation, movement sequencing, time-ordered samples, and trace export |
+| `boundless-cli` | The `boundless` simulation command, built on the SDK and simulator |
 
 The application supplies geometry and a duration or requested feed. The core
 planner measures linear paths for feed programming through the shared
@@ -67,19 +67,15 @@ from the position at activation. Applications can use
 `AxisLimits::builder(axis_space.clone())`
 `.axis(name, AxisLimit::new(Some(min), Some(max))?).build()?`, then construct
 the validator with the infallible
-`boundless_standard::validation::PositionLimitValidator::new(limits)`. These
-standard types are also re-exported at the `boundless_standard` crate root and
-from the established `boundless_sdk` root and prelude imports. Other canonical
+`boundless_standard::validation::PositionLimitValidator::new(limits)`. Other
 paths are `boundless_standard::primitives::{LinearMovementBuilder,
 TimedMovementPrimitive, Dwell}` and
-`boundless_standard::metrics::EuclideanMetric`; each is also available at the
-`boundless_standard` root.
+`boundless_standard::metrics::EuclideanMetric`.
 
-With the `simulation` feature, `drive_executor` advances an executor using a
-positive cycle and a `NonZeroUsize` tick limit. Its observer receives each
-successful `ExecutionStep` and the partial step on failure. `RunOutcome`
-reports the final snapshot, tick count, completion state, and any unused time;
-`GenericSimulationError` retains the typed executor error.
+`boundless-sim` provides bounded virtual observation and trace export.
+`drive_executor` advances an executor using a positive cycle and a
+`NonZeroUsize` tick limit. Its observer receives each successful
+`ExecutionStep` and the partial step on failure.
 
 ## Getting started
 
@@ -98,20 +94,31 @@ The executable is available as `target/debug/boundless` (`boundless.exe` on
 Windows). The configurable command accepts a comma-separated list of linear
 axes of any positive length and decimal or negative coordinates. Use either
 `--duration-ms` or `--feed` with `--feed-unit mm/min` or `--feed-unit mm/s`.
-The SDK also accepts `deg/min` and `deg/s` for rotary spaces. Output
+The planner accepts `deg/min` and `deg/s` for rotary spaces. Output
 directories are created as needed. Pass `--overwrite` to replace existing
 trace outputs.
 
-## Rust SDK
+## Rust libraries
 
-Use `boundless-sdk = { path = "../boundless/crates/boundless-sdk" }` in a
-neighboring application and adjust the path to your checkout. Core-only
-consumers can add `default-features = false` to that dependency. This keeps
-`boundless-standard` available without simulation and does not add serde.
+Choose the libraries required by the application. Most motion applications
+use the SDK contracts plus the standard implementations. Add the simulator
+when virtual traces are required.
+
+```toml
+[dependencies]
+boundless-sdk = { path = "../boundless/crates/boundless-sdk" }
+boundless-standard = { path = "../boundless/crates/boundless-standard" }
+boundless-sim = { path = "../boundless/crates/boundless-sim" }
+```
+
+Custom primitives and validators implement traits imported from
+`boundless-sdk`. Ready-made movements are imported from
+`boundless-standard`. The simulator depends on both libraries.
 
 ```rust
 use std::time::Duration;
 use boundless_sdk::prelude::*;
+use boundless_sim::Simulation;
 
 /**
  * Execute an absolute move on a virtual clock and export its samples.
@@ -130,30 +137,29 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 The default cycle is 1 ms. Implement `Path` for custom geometry, wrap it in
 `TimedMovement` and append it to the simulation. See the [SDK guide](.agents/docs/sdk.md)
-for the extension contract and the [custom path example](crates/boundless-sdk/examples/custom_path.rs).
+for the extension contract and the [custom path example](crates/boundless-sim/examples/custom_path.rs).
 
 ```bash
-cargo run -p boundless-sdk --example linear_2d
-cargo run -p boundless-sdk --example linear_3d
-cargo run -p boundless-sdk --example sequential_movements
-cargo run -p boundless-sdk --example multidimensional_axes
-cargo run -p boundless-sdk --example custom_path
-cargo run -p boundless-sdk --example feed_programming
-cargo run -p boundless-sdk --example mixed_programming
-cargo run -p boundless-sdk --example rotary_feed
-cargo run -p boundless-sdk --example primitive_execution
-cargo run -p boundless-sdk --example pause_and_resume
-cargo run -p boundless-sdk --example custom_validator
-cargo run -p boundless-sdk --example machine_position_limits
-cargo run -p boundless-sdk --example adaptive_movement
-cargo run -p boundless-sdk --example adaptive_contour_movement
-cargo run -p boundless-sdk --example multidimensional_movement
+cargo run -p boundless-sim --example linear_2d
+cargo run -p boundless-sim --example linear_3d
+cargo run -p boundless-sim --example sequential_movements
+cargo run -p boundless-sim --example multidimensional_axes
+cargo run -p boundless-sim --example custom_path
+cargo run -p boundless-sim --example feed_programming
+cargo run -p boundless-sim --example mixed_programming
+cargo run -p boundless-sim --example rotary_feed
+cargo run -p boundless-standard --example primitive_execution
+cargo run -p boundless-standard --example pause_and_resume
+cargo run -p boundless-standard --example custom_validator
+cargo run -p boundless-standard --example machine_position_limits
+cargo run -p boundless-standard --example adaptive_movement
+cargo run -p boundless-standard --example adaptive_contour_movement
+cargo run -p boundless-standard --example multidimensional_movement
 ```
 
-Only the original timed simulation examples write CSV and companion JSON files
-in `output/`; move an existing pair before rerunning those examples. The new
-core examples execute motions and print or assert results without writing
-trace files.
+The `boundless-sim` examples write CSV and companion JSON files in `output/`;
+move an existing pair before rerunning them. The `boundless-standard` examples
+execute motions and print or assert results without writing trace files.
 
 ## Trace output
 
@@ -195,8 +201,6 @@ cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
 cargo test --workspace --all-targets --all-features --locked
 cargo test --workspace --doc --all-features --locked
 cargo build --workspace --all-features --locked
-cargo check -p boundless-sdk --no-default-features --all-targets --locked
-cargo test -p boundless-sdk --no-default-features --locked
 ```
 
 See the [project instruction index](AGENTS.md) for design and test documentation.

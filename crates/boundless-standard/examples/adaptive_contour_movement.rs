@@ -1,6 +1,7 @@
 use std::time::Duration;
 
 use boundless_sdk::prelude::*;
+use boundless_standard::EuclideanMetric;
 
 /// An external behavior traversing a piecewise-linear four-axis contour in both directions.
 pub struct AdaptiveContourMovement {

@@ -1,4 +1,4 @@
-use boundless_core::{MotionTiming, PathLength, PathVelocity, TimedMovement};
+use boundless_sdk::{MotionTiming, PathLength, PathVelocity, TimedMovement};
 
 /// Programming and effective timing information for one executed movement.
 #[derive(Clone, Debug, PartialEq)]

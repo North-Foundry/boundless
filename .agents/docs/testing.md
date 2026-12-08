@@ -16,7 +16,9 @@ Every implemented crate must have meaningful automated tests, added with its mil
 - **Generic execution observation** covers positive cycle validation, the nonzero tick limit, unused cycle-time carryover, successful and partial error observations, and typed access to the partial executor step.
 - **Diagnostics and validation** cover extension-defined source and code strings, preserved error causes, structured axis-limit violations, fault context, automatic validation before commit, and unchanged committed positions after rejection.
 - **Trace and CLI** cover dynamic CSV headers, axis order, timestamps, round-trip precision, optional velocity fields, programming metadata, output-path failures, overwrite policy, both timing modes, invalid flags and negative coordinates.
-- **SDK** covers consumer construction of math types and axis spaces, built-in and custom paths, interpolation, and simulation and export with defaults enabled. Exercise the core-only configuration with default features disabled.
+- **SDK** covers consumer construction of math types and axis spaces, custom paths, interpolation, execution contracts, and external geometry.
+- **Standard** covers first-party primitives, metrics, validation, and extension-compatible execution.
+- **Simulation** covers repeatable traces, exact boundaries, export, and bounded external primitive observation.
 
 Keep tests independent of external services, physical hardware and wall-clock delays. Use explicit elapsed time and deterministic virtual execution.
 
@@ -33,13 +35,6 @@ cargo test --workspace --doc --all-features --locked
 cargo build --workspace --all-features --locked
 ```
 
-If the SDK exposes optional simulation support, also run the core-only SDK checks/tests (with that feature disabled), for example:
-
-```bash
-cargo check -p boundless-sdk --no-default-features --all-targets --locked
-cargo test -p boundless-sdk --no-default-features --all-targets --locked
-```
-
 ## End-to-end checks
 
 Include an automated end-to-end test that declares X/Y/Z axes, executes a movement, exports a trace, then verifies final coordinates and duration. Before acceptance, also run and inspect the generated CSV and metadata for:
@@ -48,4 +43,4 @@ Include an automated end-to-end test that declares X/Y/Z axes, executes a moveme
 cargo run -p boundless-cli -- simulate linear --axes X,Y,Z --from 0,0,0 --to 10,20,30 --duration-ms 2000 --cycle-us 1000 --output output/linear.csv
 ```
 
-Verify the initial sample at `0 ns` is `X0 Y0 Z0` and the final sample at `2000000000 ns` is `X10 Y20 Z30`. The trace must contain exactly `2001` samples. Run and inspect the feed, mixed timing, rotary, sequential movement, custom path and multidimensional axis examples. Verify zero interior velocity during the stationary segment, angular rotary units, and empty velocity fields on the custom path. Confirm the custom path uses the public SDK and production interpolator, and verify arbitrary-axis interpolation with the multidimensional example.
+Verify the initial sample at `0 ns` is `X0 Y0 Z0` and the final sample at `2000000000 ns` is `X10 Y20 Z30`. The trace must contain exactly `2001` samples. Run and inspect the feed, mixed timing, rotary, sequential movement, custom path and multidimensional axis examples. Verify zero interior velocity during the stationary segment, angular rotary units, and empty velocity fields on the custom path. Confirm the custom path uses the SDK geometry contract and production interpolator, and verify arbitrary-axis interpolation with the multidimensional example.

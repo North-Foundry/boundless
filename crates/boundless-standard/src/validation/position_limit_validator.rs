@@ -1,6 +1,6 @@
 use std::time::Duration;
 
-use boundless_core::{
+use boundless_sdk::{
     AxisLimits, AxisLimitsCheckError, FaultDetails, MotionFault, MotionValidator, Position,
     ProposedMotion, ValidationContext, ValidationError,
 };
