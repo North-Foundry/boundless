@@ -342,3 +342,56 @@ fn nonlinear_geometry_has_unavailable_physical_derivatives() {
             .is_none()
     );
 }
+
+/**
+ * A local Euclidean metric for cursor regression coverage.
+ */
+struct EuclideanMetric;
+
+impl PathMetric for EuclideanMetric {
+    /**
+     * Measure endpoints with the shared core Euclidean calculation.
+     */
+    fn linear_length(
+        &self,
+        start: &Position,
+        target: &Position,
+    ) -> Result<PathLength, MetricError> {
+        euclidean_linear_length(start, target)
+    }
+}
+
+/**
+ * Keep geometric cursors distance-based when a timed movement uses a profile.
+ */
+#[test]
+fn geometric_cursors_ignore_temporal_profiles() {
+    let axes = AxisSpace::builder().linear("slide").build().unwrap();
+    let path = LinearPath::new(
+        axes.position([0.0]).unwrap(),
+        axes.position([10.0]).unwrap(),
+    )
+    .unwrap();
+    let mut cursor = PathCursor::new(path.clone(), EuclideanMetric).unwrap();
+    let step = cursor
+        .advance(2.0, &AxisUnit::Millimeters, Duration::from_secs(1))
+        .unwrap();
+    assert_eq!(step.position().as_slice(), [2.0]);
+    assert_eq!(cursor.distance(), 2.0);
+
+    let movement = TimedMovement::with_profile(
+        path,
+        QuadraticProfile {
+            duration: Duration::from_secs(2),
+        },
+    )
+    .unwrap();
+    assert_eq!(
+        movement
+            .position_at(Duration::from_secs(1))
+            .unwrap()
+            .as_slice(),
+        [2.5]
+    );
+    assert_eq!(cursor.distance(), 2.0);
+}
