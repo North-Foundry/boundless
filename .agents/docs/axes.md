@@ -9,3 +9,15 @@ Axis spaces are compatible when their ordered axis definitions are equal, includ
 Shared progress interpolates mixed-unit components independently. The kernel defines no physical distance or feed rate across them.
 
 The default Euclidean metric accepts a space consisting entirely of linear millimeter axes or entirely of rotary degree axes. This rule applies to every declaration, including stationary axes. Degree lengths measure distance in continuous coordinate space. Explicit duration remains available for mixed and generic spaces.
+
+Partial axis targets name coordinates instead of storing local axis identifiers. Resolve them against a current `Position`; unspecified axes keep their current values. `DistanceMode::Absolute` replaces each named coordinate, while `DistanceMode::Incremental` adds each named value as an offset. Empty, duplicate, unknown, invalid, and non-finite targets are rejected.
+
+`LinearMovement::builder()` supports `.axis(name, value)` as shorthand for
+`.target(AxisTarget::new(name, value))`. Absolute is the default; call
+`.incremental()` or `.distance_mode(DistanceMode::Incremental)` to add values
+to the position at activation. Axis names are resolved when the primitive
+starts because the preceding endpoint may not be known when it is enqueued.
+
+The standard `LinearMovement` builder accepts named coordinates directly with `.axis(name, value)` as well as `AxisTarget` values with `.target(...)`. Use `.incremental()` to apply values as offsets from the position at activation; otherwise targets are absolute. `resolve_axis_targets` remains available for callers that need to resolve the partial values directly.
+
+Inclusive coordinate bounds are configured against an axis space by name. `AxisLimits::builder(axes.clone()).axis(name, AxisLimit::new(Some(minimum), Some(maximum))?).build()?` leaves unmentioned axes unconstrained. `PositionLimitValidator::new(limits)` installs those checks on executor initial positions and movement proposals.

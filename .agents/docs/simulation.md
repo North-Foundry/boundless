@@ -1,11 +1,26 @@
 # Simulation
 
-A simulation takes an immutable axis space, an absolute initial position, and a positive cycle time. The default cycle time is 1 ms. An empty movement list produces one sample at time zero with zero duration.
+A simulation takes an immutable axis space, an absolute initial position, and a positive cycle time. The default cycle time is 1 ms. An empty movement list produces one sample at time zero with zero duration. Simulation is a bounded trace observer built on the core executor; it does not replace the executor's explicit-time lifecycle or validation contracts.
 
-Program consecutive absolute linear targets using a duration or requested feed, or append custom timed paths. A custom path must have a compatible axis space and its start must match the preceding endpoint exactly under coordinate equality. Linear moves inherit that endpoint automatically and are resolved by the default core planner before scheduling. The simulator calls core interpolation at explicit elapsed times and never consults a wall clock.
+Program consecutive absolute linear targets using a duration or requested feed, or append custom timed paths. A custom path must have a compatible axis space and its start must match the preceding endpoint exactly under coordinate equality. Linear moves inherit that endpoint automatically and are resolved by the default core planner before scheduling. The simulator enqueues borrowed timed-movement primitives and drives them with explicit time budgets while recording bounded trace samples. It never consults a wall clock.
 
-The virtual clock uses checked integer nanoseconds. The sampling schedule is the union of the regular grid measured from time zero and all exact movement end times. Record a coincident boundary and grid tick once. A boundary belongs to the movement that just completed. Samples on either side of an off-grid boundary can be closer together than the configured cycle. The inserted endpoints are additional observations.
+The virtual clock uses checked integer nanoseconds and supplies successive global-grid cycle budgets, with the final budget capped at the sequence end. The executor can report movement boundaries that occur inside a regular tick; the simulator records those off-grid events as trace samples without advancing on a second schedule. A coincident boundary and grid tick is recorded once. A boundary belongs to the movement that just completed. The regular grid continues from time zero after each boundary.
 
 The trace records ideal commanded coordinates and available analytical velocities in axis order. Initial, final and shared-boundary samples have unavailable velocity. Movement metadata preserves the programming request and the executable timing. Given the same inputs and deterministic path implementations, repeated runs produce the same result.
 
-Each timestamp and the cycle duration must fit in an unsigned 64-bit nanosecond value. Before scheduling a movement, reject traces exceeding 1,000,000 samples or 8,000,000 recorded scalar coordinates. These limits include the sample at time zero and exact off-grid endpoints. A rejected append leaves the sequence unchanged. Interior samples share a movement’s velocity data. Each movement contributes a sample at its endpoint, so the existing coordinate limit also bounds the number of stored axis velocity components.
+Each timestamp and the cycle duration must fit in an unsigned 64-bit nanosecond value. Before scheduling a movement, reject traces exceeding 1,000,000 samples or 8,000,000 recorded scalar coordinates. These limits include the sample at time zero and exact off-grid endpoints. A rejected append leaves the sequence unchanged. Interior grid samples share a movement’s velocity data. Each movement contributes a sample at its endpoint, so the existing coordinate limit also bounds the number of stored axis velocity components.
+
+## Generic executor driving
+
+`drive_executor(&mut executor, cycle_time, max_ticks, observe)` is a bounded
+observer for executor queues that may contain external primitives with unknown
+completion times. `cycle_time` must be positive and `max_ticks` is a
+`NonZeroUsize`. The callback receives each successful `ExecutionStep` and, on
+failure, the partial step retained by `ExecutionError::Faulted`. The result is
+a `RunOutcome` or a typed `GenericSimulationError`; callers can inspect its
+`partial_step()` after an execution failure. The caller starts the executor explicitly. A paused or completed executor makes zero tick calls. An executor that already faulted returns its existing diagnostic through `fault()`, with no new step.
+
+If an executor yields with unused cycle time, the driver passes that remainder
+to the next tick before supplying another full cycle. The tick limit bounds
+the call. It does not impose a wall-clock deadline or guarantee that extension
+code returns.

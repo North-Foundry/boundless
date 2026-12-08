@@ -1,21 +1,31 @@
 # Boundless
 
-**Boundless — An extensible CNC motion kernel written in Rust.**
+**Boundless — An extensible motion control platform written in Rust.**
 
 Boundless is North Foundry's hardware-independent foundation for CNC, EDM,
-robotics, scientific instruments, and precision positioning. It provides dynamic-dimensional mathematics, configurable
-axes, duration and feed programming, deterministic simulation, and CSV traces
-with JSON metadata and analytical commanded velocities. External Rust applications can add their own geometric paths.
+robotics, scientific instruments, and precision positioning. It provides
+dynamic-dimensional mathematics, configurable axes, geometric and temporal
+motion, explicit-time behavioral execution, validation hooks, deterministic
+simulation, and CSV traces with JSON metadata and analytical commanded
+velocities. External Rust applications can add geometry, motion primitives,
+and validators.
 
-**This simulation-only foundation must never directly control physical machinery.**
+Boundless provides motion infrastructure. Primitives define motion behavior.
+Validators enforce motion constraints. Boundless is motion-only. Host
+applications own PLC logic, process control, machine I/O, alarms, and the HMI.
+
+Boundless does not directly drive physical hardware and makes no real-time or
+physical-safety guarantees. Rust extensions execute as trusted in-process code;
+the kernel cannot guarantee that third-party code terminates, meets timing
+requirements, or avoids panics.
 
 ## Architecture
 
 | Crate | Responsibility |
 | --- | --- |
 | `boundless-math` | Runtime-dimensional affine points and vectors, finite arithmetic and explicit tolerances |
-| `boundless-core` | Axis spaces, absolute positions, geometric paths, path metrics, motion planning and interpolation driven by elapsed time |
-| `boundless-sim` | Virtual execution, movement sequencing, time-ordered samples and trace export |
+| `boundless-core` | Axis spaces, geometric paths, motion planning, behavioral execution, validation and interpolation driven by explicit elapsed time |
+| `boundless-sim` | Bounded virtual observation, movement sequencing, time-ordered samples and trace export |
 | `boundless-sdk` | Public facade, prelude, extension API and runnable examples |
 | `boundless-cli` | The `boundless` simulation command, built on the SDK |
 
@@ -24,6 +34,40 @@ planner measures linear paths for feed programming and supplies the executable
 duration to `TimedMovement`. The simulator uses a global cycle grid and samples
 every exact endpoint. Linear, rotary and generic axes share geometric progress
 while keeping their own units.
+
+## Behavioral execution
+
+The core motion executor runs a FIFO of native or application-defined motion
+primitives using explicit `Duration` budgets. Each primitive proposes one
+target or an ordered chain of waypoints. Native and external primitives use the
+same public contract. The executor invokes configured validators automatically
+before committing a proposal; a failed invocation leaves its candidate
+position and elapsed time uncommitted. Execution snapshots report committed
+state, and fault steps retain events and exact time accounting up to failure.
+
+Paused ticks preserve the current position and logical time. A zero-duration
+tick can drive zero-time work, while a positive tick that ends exactly at a
+primitive boundary defers activation of the next primitive. To bound zero-time
+work, one tick yields after 1,024 zero-time completions and reports unused time.
+See the focused guides for [execution](.agents/docs/execution.md),
+[primitives](.agents/docs/primitives.md), [cursors](.agents/docs/cursors.md),
+[trajectories](.agents/docs/trajectories.md),
+[validation](.agents/docs/validation.md), and
+[diagnostics](.agents/docs/diagnostics.md).
+
+Build standard partial-target movements with `LinearMovement::builder()` and
+`.axis(name, value)`; call `.incremental()` to treat those values as offsets
+from the position at activation. Applications can use `MotionExecutor::builder`
+with a `PositionLimitValidator`. Configure bounds using
+`AxisLimits::builder(axis_space.clone())`
+`.axis(name, AxisLimit::new(Some(min), Some(max))?).build()?`, then construct
+the validator with the infallible `PositionLimitValidator::new(limits)`.
+
+With the `simulation` feature, `drive_executor` advances an executor using a
+positive cycle and a `NonZeroUsize` tick limit. Its observer receives each
+successful `ExecutionStep` and the partial step on failure. `RunOutcome`
+reports the final snapshot, tick count, completion state, and any unused time;
+`GenericSimulationError` retains the typed executor error.
 
 ## Getting started
 
@@ -84,10 +128,19 @@ cargo run -p boundless-sdk --example custom_path
 cargo run -p boundless-sdk --example feed_programming
 cargo run -p boundless-sdk --example mixed_programming
 cargo run -p boundless-sdk --example rotary_feed
+cargo run -p boundless-sdk --example primitive_execution
+cargo run -p boundless-sdk --example pause_and_resume
+cargo run -p boundless-sdk --example custom_validator
+cargo run -p boundless-sdk --example machine_position_limits
+cargo run -p boundless-sdk --example adaptive_movement
+cargo run -p boundless-sdk --example adaptive_contour_movement
+cargo run -p boundless-sdk --example multidimensional_movement
 ```
 
-Each example writes a distinct CSV and companion JSON file in `output/`.
-Move the existing output pair before rerunning an example.
+Only the original timed simulation examples write CSV and companion JSON files
+in `output/`; move an existing pair before rerunning those examples. The new
+core examples execute motions and print or assert results without writing
+trace files.
 
 ## Trace output
 
@@ -102,8 +155,10 @@ sample,time_ns,movement_index,X.position,Y.position,X.velocity,Y.velocity,path.v
 1415,1414213563,0,10,10,,,
 ```
 
-The two rows shown are the initial and final samples. Trace v2 preserves the
-position columns and appends the axis and path velocity columns. Empty
+The two rows shown are the initial and final samples. The trace advances on
+successive global cycle budgets, capped at the final time. Off-grid movement
+completions are observed within those ticks and recorded once. Trace v2
+preserves the position columns and appends the axis and path velocity columns. Empty
 velocity fields denote unavailable values, including at movement boundaries.
 See the [trace file contract](.agents/docs/trace-format.md).
 

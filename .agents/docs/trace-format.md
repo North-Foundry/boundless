@@ -6,7 +6,7 @@ A Boundless Trace contains ordered axis definitions and a strictly time-ordered 
 
 CSV is UTF-8 with comma-delimited fields and one header row. The columns `sample,time_ns,movement_index` precede one `<axis-name>.position` column per configured axis, in declaration order, then one `<axis-name>.velocity` column per axis in the same order, followed by `path.velocity`. Escape fields containing a comma, quote or line break by wrapping them in double quotes and doubling each embedded double quote. Numeric output is locale independent and round-trips finite binary64 values.
 
-Sample and movement indices are zero-based. The first row has timestamp zero, a blank movement index and the initial absolute position. Every other row belongs to the movement sampled at that time. A boundary belongs to the movement that just completed, including a boundary coincident with a grid cycle. Timestamps can be closer together than the configured cycle interval around extra boundary observations.
+Sample and movement indices are zero-based. The first row has timestamp zero, a blank movement index and the initial absolute position. The simulator supplies successive budgets from one global cycle grid, with its final budget capped at the sequence end. An off-grid movement completion is observed from inside the regular tick and recorded as an event row; it does not advance a second schedule. A boundary belongs to the movement that just completed, including a boundary coincident with a grid cycle, and duplicate timestamps are omitted. Timestamps can be closer together than the configured cycle interval around off-grid event observations.
 
 An empty velocity field represents an unavailable analytical value. The initial sample, every shared movement boundary, and final sample have unavailable velocity. Interior linear movement samples contain analytical commanded axis velocities. Interior stationary linear samples contain zero axis velocities. Custom paths without analytical velocity support have unavailable commanded velocities. A linear path with an unsupported metric can still have axis velocities while its path velocity is unavailable.
 
@@ -30,6 +30,19 @@ Each movement has a zero-based `index`, a `programming` object, effective `durat
 Axis ids are zero-based indices. The kind field is `linear`, `rotary` or `generic`. Coordinate units are symbols such as `mm`, `deg` or an application-defined label. Nanosecond fields support the unsigned 64-bit range. Neither file includes wall-clock data.
 
 Version 1 metadata had the same trace-level timing and axis fields, but used `format_version: 1`, omitted axis velocity units and velocity semantics, and had no movement metadata. Its CSV ended after the position columns.
+
+## Executor and trace compatibility
+
+The timed `Simulation` continues to use Trace v2 and the same position,
+velocity, metadata, endpoint, and export contracts. It supplies budgets from a
+single global cycle grid, caps the last budget at the final time, and observes
+off-grid movement-completion events from inside regular ticks. A completion
+coincident with a grid sample produces one row.
+
+The separate bounded `drive_executor` API observes generic primitive execution
+steps. It returns snapshots and events through `RunOutcome` and the caller's
+observer; it does not fabricate Trace v2 movement metadata for primitives
+whose endpoint, duration, path length, or analytical velocity is unknown.
 
 ## File export
 

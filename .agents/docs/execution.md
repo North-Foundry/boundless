@@ -1,0 +1,99 @@
+# Motion execution
+
+`MotionExecutor<'a>` is the deterministic, synchronous execution kernel. It
+owns the FIFO of pending primitives, one active primitive, the last committed
+position, a logical `Duration` clock, its validation pipeline, lifecycle state,
+and any retained motion fault. Caller-supplied time budgets drive the executor synchronously.
+
+## Construction and queue
+
+`MotionExecutor::new(initial_position)` creates an executor without additional
+validators. Use `MotionExecutor::builder()` to provide an initial position and
+validators. Build validates the initial position before returning an idle
+executor.
+
+`enqueue` accepts native or application-defined `MotionPrimitive` values;
+`enqueue_boxed` accepts a boxed primitive. `clear_pending` discards only
+waiting primitives. Identifiers are assigned in queue order and remain
+monotonic across reset. The executor and its validators share a lifetime with
+borrowed primitives, so extensions need not be `'static`, `Send`, or `Sync`.
+
+## Lifecycle
+
+The states are `Idle`, `Running`, `Paused`, `Completed`, and `Faulted`.
+
+| State | Behavior |
+| --- | --- |
+| `Idle` | Accepts queued work; `start()` enables activation on a later tick. |
+| `Running` | A tick may initialize, invoke, complete, and advance through queued primitives. |
+| `Paused` | `tick(budget)` is a no-op and returns the entire budget as remaining time. `resume()` preserves active primitive state. |
+| `Completed` | The queue drained. New work may be queued and started. |
+| `Faulted` | The active invocation failed. The executor retains the fault until reset. The failed tick returns a partial step. |
+
+`pause` is an idealized software pause. `reset` is rejected while running. In
+other states it aborts any active primitive, clears active and pending work and
+the retained fault, and returns to idle. It retains the last committed
+position, logical clock, and next primitive identifier.
+
+## Time budgets
+
+Call `tick(Duration)` to supply logical time. A running primitive must consume
+the full positive budget when it remains active; a completing primitive may
+consume less and return unused time to the executor. The executor carries that
+time through subsequent completed primitives in the same tick.
+
+An explicit `tick(Duration::ZERO)` can activate and drive zero-time work. When
+a positive budget is consumed exactly at a primitive boundary, the next
+primitive is not activated until a later tick. To bound zero-time completion
+chains, a tick stops after 1,024 zero-time completions and reports remaining
+time in its `ExecutionStep`.
+
+Time uses `Duration` and checked arithmetic. The executor does not promise
+real-time scheduling or physical timing accuracy.
+
+## Snapshots, events, and failures
+
+`ExecutionSnapshot` reports committed state: logical time, lifecycle state,
+position, active primitive identity and name, elapsed primitive time, pending
+count, and available progress or velocity diagnostics. Unknown diagnostics
+remain unavailable instead of being reported as zero.
+
+`ExecutionStep` contains the final snapshot for that tick, ordered lifecycle
+events, consumed time, and remaining time. Several primitive completions may
+occur in one step. If a later invocation faults, `ExecutionError::Faulted`
+retains a partial `ExecutionStep` with earlier committed transitions and the
+exact time accounting. The failed invocation's candidate position and time
+are discarded; arbitrary internal state in third-party code cannot be rolled
+back. Faulted work is not automatically retried.
+
+The simulation crate's bounded `drive_executor` helper is documented in
+[simulation.md](simulation.md).
+
+## Example
+
+This complete example enqueues a native linear primitive and advances it with
+an explicit duration. Run the longer mixed sequence with
+`cargo run -p boundless-sdk --example primitive_execution`.
+
+```rust
+use std::time::Duration;
+use boundless_sdk::prelude::*;
+
+/**
+ * Run a standard linear motion through the public SDK.
+ */
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let axes = AxisSpace::builder().linear("slide").build()?;
+    let mut executor = MotionExecutor::new(axes.position([0.0])?)?;
+    executor.enqueue(
+        LinearMovement::builder()
+            .axis("slide", 4.0)
+            .timing(Duration::from_secs(1))
+            .build()?,
+    )?;
+    executor.start()?;
+    let step = executor.tick(Duration::from_secs(1))?;
+    assert_eq!(step.snapshot().commanded_position().coordinate("slide")?, 4.0);
+    Ok(())
+}
+```

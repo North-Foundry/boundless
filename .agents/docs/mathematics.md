@@ -7,3 +7,10 @@ Norms and normalization first scale by the largest magnitude. The scaled sum of 
 The Euclidean path metric delegates displacement and norm calculation to these affine point and vector operations. A coordinate-space distance that overflows stays unavailable for duration-based interpolation. Linear diagnostics subtract before dividing for nearby coordinates, and halve the endpoints and time when the raw signed displacement overflows.
 
 Use exact equality for exact comparisons and `Tolerance::new(absolute, relative)` for approximate ones. Each pair of components may differ by at most the larger of the absolute tolerance and the relative tolerance times the larger component magnitude. Tolerances are finite and nonnegative. Non-finite scalar inputs never approximately compare equal.
+
+Incremental axis targets add finite offsets to finite current coordinates. If
+the result is not representable as a finite `Scalar`, target resolution fails;
+rotary coordinates are not implicitly wrapped. Cursor boundary times use an
+exact ratio of binary64 distance and speed and round upward to integer
+nanoseconds. Interior interpolation and cursor positions still use binary64
+arithmetic and therefore retain normal rounding limitations.
