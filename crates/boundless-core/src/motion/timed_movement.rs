@@ -3,6 +3,7 @@ use std::time::Duration;
 use boundless_math::Scalar;
 
 use super::{
+    commanded_velocity::{affine_velocity, uniform_affine_velocity},
     path::sample_checked,
     profile::{
         MotionProfile, ProfileError, ProfileSample, UniformProfile, validate_profile_sample,
@@ -252,22 +253,31 @@ impl TimedMovement {
         let Some(velocity) = sample.velocity() else {
             return Ok(None);
         };
+        if self.profile.has_uniform_progress() {
+            let seconds = self.duration().as_secs_f64();
+            let axes: Vec<Option<Scalar>> = self
+                .start
+                .as_slice()
+                .iter()
+                .zip(self.target.as_slice())
+                .map(|(&start, &target)| uniform_affine_velocity(start, target, seconds))
+                .collect();
+            let path = self.path_length.as_ref().and_then(|length| {
+                uniform_affine_velocity(0.0, length.value(), seconds)
+                    .and_then(|value| PathVelocity::new(value, length.unit().clone()).ok())
+            });
+            return Ok(Some(CommandedVelocity::new(axes, path)?));
+        }
         let axes: Vec<Option<Scalar>> = self
             .start
             .as_slice()
             .iter()
             .zip(self.target.as_slice())
-            .map(|(&start, &target)| {
-                let value = (target - start) * velocity;
-                value.is_finite().then_some(value)
-            })
+            .map(|(&start, &target)| affine_velocity(start, target, velocity))
             .collect();
         let path = self.path_length.as_ref().and_then(|length| {
-            let value = length.value() * velocity;
-            value
-                .is_finite()
-                .then(|| PathVelocity::new(value, length.unit().clone()).ok())
-                .flatten()
+            affine_velocity(0.0, length.value(), velocity)
+                .and_then(|value| PathVelocity::new(value, length.unit().clone()).ok())
         });
         Ok(Some(CommandedVelocity::new(axes, path)?))
     }

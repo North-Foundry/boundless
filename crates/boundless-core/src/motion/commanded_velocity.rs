@@ -5,7 +5,10 @@ use thiserror::Error;
 
 use crate::{AxisUnit, PathLength, Position};
 
-/// Effective constant velocities for straight-line motion under uniform progress.
+/// Commanded affine velocities at one observation time.
+///
+/// Uniform movements retain the same value throughout; profiled movements
+/// expose the instantaneous value derived from the current normalized velocity.
 #[derive(Clone, Debug, PartialEq)]
 pub struct CommandedVelocity {
     axes: Arc<[Option<Scalar>]>,
@@ -76,14 +79,12 @@ impl CommandedVelocity {
             .as_slice()
             .iter()
             .zip(target.as_slice())
-            .map(|(&start, &target)| axis_velocity(start, target, seconds))
+            .map(|(&start, &target)| uniform_affine_velocity(start, target, seconds))
             .collect();
         let path = path_length.and_then(|length| {
-            representable_velocity(length.value() / seconds, length.value() == 0.0).map(|value| {
-                PathVelocity {
-                    value,
-                    unit: length.unit().clone(),
-                }
+            uniform_affine_velocity(0.0, length.value(), seconds).map(|value| PathVelocity {
+                value,
+                unit: length.unit().clone(),
             })
         });
         Self { axes, path }
@@ -133,17 +134,71 @@ impl PathVelocity {
 }
 
 /**
- * Prefer subtracting before division to preserve nearby-coordinate differences.
- * If opposite-sign displacement overflows, halve both endpoints and the time basis.
+ * Divide a coordinate displacement by an explicit positive duration.
+ *
+ * This preserves the precision of uniform movement diagnostics. If
+ * opposite-sign displacement overflows, halve both endpoints and the time
+ * basis. Overflow and nonzero underflow remain unavailable.
  */
-fn axis_velocity(start: Scalar, target: Scalar, seconds: Scalar) -> Option<Scalar> {
+pub(super) fn uniform_affine_velocity(
+    start: Scalar,
+    target: Scalar,
+    seconds: Scalar,
+) -> Option<Scalar> {
+    if !seconds.is_finite() || seconds <= 0.0 {
+        return None;
+    }
+    if start == target {
+        return Some(0.0);
+    }
     let displacement = target - start;
     let velocity = if displacement.is_finite() {
         displacement / seconds
     } else {
-        (target * 0.5 - start * 0.5) / (seconds * 0.5)
+        let half_displacement = target * 0.5 - start * 0.5;
+        if !half_displacement.is_finite() {
+            return None;
+        }
+        half_displacement / (seconds * 0.5)
     };
-    representable_velocity(velocity, start == target)
+    representable_velocity(velocity, false)
+}
+
+/**
+ * Multiply a coordinate displacement by a normalized progress velocity.
+ *
+ * Genuine stationary axes and genuine zero normalized velocity produce zero.
+ * If direct endpoint subtraction overflows, halve both endpoints and double
+ * the progress velocity, choosing the ordering that avoids intermediate
+ * overflow. Overflow and nonzero underflow remain unavailable.
+ */
+pub(super) fn affine_velocity(
+    start: Scalar,
+    target: Scalar,
+    progress_velocity: Scalar,
+) -> Option<Scalar> {
+    if !progress_velocity.is_finite() {
+        return None;
+    }
+    if start == target || progress_velocity == 0.0 {
+        return Some(0.0);
+    }
+    let displacement = target - start;
+    let velocity = if displacement.is_finite() {
+        displacement * progress_velocity
+    } else {
+        let half_displacement = target * 0.5 - start * 0.5;
+        if !half_displacement.is_finite() {
+            return None;
+        }
+        let doubled_velocity = progress_velocity * 2.0;
+        if doubled_velocity.is_finite() {
+            half_displacement * doubled_velocity
+        } else {
+            (half_displacement * progress_velocity) * 2.0
+        }
+    };
+    representable_velocity(velocity, false)
 }
 
 /**

@@ -1,7 +1,8 @@
 use std::time::Duration;
 
 use boundless_core::{
-    AxisSpace, AxisUnit, FeedRate, LinearPath, MotionError, MotionPlanner, Path, TimedMovement,
+    AxisSpace, AxisUnit, FeedRate, LinearPath, MotionError, MotionPlanner, MotionProfile, Path,
+    ProfileError, ProfileSample, TimedMovement,
 };
 
 /**
@@ -222,4 +223,180 @@ fn commanded_velocity_constructors_validate_values() {
         CommandedVelocityError::NonFinitePathVelocity
     );
     assert!(PathVelocity::new(1.0, AxisUnit::Custom(String::new())).is_err());
+}
+
+/**
+ * Keep uniform constant diagnostics identical to instantaneous affine values,
+ * including opposite-sign endpoints whose raw displacement overflows.
+ */
+#[test]
+fn instantaneous_velocity_matches_robust_uniform_diagnostics() {
+    let axes = AxisSpace::builder()
+        .linear("X")
+        .linear("Y")
+        .build()
+        .unwrap();
+    let path = LinearPath::new(
+        axes.position([-f64::MAX, 1.0]).unwrap(),
+        axes.position([f64::MAX, 1.0]).unwrap(),
+    )
+    .unwrap();
+    let slower = TimedMovement::new(path.clone(), Duration::from_secs(2)).unwrap();
+    let constant = slower.commanded_velocity().unwrap().clone();
+    assert_eq!(constant.axis_velocities(), &[Some(f64::MAX), Some(0.0)]);
+    for elapsed in [
+        Duration::ZERO,
+        Duration::from_secs(1),
+        Duration::from_secs(2),
+    ] {
+        assert_eq!(
+            slower.commanded_velocity_at(elapsed).unwrap(),
+            Some(constant.clone())
+        );
+    }
+
+    let fast = TimedMovement::new(path, Duration::from_secs(1)).unwrap();
+    assert_eq!(
+        fast.commanded_velocity_at(Duration::from_secs(1))
+            .unwrap()
+            .unwrap()
+            .axis_velocities(),
+        [None, Some(0.0)]
+    );
+}
+
+/**
+ * A profiled profile that starts and ends at zero normalized velocity.
+ */
+struct EndpointZeroProfile {
+    duration: Duration,
+}
+
+impl MotionProfile for EndpointZeroProfile {
+    /**
+     * Return the configured duration.
+     */
+    fn duration(&self) -> Duration {
+        self.duration
+    }
+
+    /**
+     * Report zero velocity at the endpoints and a uniform interior value.
+     */
+    fn sample(&self, elapsed: Duration) -> Result<ProfileSample, ProfileError> {
+        if elapsed > self.duration {
+            return Err(ProfileError::ElapsedOutOfRange {
+                elapsed,
+                duration: self.duration,
+            });
+        }
+        let progress = elapsed.as_secs_f64() / self.duration.as_secs_f64();
+        let velocity = if elapsed.is_zero() || elapsed == self.duration {
+            0.0
+        } else {
+            self.duration.as_secs_f64().recip()
+        };
+        Ok(ProfileSample::new(
+            progress,
+            Some(velocity),
+            Some(0.0),
+            Some(0.0),
+        ))
+    }
+}
+
+/**
+ * Report genuine zero at an endpoint whose raw displacement would overflow.
+ */
+#[test]
+fn profiled_endpoint_zero_velocity_is_genuine_zero() {
+    let axes = AxisSpace::builder().linear("X").build().unwrap();
+    let path = LinearPath::new(
+        axes.position([-f64::MAX]).unwrap(),
+        axes.position([f64::MAX]).unwrap(),
+    )
+    .unwrap();
+    let movement = TimedMovement::with_profile(
+        path,
+        EndpointZeroProfile {
+            duration: Duration::from_secs(2),
+        },
+    )
+    .unwrap();
+    assert_eq!(
+        movement
+            .commanded_velocity_at(Duration::ZERO)
+            .unwrap()
+            .unwrap()
+            .axis_velocities(),
+        [Some(0.0)]
+    );
+    assert_eq!(
+        movement
+            .commanded_velocity_at(movement.duration())
+            .unwrap()
+            .unwrap()
+            .axis_velocities(),
+        [Some(0.0)]
+    );
+    assert_eq!(
+        movement
+            .commanded_velocity_at(Duration::from_secs(1))
+            .unwrap()
+            .unwrap()
+            .axis_velocities(),
+        [Some(f64::MAX)]
+    );
+}
+
+/**
+ * Verify ordinary uniform values agree across signed, stationary, rotary, and
+ * mixed-unit coordinates.
+ */
+#[test]
+fn uniform_and_instantaneous_diagnostics_agree_for_ordinary_movements() {
+    let linear = AxisSpace::builder()
+        .linear("X")
+        .linear("Y")
+        .linear("Z")
+        .build()
+        .unwrap();
+    let movement = TimedMovement::new(
+        LinearPath::new(
+            linear.position([0.0; 3]).unwrap(),
+            linear.position([10.0, -10.0, 0.0]).unwrap(),
+        )
+        .unwrap(),
+        Duration::from_secs(2),
+    )
+    .unwrap();
+    let constant = movement.commanded_velocity().unwrap();
+    for elapsed in [Duration::from_millis(1), Duration::from_secs(1)] {
+        assert_eq!(
+            movement.commanded_velocity_at(elapsed).unwrap().unwrap(),
+            *constant
+        );
+    }
+
+    let rotary = AxisSpace::builder()
+        .rotary("A")
+        .rotary("C")
+        .build()
+        .unwrap();
+    let movement = TimedMovement::new(
+        LinearPath::new(
+            rotary.position([0.0, 0.0]).unwrap(),
+            rotary.position([-30.0, 40.0]).unwrap(),
+        )
+        .unwrap(),
+        Duration::from_secs(2),
+    )
+    .unwrap();
+    assert_eq!(
+        movement
+            .commanded_velocity_at(Duration::from_secs(1))
+            .unwrap()
+            .unwrap(),
+        *movement.commanded_velocity().unwrap()
+    );
 }
