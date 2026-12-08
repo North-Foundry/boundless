@@ -1,10 +1,15 @@
 use std::time::Duration;
 
 use boundless_core::{
-    AxisSpace, AxisUnit, CursorBoundary, CursorError, EuclideanMetric, LinearPath, PathLength,
-    PathMetric, Trajectory, TrajectoryCursor,
+    AxisSpace, AxisUnit, CursorBoundary, CursorError, LinearPath, PathLength, PathMetric,
+    Trajectory, TrajectoryCursor,
 };
+
+#[path = "support/mod.rs"]
+mod support;
+
 use boundless_math::Scalar;
+use support::EuclideanMetric;
 
 /**
  * Create the two-axis space used by the right-angle route.

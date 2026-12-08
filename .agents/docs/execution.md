@@ -86,7 +86,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let axes = AxisSpace::builder().linear("slide").build()?;
     let mut executor = MotionExecutor::new(axes.position([0.0])?)?;
     executor.enqueue(
-        LinearMovement::builder()
+        boundless_standard::primitives::LinearMovement::builder()
             .axis("slide", 4.0)
             .timing(Duration::from_secs(1))
             .build()?,

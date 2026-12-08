@@ -24,16 +24,19 @@ requirements, or avoids panics.
 | Crate | Responsibility |
 | --- | --- |
 | `boundless-math` | Runtime-dimensional affine points and vectors, finite arithmetic and explicit tolerances |
-| `boundless-core` | Axis spaces, geometric paths, motion planning, behavioral execution, validation and interpolation driven by explicit elapsed time |
-| `boundless-sim` | Bounded virtual observation, movement sequencing, time-ordered samples and trace export |
-| `boundless-sdk` | Public facade, prelude, extension API and runnable examples |
+| `boundless-core` | Axis spaces, path and execution contracts, planning, typed limits, validation, interpolation, and shared Euclidean linear-length measurement |
+| `boundless-standard` | Built-in linear and timed movement primitives, dwell, position-limit validator, and Euclidean metric |
+| `boundless-sim` | Bounded virtual observation, movement sequencing, time-ordered samples and trace export; uses the borrowed timed primitive from standard |
+| `boundless-sdk` | Public facade, prelude, extension API and runnable examples; re-exports standard types at existing root and prelude paths |
 | `boundless-cli` | The `boundless` simulation command, built on the SDK |
 
 The application supplies geometry and a duration or requested feed. The core
-planner measures linear paths for feed programming and supplies the executable
-duration to `TimedMovement`. The simulator uses a global cycle grid and samples
-every exact endpoint. Linear, rotary and generic axes share geometric progress
-while keeping their own units.
+planner measures linear paths for feed programming through the shared
+`euclidean_linear_length` measurement and supplies the executable duration to
+`TimedMovement`. The standard crate provides the default `EuclideanMetric`
+that uses this same measurement. The simulator uses a global cycle grid and
+samples every exact endpoint. Linear, rotary and generic axes share geometric
+progress while keeping their own units.
 
 ## Behavioral execution
 
@@ -55,13 +58,22 @@ See the focused guides for [execution](.agents/docs/execution.md),
 [validation](.agents/docs/validation.md), and
 [diagnostics](.agents/docs/diagnostics.md).
 
-Build standard partial-target movements with `LinearMovement::builder()` and
+Build standard partial-target movements with
+`boundless_standard::primitives::LinearMovement::builder()` and
 `.axis(name, value)`; call `.incremental()` to treat those values as offsets
-from the position at activation. Applications can use `MotionExecutor::builder`
-with a `PositionLimitValidator`. Configure bounds using
+from the position at activation. Applications can use
+`MotionExecutor::builder` with
+`boundless_standard::validation::PositionLimitValidator`. Configure bounds with
 `AxisLimits::builder(axis_space.clone())`
 `.axis(name, AxisLimit::new(Some(min), Some(max))?).build()?`, then construct
-the validator with the infallible `PositionLimitValidator::new(limits)`.
+the validator with the infallible
+`boundless_standard::validation::PositionLimitValidator::new(limits)`. These
+standard types are also re-exported at the `boundless_standard` crate root and
+from the established `boundless_sdk` root and prelude imports. Other canonical
+paths are `boundless_standard::primitives::{LinearMovementBuilder,
+TimedMovementPrimitive, Dwell}` and
+`boundless_standard::metrics::EuclideanMetric`; each is also available at the
+`boundless_standard` root.
 
 With the `simulation` feature, `drive_executor` advances an executor using a
 positive cycle and a `NonZeroUsize` tick limit. Its observer receives each
@@ -94,7 +106,8 @@ trace outputs.
 
 Use `boundless-sdk = { path = "../boundless/crates/boundless-sdk" }` in a
 neighboring application and adjust the path to your checkout. Core-only
-consumers can add `default-features = false` to that dependency.
+consumers can add `default-features = false` to that dependency. This keeps
+`boundless-standard` available without simulation and does not add serde.
 
 ```rust
 use std::time::Duration;

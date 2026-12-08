@@ -1,9 +1,6 @@
 use std::time::Duration;
 
-use crate::{
-    CommandedVelocity, ExecutionContext, MotionDiagnostics, MotionPrimitive, PrimitiveError,
-    PrimitiveResult,
-};
+use boundless_core::*;
 
 /// Hold the current commanded position for a fixed positive duration.
 pub struct Dwell {

@@ -39,6 +39,7 @@ dependencies = [
  "boundless-core",
  "boundless-math",
  "boundless-sim",
+ "boundless-standard",
  "tempfile",
 ]
 
@@ -48,9 +49,18 @@ version = "0.1.0"
 dependencies = [
  "boundless-core",
  "boundless-math",
+ "boundless-standard",
  "serde_json",
  "tempfile",
  "thiserror",
+]
+
+[[package]]
+name = "boundless-standard"
+version = "0.1.0"
+dependencies = [
+ "boundless-core",
+ "boundless-math",
 ]
 
 [[package]]

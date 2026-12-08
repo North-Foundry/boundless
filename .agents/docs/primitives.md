@@ -45,16 +45,20 @@ primitive.
 
 ## Built-in primitives
 
-`LinearMovement` resolves named partial targets at activation and delegates
+The standard crate provides `LinearMovement` at `boundless_standard::primitives::LinearMovement` and at its crate root. It resolves named partial targets at activation and delegates
 planning to the existing `MotionPlanner`. Its builder supports `.axis(name,
 value)`, `.target(AxisTarget::new(name, value))`, `.targets(...)`,
 `.distance_mode(...)`, and the `.incremental()` convenience method. Absolute
 coordinates are the default. Incremental values are added to the committed
 position at activation. Duration and feed timing are supported.
 
-`TimedMovementPrimitive` adapts an existing `TimedMovement` to the primitive
-contract. `Dwell` holds the current position for a positive duration and
-reports zero interior axis velocity.
+`TimedMovementPrimitive` at the same module adapts an existing `TimedMovement`
+to the core primitive contract. `Dwell` holds the current position for a
+positive duration and reports zero interior axis velocity. Both are also
+re-exported at the standard crate root.
+
+The complete [standard_only.rs](../../crates/boundless-standard/examples/standard_only.rs)
+example uses core and standard directly, without the SDK or simulator.
 
 ## External primitive example
 

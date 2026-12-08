@@ -1,9 +1,7 @@
 use std::time::Duration;
 
-use boundless_core::{
-    AxisSpace, AxisTarget, DistanceMode, Dwell, LinearMovement, MotionExecutor, MotionPlanner,
-    TimedMovementPrimitive,
-};
+use boundless_core::{AxisSpace, AxisTarget, DistanceMode, MotionExecutor, MotionPlanner};
+use boundless_standard::{Dwell, LinearMovement, TimedMovementPrimitive};
 
 /**
  * Build a two-axis coordinate space used by the standard primitive cases.
@@ -71,10 +69,10 @@ fn borrowed_timed_movement_advances_and_reports_velocity() {
 }
 
 /**
- * Resolve relative partial coordinates only at activation and retain unspecified axes.
+ * Resolve incremental partial coordinates only at activation and retain unspecified axes.
  */
 #[test]
-fn linear_movement_builder_resolves_relative_partial_targets() {
+fn linear_movement_builder_resolves_incremental_partial_targets() {
     let movement = LinearMovement::builder()
         .target(AxisTarget::new("X", 9.0))
         .distance_mode(DistanceMode::Incremental)

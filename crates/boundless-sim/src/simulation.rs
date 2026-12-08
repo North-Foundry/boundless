@@ -2,9 +2,10 @@ use std::{sync::Arc, time::Duration};
 
 use boundless_core::{
     CommandedVelocity, ExecutionError, ExecutionEvent, MotionError, MotionExecutor, MotionPlanner,
-    MotionTiming, Position, TimedMovement, TimedMovementPrimitive,
+    MotionTiming, Position, TimedMovement,
 };
 use boundless_math::Scalar;
+use boundless_standard::TimedMovementPrimitive;
 
 use crate::trace::{Trace, TraceMetadata, TraceMovement, TraceSample};
 use crate::virtual_clock::VirtualClock;

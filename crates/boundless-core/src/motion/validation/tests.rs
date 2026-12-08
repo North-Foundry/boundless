@@ -1,9 +1,7 @@
 use std::time::Duration;
 
 use super::*;
-use crate::{
-    AxisLimit, AxisLimitBoundary, AxisLimits, AxisSpace, FaultDetails, MotionFault, PrimitiveId,
-};
+use crate::{AxisSpace, FaultDetails, MotionFault, PrimitiveId};
 
 struct RejectingValidator;
 
@@ -86,33 +84,6 @@ fn pipeline_preserves_fault_metadata_and_cause_when_attaching_context() {
     assert_eq!(fault.cause().unwrap().to_string(), "cause");
 }
 
-/**
- * Verify the built-in validator checks both initial and proposed positions.
- */
-#[test]
-fn position_limit_validator_checks_initial_and_waypoint_bounds() {
-    let space = linear_space();
-    let limits = AxisLimits::builder(space.clone())
-        .axis("X", AxisLimit::new(Some(-1.0), Some(3.0)).unwrap())
-        .build()
-        .unwrap();
-    let validator = PositionLimitValidator::new(limits);
-    let initial = space.position([0.0]).unwrap();
-    assert!(validator.validate_initial(&initial).is_ok());
-    let outside = space.position([4.0]).unwrap();
-    let proposal = ProposedMotion::new(
-        &initial,
-        std::slice::from_ref(&outside),
-        Duration::from_secs(1),
-    );
-    let context = ValidationContext::new(&initial, Duration::ZERO, None);
-    let error = validator.validate(&context, &proposal).unwrap_err();
-    assert_eq!(error.fault().code.as_str(), "boundless.axis.position_limit");
-    let violation = error.fault().details.position_violation().unwrap();
-    assert_eq!(violation.boundary, AxisLimitBoundary::Maximum);
-    assert_eq!(violation.value, 4.0);
-}
-
 struct RecordValidation<'calls> {
     calls: &'calls std::cell::RefCell<Vec<u8>>,
     order: u8,
@@ -156,28 +127,4 @@ fn pipeline_short_circuits_in_registration_order() {
     let hold = ProposedMotion::new(&position, &[], Duration::from_secs(1));
     assert!(pipeline.validate(&context, &hold).is_err());
     assert_eq!(*calls.borrow(), [1, 2]);
-}
-
-/**
- * Reject an initial position outside mandatory position limits before publishing an executor.
- */
-#[test]
-fn executor_refuses_an_invalid_initial_position() {
-    use crate::{ExecutionError, MotionExecutor};
-
-    let space = linear_space();
-    let limits = AxisLimits::builder(space.clone())
-        .axis("X", AxisLimit::new(None, Some(1.0)).unwrap())
-        .build()
-        .unwrap();
-    let executor = MotionExecutor::builder()
-        .initial_position(space.position([2.0]).unwrap())
-        .validator(PositionLimitValidator::new(limits))
-        .build();
-    let Err(ExecutionError::InvalidInitialPosition(error)) = executor else {
-        panic!("initial position should fail mandatory validation");
-    };
-    assert_eq!(error.fault().primitive_id, None);
-    assert_eq!(error.fault().code.as_str(), "boundless.axis.position_limit");
-    assert_eq!(error.fault().execution_time, Duration::ZERO);
 }

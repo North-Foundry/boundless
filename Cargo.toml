@@ -2,6 +2,7 @@
 members = [
     "crates/boundless-math",
     "crates/boundless-core",
+    "crates/boundless-standard",
     "crates/boundless-sim",
     "crates/boundless-sdk",
     "crates/boundless-cli",
@@ -17,6 +18,7 @@ authors = ["North Foundry"]
 boundless-sdk = { path = "crates/boundless-sdk" }
 boundless-sim = { path = "crates/boundless-sim" }
 boundless-core = { path = "crates/boundless-core" }
+boundless-standard = { path = "crates/boundless-standard" }
 boundless-math = { path = "crates/boundless-math" }
 thiserror = "2"
 serde_json = "1"

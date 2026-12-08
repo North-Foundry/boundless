@@ -1,0 +1,10 @@
+[package]
+name = "boundless-standard"
+description = "Standard motion primitives, validators, and metrics for Boundless"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+
+[dependencies]
+boundless-core.workspace = true
+boundless-math.workspace = true

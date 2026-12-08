@@ -14,7 +14,7 @@ pub use crate::{
     PrimitiveResult, PrimitiveStatus, ProposedMotion, Scalar, TimedMovement,
     TimedMovementPrimitive, Tolerance, Trajectory, TrajectoryBuilder, TrajectoryCursor,
     TrajectorySegment, ValidationContext, ValidationError, Vector, resolve_axis_targets,
-    validate_path_sample,
+    validate_axis_targets, validate_path_sample,
 };
 
 #[cfg(feature = "simulation")]

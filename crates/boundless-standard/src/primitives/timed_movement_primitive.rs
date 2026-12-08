@@ -1,9 +1,6 @@
 use std::time::Duration;
 
-use crate::{
-    ExecutionContext, MotionDiagnostics, MotionPrimitive, PrimitiveError, PrimitiveResult,
-    TimedMovement, motion::progress::elapsed_progress,
-};
+use boundless_core::*;
 
 /// Execute a preplanned timed movement, borrowed or owned.
 pub struct TimedMovementPrimitive<'movement> {
@@ -101,13 +98,7 @@ impl MotionPrimitive for TimedMovementPrimitive<'_> {
         let consumed = available_time.min(remaining);
         self.elapsed += consumed;
         let position = self.movement().position_at(self.elapsed)?;
-        let progress = if self.elapsed.is_zero() {
-            0.0
-        } else if self.elapsed == duration {
-            1.0
-        } else {
-            elapsed_progress(self.elapsed, duration)
-        };
+        let progress = self.movement().progress_at(self.elapsed)?;
         let mut diagnostics = MotionDiagnostics::new().with_progress(progress);
         if let Some(velocity) = self.movement().commanded_velocity() {
             diagnostics = diagnostics.with_commanded_velocity(velocity.clone());

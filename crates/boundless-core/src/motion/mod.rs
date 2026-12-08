@@ -23,17 +23,16 @@ pub use execution::{
     ExecutionStep, MotionDiagnostics, MotionExecutor, MotionExecutorBuilder,
 };
 pub use linear_path::LinearPath;
-pub use metric::{EuclideanMetric, MetricError, PathLength, PathMetric};
+pub use metric::{MetricError, PathLength, PathMetric, euclidean_linear_length};
 pub use path::{Path, validate_path_sample};
 pub use planning::{MotionPlanner, PlanningError};
 pub use primitive::{
-    Dwell, LinearMovement, LinearMovementBuilder, MotionPrimitive, PrimitiveError, PrimitiveId,
-    PrimitiveResult, PrimitiveStatus, TimedMovementPrimitive,
+    MotionPrimitive, PrimitiveError, PrimitiveId, PrimitiveResult, PrimitiveStatus,
 };
 pub use timed_movement::TimedMovement;
 pub use timing::{FeedRate, FeedRateError, FeedUnit, MotionTiming};
 pub use trajectory::{Trajectory, TrajectoryBuilder, TrajectoryCursor, TrajectorySegment};
 pub use validation::{
-    MotionSegmentRef, MotionValidator, PositionLimitValidator, ProposedMotion, ValidationContext,
-    ValidationError, ValidationPipeline,
+    MotionSegmentRef, MotionValidator, ProposedMotion, ValidationContext, ValidationError,
+    ValidationPipeline,
 };

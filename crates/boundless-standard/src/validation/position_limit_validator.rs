@@ -1,8 +1,9 @@
 use std::time::Duration;
 
-use crate::{AxisLimits, AxisLimitsCheckError, FaultDetails, MotionFault, Position};
-
-use super::{MotionValidator, ProposedMotion, ValidationContext, ValidationError};
+use boundless_core::{
+    AxisLimits, AxisLimitsCheckError, FaultDetails, MotionFault, MotionValidator, Position,
+    ProposedMotion, ValidationContext, ValidationError,
+};
 
 /// Built-in validation for configured axes and inclusive coordinate limits.
 #[derive(Clone, Debug)]

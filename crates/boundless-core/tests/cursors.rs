@@ -5,10 +5,15 @@ use std::sync::{
 use std::time::Duration;
 
 use boundless_core::{
-    AxisSpace, AxisUnit, CursorBoundary, CursorError, EuclideanMetric, LinearPath, MotionError,
-    Path, PathCursor, PathLength, PathMetric, Position,
+    AxisSpace, AxisUnit, CursorBoundary, CursorError, LinearPath, MotionError, Path, PathCursor,
+    PathLength, PathMetric, Position,
 };
+
+#[path = "support/mod.rs"]
+mod support;
+
 use boundless_math::Scalar;
+use support::EuclideanMetric;
 
 /**
  * Create a one-axis linear millimeter space for path cursor checks.

@@ -1,9 +1,14 @@
 use std::time::Duration;
 
 use boundless_core::{
-    AxisSpace, AxisUnit, CursorBoundary, EuclideanMetric, LinearPath, MetricError, PathCursor,
-    PathLength, PathMetric, Position, Trajectory, TrajectoryCursor,
+    AxisSpace, AxisUnit, CursorBoundary, LinearPath, MetricError, PathCursor, PathLength,
+    PathMetric, Position, Trajectory, TrajectoryCursor,
 };
+
+#[path = "support/mod.rs"]
+mod support;
+
+use support::EuclideanMetric;
 
 /**
  * Round a boundary reached at a positive subnanosecond time up to one nanosecond.

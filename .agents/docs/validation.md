@@ -38,10 +38,10 @@ let limits = AxisLimits::builder(axes.clone())
     .axis("X", AxisLimit::new(Some(-500.0), Some(500.0))?)
     .axis("Z", AxisLimit::new(Some(-400.0), Some(0.0))?)
     .build()?;
-let validator = PositionLimitValidator::new(limits);
+let validator = boundless_standard::validation::PositionLimitValidator::new(limits); // also re-exported at boundless_standard root
 ```
 
-`PositionLimitValidator::new(AxisLimits)` is infallible. The executor checks
+`PositionLimitValidator` is provided by `boundless-standard` at `boundless_standard::validation::PositionLimitValidator` and re-exported at its root. `PositionLimitValidator::new(AxisLimits)` is infallible. The executor checks
 the initial commanded position when built, then checks the proposal start and
 each waypoint on every invocation. Independent axis bounds make endpoint
 checking sufficient for represented straight segments. No invalid coordinate

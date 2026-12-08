@@ -12,10 +12,12 @@ simulation = ["dep:boundless-sim"]
 [dependencies]
 boundless-math.workspace = true
 boundless-core.workspace = true
+boundless-standard.workspace = true
 boundless-sim = { workspace = true, optional = true }
 
 [dev-dependencies]
 tempfile.workspace = true
+boundless-standard.workspace = true
 
 [[example]]
 name = "linear_2d"

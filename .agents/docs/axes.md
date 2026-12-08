@@ -18,6 +18,6 @@ Partial axis targets name coordinates instead of storing local axis identifiers.
 to the position at activation. Axis names are resolved when the primitive
 starts because the preceding endpoint may not be known when it is enqueued.
 
-The standard `LinearMovement` builder accepts named coordinates directly with `.axis(name, value)` as well as `AxisTarget` values with `.target(...)`. Use `.incremental()` to apply values as offsets from the position at activation; otherwise targets are absolute. `resolve_axis_targets` remains available for callers that need to resolve the partial values directly.
+The `boundless-standard` `LinearMovement` builder accepts named coordinates directly with `.axis(name, value)` as well as `AxisTarget` values with `.target(...)`. Use `.incremental()` to apply values as offsets from the position at activation; otherwise targets are absolute. `resolve_axis_targets` remains available for callers that need to resolve the partial values directly.
 
-Inclusive coordinate bounds are configured against an axis space by name. `AxisLimits::builder(axes.clone()).axis(name, AxisLimit::new(Some(minimum), Some(maximum))?).build()?` leaves unmentioned axes unconstrained. `PositionLimitValidator::new(limits)` installs those checks on executor initial positions and movement proposals.
+Inclusive coordinate bounds are configured against an axis space by name. `AxisLimits::builder(axes.clone()).axis(name, AxisLimit::new(Some(minimum), Some(maximum))?).build()?` leaves unmentioned axes unconstrained. `boundless_standard::validation::PositionLimitValidator::new(limits)` installs those checks (the type is also re-exported at `boundless_standard` root) on executor initial positions and movement proposals.

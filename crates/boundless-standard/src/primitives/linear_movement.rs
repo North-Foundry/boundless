@@ -2,11 +2,8 @@ use std::time::Duration;
 
 use boundless_math::Scalar;
 
-use crate::{
-    AxisTarget, DistanceMode, ExecutionContext, MotionPlanner, MotionPrimitive, MotionTiming,
-    PathMetric, PrimitiveError, PrimitiveResult, TimedMovementPrimitive,
-    axes::validate_axis_targets, resolve_axis_targets,
-};
+use super::TimedMovementPrimitive;
+use boundless_core::*;
 
 /// Plan a named partial target at activation and execute its linear movement.
 pub struct LinearMovement {
@@ -71,7 +68,7 @@ impl LinearMovementBuilder {
     }
 
     /**
-     * Interpret each target as an absolute coordinate or a relative offset.
+     * Interpret each target as an absolute coordinate or an incremental offset.
      */
     pub fn distance_mode(mut self, mode: DistanceMode) -> Self {
         self.distance_mode = mode;
