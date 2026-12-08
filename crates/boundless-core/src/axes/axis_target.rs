@@ -67,7 +67,7 @@ pub enum AxisTargetError {
 /**
  * Reject invalid target definitions before an axis space is available.
  */
-pub(crate) fn validate_axis_targets(targets: &[AxisTarget]) -> Result<(), AxisTargetError> {
+pub fn validate_axis_targets(targets: &[AxisTarget]) -> Result<(), AxisTargetError> {
     if targets.is_empty() {
         return Err(AxisTargetError::EmptyTargets);
     }

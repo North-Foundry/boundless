@@ -129,3 +129,31 @@ fn large_durations_preserve_exact_ratios() {
         [0.0]
     );
 }
+
+/**
+ * Expose the same precise progress for independent consumers and motion sampling.
+ */
+#[test]
+fn progress_at_preserves_endpoints_and_validates_elapsed_time() {
+    let axes = AxisSpace::builder().linear("slide").build().unwrap();
+    let path =
+        LinearPath::new(axes.position([0.0]).unwrap(), axes.position([4.0]).unwrap()).unwrap();
+    let duration = Duration::MAX;
+    let movement = TimedMovement::new(path, duration).unwrap();
+
+    assert_eq!(movement.progress_at(Duration::ZERO), Ok(0.0));
+    assert_eq!(movement.progress_at(duration), Ok(1.0));
+    assert_eq!(movement.progress_at(duration / 2), Ok(0.5));
+    let before_end = duration - Duration::from_nanos(1);
+    assert_eq!(movement.progress_at(before_end), Ok(f64::next_down(1.0)));
+
+    let duration = Duration::from_secs(2);
+    let elapsed = Duration::from_secs(3);
+    let path =
+        LinearPath::new(axes.position([0.0]).unwrap(), axes.position([4.0]).unwrap()).unwrap();
+    let movement = TimedMovement::new(path, duration).unwrap();
+    assert_eq!(
+        movement.progress_at(elapsed),
+        Err(MotionError::ElapsedOutOfRange { elapsed, duration })
+    );
+}

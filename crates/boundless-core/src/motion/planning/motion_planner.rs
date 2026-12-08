@@ -1,10 +1,12 @@
-use crate::{EuclideanMetric, LinearPath, MotionTiming, PathMetric, Position, TimedMovement};
+use crate::{
+    LinearPath, MotionTiming, PathMetric, Position, TimedMovement, euclidean_linear_length,
+};
 
 use super::{PlanningError, duration::feed_duration};
 
 /// Resolves linear motion programming into an executable timed movement.
 pub struct MotionPlanner {
-    metric: Box<dyn PathMetric>,
+    metric: Option<Box<dyn PathMetric>>,
 }
 
 impl MotionPlanner {
@@ -12,7 +14,7 @@ impl MotionPlanner {
      * Use the default Euclidean metric for linear and rotary spaces.
      */
     pub fn new() -> Self {
-        Self::with_metric(EuclideanMetric)
+        Self { metric: None }
     }
 
     /**
@@ -20,7 +22,7 @@ impl MotionPlanner {
      */
     pub fn with_metric(metric: impl PathMetric + 'static) -> Self {
         Self {
-            metric: Box::new(metric),
+            metric: Some(Box::new(metric)),
         }
     }
 
@@ -37,7 +39,10 @@ impl MotionPlanner {
         let path = LinearPath::new(start, target)?;
         let (start, target) = path.endpoints();
         let timing = timing.into();
-        let length = self.metric.linear_length(start, target);
+        let length = match &self.metric {
+            Some(metric) => metric.linear_length(start, target),
+            None => euclidean_linear_length(start, target),
+        };
         let (duration, length) = match timing {
             MotionTiming::Duration(duration) => (duration, length.ok()),
             MotionTiming::FeedRate(feed) => {

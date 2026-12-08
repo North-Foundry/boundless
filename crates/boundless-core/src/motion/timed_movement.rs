@@ -4,8 +4,8 @@ use boundless_math::Scalar;
 
 use super::{path::sample_checked, progress::elapsed_progress};
 use crate::{
-    AxisSpace, CommandedVelocity, EuclideanMetric, LinearPath, MotionError, MotionTiming, Path,
-    PathLength, PathMetric, Position, validate_path_sample,
+    AxisSpace, CommandedVelocity, LinearPath, MotionError, MotionTiming, Path, PathLength,
+    Position, euclidean_linear_length, validate_path_sample,
 };
 
 /// A geometric path parameterized by a positive duration and external time.
@@ -67,7 +67,7 @@ impl TimedMovement {
         sample_checked(path.as_ref(), 1.0, &mut output)?;
         let target = axis_space.position(output)?;
         let path_length = if path.has_linear_progress() {
-            EuclideanMetric.linear_length(&start, &target).ok()
+            euclidean_linear_length(&start, &target).ok()
         } else {
             None
         };
@@ -157,16 +157,31 @@ impl TimedMovement {
     }
 
     /**
-     * Write a position for an explicitly supplied elapsed time in
-     * [zero, duration]. The buffer must match the movement axis dimension.
+     * Return normalized progress for elapsed time in [zero, duration].
+     * Preserve exact endpoint values and keep interior progress below one.
      */
-    pub fn sample(&self, elapsed: Duration, output: &mut [Scalar]) -> Result<(), MotionError> {
+    pub fn progress_at(&self, elapsed: Duration) -> Result<Scalar, MotionError> {
         if elapsed > self.duration {
             return Err(MotionError::ElapsedOutOfRange {
                 elapsed,
                 duration: self.duration,
             });
         }
+        Ok(if elapsed.is_zero() {
+            0.0
+        } else if elapsed == self.duration {
+            1.0
+        } else {
+            elapsed_progress(elapsed, self.duration)
+        })
+    }
+
+    /**
+     * Write a position for an explicitly supplied elapsed time in
+     * [zero, duration]. The buffer must match the movement axis dimension.
+     */
+    pub fn sample(&self, elapsed: Duration, output: &mut [Scalar]) -> Result<(), MotionError> {
+        let progress = self.progress_at(elapsed)?;
         if elapsed.is_zero() || elapsed == self.duration {
             validate_path_sample(self.axis_space(), 0.0, output)?;
             let endpoint = if elapsed.is_zero() {
@@ -176,7 +191,6 @@ impl TimedMovement {
             };
             output.copy_from_slice(endpoint.as_slice());
         } else {
-            let progress = elapsed_progress(elapsed, self.duration);
             sample_checked(self.path.as_ref(), progress, output)?;
         }
         Ok(())

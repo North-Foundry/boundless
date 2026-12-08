@@ -55,7 +55,7 @@ impl CommandedVelocity {
     /**
      * Report zero axis velocities for a stationary primitive with no path metric.
      */
-    pub(super) fn stationary(dimension: usize) -> Self {
+    pub fn stationary(dimension: usize) -> Self {
         Self {
             axes: vec![Some(0.0); dimension].into(),
             path: None,
