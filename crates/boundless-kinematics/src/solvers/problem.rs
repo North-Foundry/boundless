@@ -101,16 +101,6 @@ impl KinematicProblem {
     }
 
     /**
-     * Mutably borrow the task when no other shared handle exists.
-     *
-     * External tasks can update their targets through an implementation-defined
-     * method. Structural changes are detected by the next prepared solve.
-     */
-    pub fn task_mut(&mut self) -> Option<&mut dyn KinematicTask> {
-        Arc::get_mut(&mut self.task).map(|task| task as &mut dyn KinematicTask)
-    }
-
-    /**
      * Replace numerical solver settings.
      */
     pub fn with_settings(mut self, settings: SolverSettings) -> Result<Self, KinematicsError> {
