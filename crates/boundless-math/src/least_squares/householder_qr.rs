@@ -197,12 +197,14 @@ impl LeastSquaresSolver for HouseholderQR {
         if solution.iter().any(|value| !value.is_finite()) {
             return Err(MathError::NonFiniteResult);
         }
-        for (column, &original) in permutation.iter().enumerate() {
-            output[original] = solution[column];
-        }
         let residual = stable_norm(&transformed[columns..rows]);
         if !residual.is_finite() {
             return Err(MathError::NonFiniteResult);
+        }
+        // Commit only after every fallible mathematical operation has
+        // succeeded. A failure above leaves the caller's output untouched.
+        for (column, &original) in permutation.iter().enumerate() {
+            output[original] = solution[column];
         }
         Ok(LeastSquaresDiagnostics {
             residual_norm: residual,
