@@ -1,9 +1,11 @@
-use boundless_math::{LeastSquaresSolver, NormalEquationsCholesky, Scalar};
+use boundless_math::{
+    LeastSquaresDiagnostics, LeastSquaresSolver, MathError, NormalEquationsCholesky, Scalar,
+};
 
 use super::problem::{residual_norm, scaled_objective};
 use super::{
-    ConstraintPolicy, KinematicProblem, KinematicSolution, KinematicSolutionParts, KinematicSolver,
-    SolutionStatus, SolverWorkspace,
+    ConstraintPolicy, KinematicDiagnostics, KinematicProblem, KinematicSolution, KinematicSolver,
+    SolutionOutcome, SolutionStatus, SolverWorkspace,
 };
 use crate::KinematicsError;
 use crate::jacobian::numerical_jacobian;
@@ -67,7 +69,12 @@ impl<S: LeastSquaresSolver> DampedLeastSquares<S> {
 
 impl<S: LeastSquaresSolver> KinematicSolver for DampedLeastSquares<S> {
     /**
-     * Solve a prepared problem using bounded damped least squares.
+     * Prepare reusable storage and solve one problem using bounded damped
+     * least squares.
+     *
+     * This convenience path performs preparation before execution and is not
+     * allocation-free. Use [`KinematicSolver::prepare`] followed by repeated
+     * [`KinematicSolver::solve_into`] calls for prepared execution.
      */
     fn solve(
         &self,
@@ -75,23 +82,100 @@ impl<S: LeastSquaresSolver> KinematicSolver for DampedLeastSquares<S> {
         workspace: &mut SolverWorkspace,
         output: &mut KinematicSolution,
     ) -> Result<(), KinematicsError> {
-        *output = KinematicSolution::invalid();
-        if let Err(error) = workspace.prepare(problem) {
+        if let Err(error) = self.prepare(problem, workspace, output) {
             if matches!(error, KinematicsError::JointLimitViolation { .. }) {
-                fail_status(output, SolutionStatus::JointLimitFailure);
+                output.mark_invalid(SolutionStatus::JointLimitFailure);
             } else {
-                fail_invalid(output);
+                output.mark_invalid(SolutionStatus::InvalidProblem);
             }
             return Err(error);
         }
-        if let Err(error) = workspace.prepare_least_squares(&self.linear_solver) {
-            fail_invalid(output);
+        self.solve_into(problem, workspace, output)
+    }
+
+    /**
+     * Prepare kinematic, mathematical and output storage for repeated solves.
+     */
+    fn prepare(
+        &self,
+        problem: &KinematicProblem,
+        workspace: &mut SolverWorkspace,
+        output: &mut KinematicSolution,
+    ) -> Result<(), KinematicsError> {
+        workspace.prepare(problem)?;
+        workspace.prepare_least_squares(&self.linear_solver)?;
+        output.prepare_storage(problem)?;
+        if problem.constraint_policy() == ConstraintPolicy::Hard
+            && problem.kinematics().constraint_dimension() > 0
+        {
+            return Err(KinematicsError::UnsupportedConstraint {
+                reason:
+                    "the damped least-squares solver does not enforce hard equality constraints"
+                        .to_owned(),
+            });
+        }
+        Ok(())
+    }
+
+    /**
+     * Execute one allocation-free solve using prepared storage.
+     */
+    fn solve_into(
+        &self,
+        problem: &KinematicProblem,
+        workspace: &mut SolverWorkspace,
+        output: &mut KinematicSolution,
+    ) -> Result<(), KinematicsError> {
+        if let Err(error) = workspace.require_prepared(problem) {
+            output.mark_invalid(SolutionStatus::InvalidProblem);
+            return Err(error);
+        }
+        if !output.is_prepared_for(problem) {
+            output.mark_invalid(SolutionStatus::InvalidProblem);
+            return Err(KinematicsError::InvalidSolverConfiguration {
+                reason: "solver output storage is not prepared for this problem shape".to_owned(),
+            });
+        }
+        let rows = match workspace
+            .residual_dimension
+            .checked_add(workspace.active_dimension)
+        {
+            Some(rows) => rows,
+            None => {
+                output.mark_invalid(SolutionStatus::InvalidProblem);
+                return Err(KinematicsError::InvalidSolverConfiguration {
+                    reason: "augmented least-squares dimensions overflowed".to_owned(),
+                });
+            }
+        };
+        let requirements = match self
+            .linear_solver
+            .workspace_requirements(rows, workspace.active_dimension)
+        {
+            Ok(requirements) => requirements,
+            Err(error) => {
+                output.mark_invalid(SolutionStatus::InvalidProblem);
+                return Err(error.into());
+            }
+        };
+        let available = workspace.linear_workspace.requirements();
+        if available.scalars() < requirements.scalars()
+            || available.indices() < requirements.indices()
+        {
+            output.mark_invalid(SolutionStatus::InvalidProblem);
+            return Err(KinematicsError::InvalidSolverConfiguration {
+                reason: "prepared mathematical workspace is insufficient for the configured solver"
+                    .to_owned(),
+            });
+        }
+        if let Err(error) = problem.validate_execution() {
+            output.mark_invalid(SolutionStatus::InvalidProblem);
             return Err(error);
         }
         if problem.constraint_policy() == ConstraintPolicy::Hard
             && problem.kinematics().constraint_dimension() > 0
         {
-            fail_invalid(output);
+            output.mark_invalid(SolutionStatus::InvalidProblem);
             return Err(KinematicsError::UnsupportedConstraint {
                 reason:
                     "the damped least-squares solver does not enforce hard equality constraints"
@@ -100,26 +184,43 @@ impl<S: LeastSquaresSolver> KinematicSolver for DampedLeastSquares<S> {
         }
         let settings = problem.settings();
         if let Err(error) = evaluate_current(problem, workspace) {
-            fail_status(output, SolutionStatus::NumericalFailure);
+            output.mark_invalid(SolutionStatus::NumericalFailure);
             return Err(error);
         }
         let initial_norm = match residual_norm(&workspace.residual) {
             Ok(norm) => norm,
             Err(error) => {
-                fail_status(output, SolutionStatus::NumericalFailure);
+                output.mark_invalid(SolutionStatus::NumericalFailure);
                 return Err(error);
             }
         };
         let mut iterations = 0usize;
+        let mut mathematical_diagnostics = KinematicDiagnostics {
+            mathematical_converged: true,
+            ..KinematicDiagnostics::default()
+        };
         loop {
             if tolerances_met(problem.task(), &workspace.residual) {
-                return succeed(problem, workspace, output, iterations, initial_norm);
+                return match succeed(
+                    problem,
+                    workspace,
+                    output,
+                    iterations,
+                    initial_norm,
+                    &mathematical_diagnostics,
+                ) {
+                    Ok(()) => Ok(()),
+                    Err(error) => {
+                        output.mark_invalid(SolutionStatus::NumericalFailure);
+                        Err(error)
+                    }
+                };
             }
             if iterations >= settings.max_iterations {
                 let residual = match residual_norm(&workspace.residual) {
                     Ok(residual) => residual,
                     Err(error) => {
-                        fail_status(output, SolutionStatus::NumericalFailure);
+                        output.mark_invalid(SolutionStatus::NumericalFailure);
                         return Err(error);
                     }
                 };
@@ -127,10 +228,13 @@ impl<S: LeastSquaresSolver> KinematicSolver for DampedLeastSquares<S> {
                     output,
                     workspace,
                     problem,
-                    SolutionStatus::IterationLimit,
-                    iterations,
-                    initial_norm,
-                    residual,
+                    FailureContext {
+                        status: SolutionStatus::IterationLimit,
+                        iterations,
+                        initial_norm,
+                        final_norm: residual,
+                        diagnostics: &mathematical_diagnostics,
+                    },
                 );
                 return Err(KinematicsError::SolverIterationLimit {
                     iterations,
@@ -139,18 +243,23 @@ impl<S: LeastSquaresSolver> KinematicSolver for DampedLeastSquares<S> {
             }
             iterations += 1;
             if let Err(error) = compute_jacobian(problem, workspace) {
-                fail_status(output, SolutionStatus::NumericalFailure);
+                output.mark_invalid(SolutionStatus::NumericalFailure);
                 return Err(error);
             }
-            if let Err(error) = solve_damped_step(problem, workspace, &self.linear_solver) {
-                fail_status(output, SolutionStatus::NumericalFailure);
-                return Err(error);
-            }
+            let step_diagnostics = match solve_damped_step(problem, workspace, &self.linear_solver)
+            {
+                Ok(diagnostics) => diagnostics,
+                Err(error) => {
+                    output.mark_invalid(SolutionStatus::NumericalFailure);
+                    return Err(error);
+                }
+            };
+            record_mathematical(&mut mathematical_diagnostics, step_diagnostics);
             let objective =
                 match scaled_objective(&workspace.residual, problem.task().residual_scaling()) {
                     Ok(objective) => objective,
                     Err(error) => {
-                        fail_status(output, SolutionStatus::NumericalFailure);
+                        output.mark_invalid(SolutionStatus::NumericalFailure);
                         return Err(error);
                     }
                 };
@@ -165,9 +274,13 @@ impl<S: LeastSquaresSolver> KinematicSolver for DampedLeastSquares<S> {
                 {
                     workspace.step[tangent_index] = alpha * workspace.delta[column];
                 }
-                workspace
+                if let Err(error) = workspace
                     .candidate
-                    .prepare_evaluation_copy(&workspace.current)?;
+                    .prepare_evaluation_copy(&workspace.current)
+                {
+                    output.mark_invalid(SolutionStatus::NumericalFailure);
+                    return Err(error);
+                }
                 if let Err(error) = workspace
                     .current
                     .integrate_into(&workspace.step, &mut workspace.candidate)
@@ -213,13 +326,13 @@ impl<S: LeastSquaresSolver> KinematicSolver for DampedLeastSquares<S> {
                         }
                         _ => SolutionStatus::NumericalFailure,
                     };
-                    fail_status(output, status);
+                    output.mark_invalid(status);
                     return Err(error);
                 }
                 let residual = match residual_norm(&workspace.residual) {
                     Ok(residual) => residual,
                     Err(error) => {
-                        fail_status(output, SolutionStatus::NumericalFailure);
+                        output.mark_invalid(SolutionStatus::NumericalFailure);
                         return Err(error);
                     }
                 };
@@ -227,10 +340,13 @@ impl<S: LeastSquaresSolver> KinematicSolver for DampedLeastSquares<S> {
                     output,
                     workspace,
                     problem,
-                    SolutionStatus::Stalled,
-                    iterations,
-                    initial_norm,
-                    residual,
+                    FailureContext {
+                        status: SolutionStatus::Stalled,
+                        iterations,
+                        initial_norm,
+                        final_norm: residual,
+                        diagnostics: &mathematical_diagnostics,
+                    },
                 );
                 return Err(KinematicsError::SolverStalled {
                     iteration: iterations,
@@ -305,11 +421,11 @@ fn compute_jacobian(
             for (column, tangent_index) in
                 problem.active_tangent_indices().iter().copied().enumerate()
             {
-                let value = full_jacobian.value(row, tangent_index).ok_or(
+                let value = full_jacobian.value(row, tangent_index).ok_or_else(|| {
                     KinematicsError::NumericalFailure {
                         reason: "analytical Jacobian omitted a selected column".to_owned(),
-                    },
-                )?;
+                    }
+                })?;
                 jacobian.set(row, column, value)?;
             }
         }
@@ -335,7 +451,7 @@ fn solve_damped_step<S: LeastSquaresSolver + ?Sized>(
     problem: &KinematicProblem,
     workspace: &mut SolverWorkspace,
     linear_solver: &S,
-) -> Result<(), KinematicsError> {
+) -> Result<LeastSquaresDiagnostics, KinematicsError> {
     let SolverWorkspace {
         residual,
         scaled_residual,
@@ -375,13 +491,14 @@ fn solve_damped_step<S: LeastSquaresSolver + ?Sized>(
                     });
                 }
             };
-            let value = jacobian
-                .value(row, column)
-                .ok_or(KinematicsError::NumericalFailure {
-                    reason: "Jacobian entry is missing".to_owned(),
-                })?
-                * scale
-                * tangent_scale;
+            let value =
+                jacobian
+                    .value(row, column)
+                    .ok_or_else(|| KinematicsError::NumericalFailure {
+                        reason: "Jacobian entry is missing".to_owned(),
+                    })?
+                    * scale
+                    * tangent_scale;
             scaled_jacobian.set(row, column, value)?;
         }
     }
@@ -400,11 +517,11 @@ fn solve_damped_step<S: LeastSquaresSolver + ?Sized>(
             linear_matrix.set(
                 row,
                 column,
-                scaled_jacobian
-                    .value(row, column)
-                    .ok_or(KinematicsError::NumericalFailure {
+                scaled_jacobian.value(row, column).ok_or_else(|| {
+                    KinematicsError::NumericalFailure {
                         reason: "scaled Jacobian entry is missing".to_owned(),
-                    })?,
+                    }
+                })?,
             )?;
         }
         linear_rhs[row] = -scaled_residual[row];
@@ -414,13 +531,25 @@ fn solve_damped_step<S: LeastSquaresSolver + ?Sized>(
         *rhs_value = 0.0;
         linear_matrix.set(residual_dimension + index, index, damping)?;
     }
-    linear_solver.solve(linear_matrix, linear_rhs, delta, linear_workspace)?;
-    for (column, tangent_index) in problem.active_tangent_indices().iter().copied().enumerate() {
-        let kind = problem.kinematics().tangent_kind(tangent_index).ok_or(
-            KinematicsError::InvalidSolverConfiguration {
-                reason: "active tangent coordinate has no classification".to_owned(),
+    let diagnostics = linear_solver.solve(linear_matrix, linear_rhs, delta, linear_workspace)?;
+    validate_mathematical_diagnostics(&diagnostics)?;
+    if !diagnostics.converged {
+        return Err(match diagnostics.iterations {
+            Some(iterations) => {
+                KinematicsError::Math(MathError::SolverDidNotConverge { iterations })
+            }
+            None => KinematicsError::NumericalFailure {
+                reason: "external mathematical solver reported non-convergence".to_owned(),
             },
-        )?;
+        });
+    }
+    for (column, tangent_index) in problem.active_tangent_indices().iter().copied().enumerate() {
+        let kind = problem
+            .kinematics()
+            .tangent_kind(tangent_index)
+            .ok_or_else(|| KinematicsError::InvalidSolverConfiguration {
+                reason: "active tangent coordinate has no classification".to_owned(),
+            })?;
         let limit = match kind {
             crate::joints::TangentKind::Linear => problem.settings().max_linear_step,
             crate::joints::TangentKind::Angular => problem.settings().max_angular_step,
@@ -435,9 +564,14 @@ fn solve_damped_step<S: LeastSquaresSolver + ?Sized>(
             crate::joints::TangentKind::Angular => problem.settings().angular_tangent_scale,
         };
         delta[column] *= tangent_scale;
+        if !delta[column].is_finite() {
+            return Err(KinematicsError::NumericalFailure {
+                reason: "scaled damped least-squares step is not finite".to_owned(),
+            });
+        }
         delta[column] = delta[column].clamp(-limit, limit);
     }
-    Ok(())
+    Ok(diagnostics)
 }
 
 /**
@@ -451,7 +585,7 @@ fn tolerances_met(task: &dyn crate::tasks::KinematicTask, residual: &[Scalar]) -
 }
 
 /**
- * Build a converged solution with a cloned final configuration.
+ * Build and publish a converged solution in prepared output storage.
  */
 fn succeed(
     problem: &KinematicProblem,
@@ -459,6 +593,7 @@ fn succeed(
     output: &mut KinematicSolution,
     iterations: usize,
     initial_norm: Scalar,
+    diagnostics: &KinematicDiagnostics,
 ) -> Result<(), KinematicsError> {
     let final_norm = residual_norm(&workspace.residual)?;
     let scaled_norm =
@@ -478,17 +613,29 @@ fn succeed(
     } else {
         None
     };
-    *output = KinematicSolution::from_parts(KinematicSolutionParts {
-        status: SolutionStatus::Converged,
-        configuration: Some(workspace.current.clone()),
-        iterations,
-        initial_residual_norm: initial_norm,
-        final_residual_norm: final_norm,
-        scaled_residual_norm: scaled_norm,
-        residuals: workspace.residual.clone(),
-        constraint_violation,
-    });
+    output.publish(
+        SolutionOutcome {
+            status: SolutionStatus::Converged,
+            iterations,
+            initial_residual_norm: initial_norm,
+            final_residual_norm: final_norm,
+            scaled_residual_norm: scaled_norm,
+            residuals: &workspace.residual,
+            constraint_violation,
+            diagnostics: *diagnostics,
+        },
+        Some(&workspace.current),
+    );
     Ok(())
+}
+
+/// Failure data published with residual diagnostics.
+struct FailureContext<'a> {
+    status: SolutionStatus,
+    iterations: usize,
+    initial_norm: Scalar,
+    final_norm: Scalar,
+    diagnostics: &'a KinematicDiagnostics,
 }
 
 /**
@@ -498,46 +645,67 @@ fn fail_with_residual(
     output: &mut KinematicSolution,
     workspace: &SolverWorkspace,
     problem: &KinematicProblem,
-    status: SolutionStatus,
-    iterations: usize,
-    initial_norm: Scalar,
-    final_norm: Scalar,
+    context: FailureContext<'_>,
 ) {
     let scaled_norm = scaled_objective(&workspace.residual, problem.task().residual_scaling())
         .map(Scalar::sqrt)
         .unwrap_or(Scalar::NAN);
-    *output = KinematicSolution::from_parts(KinematicSolutionParts {
-        status,
-        configuration: None,
-        iterations,
-        initial_residual_norm: initial_norm,
-        final_residual_norm: final_norm,
-        scaled_residual_norm: scaled_norm,
-        residuals: workspace.residual.clone(),
-        constraint_violation: None,
-    });
+    output.publish(
+        SolutionOutcome {
+            status: context.status,
+            iterations: context.iterations,
+            initial_residual_norm: context.initial_norm,
+            final_residual_norm: context.final_norm,
+            scaled_residual_norm: scaled_norm,
+            residuals: &workspace.residual,
+            constraint_violation: None,
+            diagnostics: *context.diagnostics,
+        },
+        None,
+    );
 }
 
 /**
- * Mark the output as an invalid problem without fabricating residual data.
+ * Record one mathematical solve in the aggregate diagnostic counters.
  */
-fn fail_invalid(output: &mut KinematicSolution) {
-    *output = KinematicSolution::invalid();
+fn record_mathematical(summary: &mut KinematicDiagnostics, diagnostics: LeastSquaresDiagnostics) {
+    summary.mathematical_solves = summary.mathematical_solves.saturating_add(1);
+    if let Some(iterations) = diagnostics.iterations {
+        summary.total_mathematical_iterations = summary
+            .total_mathematical_iterations
+            .saturating_add(iterations);
+        summary.maximum_mathematical_iterations =
+            summary.maximum_mathematical_iterations.max(iterations);
+    }
+    if diagnostics.converged {
+        summary.augmented_system = Some(diagnostics);
+    } else {
+        summary.mathematical_converged = false;
+    }
 }
 
 /**
- * Mark the output with a failure classification.
+ * Reject invalid mandatory or optional mathematical diagnostics returned by an
+ * external solver.
  */
-fn fail_status(output: &mut KinematicSolution, status: SolutionStatus) {
-    *output = KinematicSolution::invalid();
-    *output = KinematicSolution::from_parts(KinematicSolutionParts {
-        status,
-        configuration: None,
-        iterations: 0,
-        initial_residual_norm: Scalar::NAN,
-        final_residual_norm: Scalar::NAN,
-        scaled_residual_norm: Scalar::NAN,
-        residuals: Vec::new(),
-        constraint_violation: None,
-    });
+fn validate_mathematical_diagnostics(
+    diagnostics: &LeastSquaresDiagnostics,
+) -> Result<(), KinematicsError> {
+    if !diagnostics.residual_norm.is_finite() {
+        return Err(KinematicsError::Math(MathError::NonFiniteResult));
+    }
+    for value in [
+        diagnostics.largest_singular_value,
+        diagnostics.smallest_retained_singular_value,
+        diagnostics.rank_threshold,
+        diagnostics.condition_number,
+    ]
+    .into_iter()
+    .flatten()
+    {
+        if !value.is_finite() || value < 0.0 {
+            return Err(KinematicsError::Math(MathError::NonFiniteResult));
+        }
+    }
+    Ok(())
 }

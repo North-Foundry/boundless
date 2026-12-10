@@ -31,6 +31,7 @@ pub struct SolverWorkspace {
     pub(crate) jacobian_workspace: JacobianWorkspace,
     pub(crate) residual_dimension: usize,
     pub(crate) active_dimension: usize,
+    pub(crate) prepared: bool,
 }
 
 impl SolverWorkspace {
@@ -63,6 +64,7 @@ impl SolverWorkspace {
             jacobian_workspace,
             residual_dimension: 0,
             active_dimension: 0,
+            prepared: false,
             kinematics,
         })
     }
@@ -72,6 +74,7 @@ impl SolverWorkspace {
      * only when a dimension differs from the prepared storage.
      */
     pub fn prepare(&mut self, problem: &KinematicProblem) -> Result<(), KinematicsError> {
+        self.prepared = false;
         let expected = self.kinematics.model_identity();
         let actual = problem.kinematics().model_identity();
         if expected != actual {
@@ -111,6 +114,55 @@ impl SolverWorkspace {
         self.candidate.prepare_evaluation_copy(&self.current)?;
         self.residual_dimension = residual_dimension;
         self.active_dimension = active_dimension;
+        self.prepared = true;
+        Ok(())
+    }
+
+    /**
+     * Report whether preparation completed for a compatible problem shape.
+     */
+    pub const fn is_prepared(&self) -> bool {
+        self.prepared
+    }
+
+    /**
+     * Require prepared storage for one problem without resizing or validating
+     * the static mechanical graph again.
+     */
+    pub(crate) fn require_prepared(
+        &self,
+        problem: &KinematicProblem,
+    ) -> Result<(), KinematicsError> {
+        let expected = self.kinematics.model_identity();
+        let actual = problem.kinematics().model_identity();
+        if expected != actual {
+            return Err(KinematicsError::InvalidModelIdentity { expected, actual });
+        }
+        if !self.prepared
+            || self.residual_dimension != problem.task().dimension()
+            || self.active_dimension != problem.active_tangent_indices().len()
+        {
+            return Err(KinematicsError::InvalidSolverConfiguration {
+                reason: "solver workspace is not prepared for this problem shape".to_owned(),
+            });
+        }
+        let rows = self
+            .residual_dimension
+            .checked_add(self.active_dimension)
+            .ok_or_else(|| KinematicsError::InvalidSolverConfiguration {
+                reason: "augmented least-squares dimensions overflowed".to_owned(),
+            })?;
+        if self.linear_matrix.rows() != rows
+            || self.linear_matrix.columns() != self.active_dimension
+            || self.linear_rhs.len() != rows
+            || self.residual.len() != self.residual_dimension
+            || self.scaled_residual.len() != self.residual_dimension
+            || self.delta.len() != self.active_dimension
+        {
+            return Err(KinematicsError::InvalidSolverConfiguration {
+                reason: "prepared least-squares storage has inconsistent dimensions".to_owned(),
+            });
+        }
         Ok(())
     }
 

@@ -78,6 +78,39 @@ impl KinematicProblem {
     }
 
     /**
+     * Replace the task mapping while preserving the compiled model, seed and
+     * active-coordinate selection.
+     *
+     * The task is validated against the compiled model. A prepared workspace
+     * may be reused immediately when the task dimension and active layout are
+     * unchanged; otherwise the next prepared solve reports an explicit
+     * incompatibility and the workspace must be prepared again.
+     */
+    pub fn set_task_shared(&mut self, task: Arc<dyn KinematicTask>) -> Result<(), KinematicsError> {
+        task.validate(&self.kinematics)?;
+        self.validate_task_shape(task.as_ref())?;
+        self.task = task;
+        Ok(())
+    }
+
+    /**
+     * Replace the task mapping from an owned implementation.
+     */
+    pub fn set_task<T: KinematicTask + 'static>(&mut self, task: T) -> Result<(), KinematicsError> {
+        self.set_task_shared(Arc::new(task))
+    }
+
+    /**
+     * Mutably borrow the task when no other shared handle exists.
+     *
+     * External tasks can update their targets through an implementation-defined
+     * method. Structural changes are detected by the next prepared solve.
+     */
+    pub fn task_mut(&mut self) -> Option<&mut dyn KinematicTask> {
+        Arc::get_mut(&mut self.task).map(|task| task as &mut dyn KinematicTask)
+    }
+
+    /**
      * Replace numerical solver settings.
      */
     pub fn with_settings(mut self, settings: SolverSettings) -> Result<Self, KinematicsError> {
@@ -170,25 +203,65 @@ impl KinematicProblem {
         }
         self.seed.validate()?;
         self.task.validate(&self.kinematics)?;
-        if self.task.dimension() == 0 {
+        self.validate_task_shape(self.task.as_ref())?;
+        self.validate_active()?;
+        self.settings.validate()
+    }
+
+    /**
+     * Validate dynamic execution inputs without repeating static graph or
+     * active-layout validation.
+     *
+     * This checks the seed manifold and limits, the task shape and weights, the
+     * active-index range and the settings. Duplicate active coordinates are a
+     * construction invariant validated by [`KinematicProblem::validate`].
+     */
+    pub fn validate_execution(&self) -> Result<(), KinematicsError> {
+        let expected = self.kinematics.model_identity();
+        let actual = self.seed.model_identity();
+        if expected != actual {
+            return Err(KinematicsError::InvalidModelIdentity { expected, actual });
+        }
+        self.seed.validate()?;
+        self.validate_task_shape(self.task.as_ref())?;
+        if self.active_tangent_indices.is_empty() {
+            return Err(KinematicsError::InvalidSolverConfiguration {
+                reason: "at least one active tangent coordinate is required".to_owned(),
+            });
+        }
+        if self
+            .active_tangent_indices
+            .iter()
+            .any(|index| *index >= self.kinematics.tangent_dimension())
+        {
+            return Err(KinematicsError::InvalidSolverConfiguration {
+                reason: "active tangent index exceeds the compiled dimension".to_owned(),
+            });
+        }
+        self.settings.validate()
+    }
+
+    /**
+     * Require a positive task dimension and finite, consistent weights.
+     */
+    fn validate_task_shape(&self, task: &dyn KinematicTask) -> Result<(), KinematicsError> {
+        if task.dimension() == 0 {
             return Err(KinematicsError::InvalidTask {
                 reason: "task dimension must be positive".to_owned(),
             });
         }
-        if self.task.residual_scaling().len() != self.task.dimension()
-            || self.task.residual_tolerance().len() != self.task.dimension()
+        if task.residual_scaling().len() != task.dimension()
+            || task.residual_tolerance().len() != task.dimension()
         {
             return Err(KinematicsError::InvalidTask {
                 reason: "task scaling and tolerance must match the residual dimension".to_owned(),
             });
         }
-        if self
-            .task
+        if task
             .residual_scaling()
             .iter()
             .any(|value| !value.is_finite() || *value <= 0.0)
-            || self
-                .task
+            || task
                 .residual_tolerance()
                 .iter()
                 .any(|value| !value.is_finite() || *value < 0.0)
@@ -197,8 +270,7 @@ impl KinematicProblem {
                 reason: "task scaling must be positive and tolerances nonnegative".to_owned(),
             });
         }
-        self.validate_active()?;
-        self.settings.validate()
+        Ok(())
     }
 
     /**
@@ -210,14 +282,13 @@ impl KinematicProblem {
                 reason: "at least one active tangent coordinate is required".to_owned(),
             });
         }
-        let mut seen = vec![false; self.kinematics.tangent_dimension()];
-        for index in &self.active_tangent_indices {
-            if *index >= seen.len() {
+        for (position, index) in self.active_tangent_indices.iter().enumerate() {
+            if *index >= self.kinematics.tangent_dimension() {
                 return Err(KinematicsError::InvalidSolverConfiguration {
                     reason: "active tangent index exceeds the compiled dimension".to_owned(),
                 });
             }
-            if std::mem::replace(&mut seen[*index], true) {
+            if self.active_tangent_indices[..position].contains(index) {
                 return Err(KinematicsError::InvalidSolverConfiguration {
                     reason: "active tangent indices must be unique".to_owned(),
                 });

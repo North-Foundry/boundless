@@ -103,7 +103,7 @@ impl<'a> KinematicEvaluationContext<'a> {
         self.joint_coordinates(joint)?
             .get(coordinate)
             .copied()
-            .ok_or(KinematicsError::InvalidTask {
+            .ok_or_else(|| KinematicsError::InvalidTask {
                 reason: "joint coordinate index is outside the position dimension".to_owned(),
             })
     }
