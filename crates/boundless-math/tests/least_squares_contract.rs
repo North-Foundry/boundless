@@ -192,10 +192,11 @@ fn svd_reports_bounded_non_convergence() {
     }
     let matrix = DenseMatrix::new(6, 6, values).expect("matrix");
     let mut workspace = workspace_for(&solver, 6, 6);
-    let mut output = [0.0; 6];
+    let mut output = [5.0; 6];
     let error =
         solve_with(&solver, &matrix, &[1.0; 6], &mut output, &mut workspace).expect_err("bounded");
     assert_eq!(error, MathError::SolverDidNotConverge { iterations: 1 });
+    assert_eq!(output, [5.0; 6]);
 }
 
 /** Verify that the configured SVD rank threshold truncates small values. */

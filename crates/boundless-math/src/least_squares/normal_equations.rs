@@ -136,7 +136,7 @@ mod tests {
         let solver = NormalEquationsCholesky::new();
         let matrix = DenseMatrix::new(2, 2, vec![1.0, 2.0, 2.0, 4.0]).expect("matrix");
         let rhs = [1.0, 2.0];
-        let mut output = [0.0; 2];
+        let mut output = [9.0, 9.0];
         let mut workspace =
             LeastSquaresWorkspace::new(solver.workspace_requirements(2, 2).expect("requirements"))
                 .expect("workspace");
@@ -144,6 +144,6 @@ mod tests {
             solver.solve(&matrix, &rhs, &mut output, &mut workspace),
             Err(MathError::NotPositiveDefinite)
         );
-        assert_eq!(output, [0.0, 0.0]);
+        assert_eq!(output, [9.0, 9.0]);
     }
 }
