@@ -372,3 +372,21 @@ fn ill_conditioned_family() {
         let _ = solve(&NormalEquationsCholesky::new(), 3, 2, &values, &rhs);
     }
 }
+
+/** Verify very small and very large finite scales for stable solvers. */
+#[test]
+fn extreme_finite_scales() {
+    for scale in [1e-200, 1e200] {
+        let values = [scale, 0.0, 0.0, 2.0 * scale];
+        let rhs = [scale, 4.0 * scale];
+        for solver in [
+            &HouseholderQR::new() as &dyn LeastSquaresSolver,
+            &SvdLeastSquares::new(),
+        ] {
+            let (output, diagnostics) = solve(solver, 2, 2, &values, &rhs).expect("scaled");
+            assert_solution(&output, &[1.0, 2.0], 1e-12);
+            assert!(diagnostics.residual_norm.is_finite());
+        }
+        assert!(solve(&NormalEquationsCholesky::new(), 2, 2, &values, &rhs).is_err());
+    }
+}

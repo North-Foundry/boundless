@@ -385,6 +385,11 @@ fn decompose(
                 rotated = true;
             }
         }
+        if working.iter().any(|value| !value.is_finite())
+            || right_vectors.iter().any(|value| !value.is_finite())
+        {
+            return Err(MathError::NumericalFailure);
+        }
         if !rotated {
             return Ok(sweep + 1);
         }
@@ -396,6 +401,9 @@ fn decompose(
  * Report whether one final sweep would make no further rotation.
  */
 fn converged_within(working: &[Scalar], singular_count: usize, working_rows: usize) -> bool {
+    if working.iter().any(|value| !value.is_finite()) {
+        return false;
+    }
     for left in 0..singular_count {
         for right in (left + 1)..singular_count {
             let mut left_norm = 0.0;

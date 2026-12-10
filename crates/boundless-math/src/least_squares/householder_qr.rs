@@ -124,6 +124,9 @@ impl LeastSquaresSolver for HouseholderQR {
         let scale = (0..columns)
             .map(|column| column_norm(factor, rows, columns, 0, column))
             .fold(0.0 as Scalar, Scalar::max);
+        if !scale.is_finite() {
+            return Err(MathError::NumericalFailure);
+        }
         if scale == 0.0 {
             return Err(MathError::RankDeficientSystem { rank: 0, columns });
         }
@@ -170,6 +173,11 @@ impl LeastSquaresSolver for HouseholderQR {
         }
         if rank < columns {
             return Err(MathError::RankDeficientSystem { rank, columns });
+        }
+        if factor.iter().any(|value| !value.is_finite())
+            || transformed.iter().any(|value| !value.is_finite())
+        {
+            return Err(MathError::NumericalFailure);
         }
 
         for row in (0..columns).rev() {
