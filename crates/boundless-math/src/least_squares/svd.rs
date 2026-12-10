@@ -3,6 +3,7 @@ use crate::{DenseMatrix, MathError, Scalar};
 use super::contract::{
     LeastSquaresDiagnostics, LeastSquaresSolver, LeastSquaresWorkspace, WorkspaceRequirements,
 };
+use super::scaling::{stable_product, stable_ratio};
 use super::validation::{
     residual_norm, stable_norm, validate_problem, validate_shape, workspace_scalars,
 };
@@ -162,9 +163,12 @@ impl LeastSquaresSolver for SvdLeastSquares {
             .map(|value| value.abs())
             .fold(0.0 as Scalar, Scalar::max);
         if scale == 0.0 {
+            let residual_norm = stable_norm(right_hand_side);
+            if !residual_norm.is_finite() {
+                return Err(MathError::NonFiniteResult);
+            }
             solution.fill(0.0);
             output.copy_from_slice(solution);
-            let residual_norm = stable_norm(right_hand_side);
             return Ok(LeastSquaresDiagnostics {
                 residual_norm,
                 estimated_rank: Some(0),
@@ -176,8 +180,22 @@ impl LeastSquaresSolver for SvdLeastSquares {
                 converged: true,
             });
         }
+        let mut lost_column = false;
         for value in working.iter_mut() {
+            let original = *value;
             *value /= scale;
+            if original != 0.0 && *value == 0.0 {
+                lost_column = true;
+            }
+        }
+        if lost_column
+            && self.relative_rank_tolerance == 0.0
+            && self.absolute_rank_tolerance / scale == 0.0
+        {
+            // The normalized working matrix cannot represent a nonzero
+            // direction that the requested rank policy would retain. Returning
+            // a silently truncated solution would misrepresent the problem.
+            return Err(MathError::NumericalFailure);
         }
         right_vectors.fill(0.0);
         for index in 0..singular_count {
@@ -222,26 +240,39 @@ impl LeastSquaresSolver for SvdLeastSquares {
             singular_count,
             max(rows, columns),
         );
-        let largest = singular_values[0] * scale;
-        let threshold = self
-            .absolute_rank_tolerance
-            .max(self.relative_rank_tolerance * largest);
-        let mut rank = 0;
-        for value in singular_values.iter() {
-            if *value * scale > threshold {
-                rank += 1;
-            }
-        }
+        // Rank decisions are made in the normalized matrix space. Multiplying
+        // every singular value back to the original scale before comparing can
+        // overflow or underflow even when the decision is representable.
+        let largest_normalized = singular_values[0];
+        let absolute_normalized = self.absolute_rank_tolerance / scale;
+        let threshold_normalized =
+            (self.relative_rank_tolerance * largest_normalized).max(absolute_normalized);
+        let rank = singular_values
+            .iter()
+            .filter(|value| **value > threshold_normalized)
+            .count();
+        let rhs_scale = right_hand_side
+            .iter()
+            .fold(0.0 as Scalar, |maximum, value| maximum.max(value.abs()));
         if rows >= columns {
             for index in 0..singular_count {
                 if index < rank {
-                    let mut dot = 0.0;
-                    for row in 0..rows {
-                        dot = working[row * singular_count + index]
-                            .mul_add(right_hand_side[row], dot);
+                    let singular_value = singular_values[index];
+                    let mut scaled_dot = 0.0;
+                    if rhs_scale > 0.0 {
+                        for row in 0..rows {
+                            let left_vector =
+                                working[row * singular_count + index] / singular_value;
+                            let scaled_rhs = right_hand_side[row] / rhs_scale;
+                            scaled_dot = left_vector.mul_add(scaled_rhs, scaled_dot);
+                        }
                     }
-                    transformed[index] =
-                        dot / (scale * singular_values[index] * singular_values[index]);
+                    let coefficient =
+                        stable_ratio(&[scaled_dot, rhs_scale], &[scale, singular_value]);
+                    if !coefficient.is_finite() {
+                        return Err(MathError::NonFiniteResult);
+                    }
+                    transformed[index] = coefficient;
                 } else {
                     transformed[index] = 0.0;
                 }
@@ -255,21 +286,29 @@ impl LeastSquaresSolver for SvdLeastSquares {
                 solution[column] = sum;
             }
         } else {
-            for index in 0..singular_count {
-                let mut sum = 0.0;
-                for row in 0..singular_count {
-                    sum = right_vectors[row * singular_count + index]
-                        .mul_add(right_hand_side[row], sum);
+            if rhs_scale == 0.0 {
+                transformed.fill(0.0);
+            } else {
+                for index in 0..singular_count {
+                    let mut sum = 0.0;
+                    for row in 0..singular_count {
+                        let scaled_rhs = right_hand_side[row] / rhs_scale;
+                        sum = right_vectors[row * singular_count + index].mul_add(scaled_rhs, sum);
+                    }
+                    transformed[index] = sum;
                 }
-                transformed[index] = sum;
             }
             solution.fill(0.0);
             for index in 0..rank {
+                let singular_value = singular_values[index];
                 let coefficient =
-                    transformed[index] / (scale * singular_values[index] * singular_values[index]);
+                    stable_ratio(&[transformed[index], rhs_scale], &[scale, singular_value]);
+                if !coefficient.is_finite() {
+                    return Err(MathError::NonFiniteResult);
+                }
                 for row in 0..columns {
-                    solution[row] =
-                        working[row * singular_count + index].mul_add(coefficient, solution[row]);
+                    let left_vector = working[row * singular_count + index] / singular_value;
+                    solution[row] = left_vector.mul_add(coefficient, solution[row]);
                 }
             }
         }
@@ -278,14 +317,25 @@ impl LeastSquaresSolver for SvdLeastSquares {
         }
         let residual_norm = residual_norm(matrix, solution, right_hand_side, residual)?;
         output.copy_from_slice(solution);
-        let smallest = (rank > 0).then(|| singular_values[rank - 1] * scale);
+        let largest = stable_product(&[largest_normalized, scale]);
+        let smallest = (rank > 0)
+            .then(|| stable_product(&[singular_values[rank - 1], scale]))
+            .filter(|value| value.is_finite());
+        let relative_largest =
+            stable_product(&[self.relative_rank_tolerance, largest_normalized, scale]);
+        let threshold = if relative_largest.is_finite() {
+            relative_largest.max(self.absolute_rank_tolerance)
+        } else {
+            Scalar::INFINITY
+        };
+        let condition_number = (rank > 0).then(|| largest_normalized / singular_values[rank - 1]);
         Ok(LeastSquaresDiagnostics {
             residual_norm,
             estimated_rank: Some(rank),
-            largest_singular_value: Some(largest),
+            largest_singular_value: largest.is_finite().then_some(largest),
             smallest_retained_singular_value: smallest,
-            rank_threshold: Some(threshold),
-            condition_number: smallest.map(|smallest| largest / smallest),
+            rank_threshold: threshold.is_finite().then_some(threshold),
+            condition_number: condition_number.filter(|value| value.is_finite()),
             iterations: Some(sweeps),
             converged: true,
         })
@@ -331,38 +381,12 @@ fn decompose(
         let mut rotated = false;
         for left in 0..singular_count {
             for right in (left + 1)..singular_count {
-                let mut left_norm = 0.0;
-                let mut right_norm = 0.0;
-                let mut cross = 0.0;
-                for row in 0..working_rows {
-                    let left_value = working[row * singular_count + left];
-                    let right_value = working[row * singular_count + right];
-                    left_norm = left_value.mul_add(left_value, left_norm);
-                    right_norm = right_value.mul_add(right_value, right_norm);
-                    cross = left_value.mul_add(right_value, cross);
-                }
-                if !left_norm.is_finite() || !right_norm.is_finite() || !cross.is_finite() {
-                    return Err(MathError::NumericalFailure);
-                }
-                if left_norm == 0.0 || right_norm == 0.0 {
+                let statistics =
+                    pair_statistics(working, singular_count, working_rows, left, right)?;
+                let Some(tangent) = rotation_tangent(&statistics) else {
                     continue;
-                }
-                let product = left_norm * right_norm;
-                if !product.is_finite() {
-                    return Err(MathError::NumericalFailure);
-                }
-                if cross.abs() <= JACOBI_TOLERANCE * product.sqrt() {
-                    continue;
-                }
-                let zeta = (right_norm - left_norm) / (2.0 * cross);
-                let tangent = if zeta.is_infinite() {
-                    0.0
-                } else if zeta.is_nan() {
-                    return Err(MathError::NumericalFailure);
-                } else {
-                    zeta.signum() / (zeta.abs() + (1.0 + zeta * zeta).sqrt())
                 };
-                let cosine = 1.0 / (1.0 + tangent * tangent).sqrt();
+                let cosine = 1.0 / tangent.hypot(1.0);
                 let sine = tangent * cosine;
                 if !cosine.is_finite() || !sine.is_finite() {
                     return Err(MathError::NumericalFailure);
@@ -406,25 +430,128 @@ fn converged_within(working: &[Scalar], singular_count: usize, working_rows: usi
     }
     for left in 0..singular_count {
         for right in (left + 1)..singular_count {
-            let mut left_norm = 0.0;
-            let mut right_norm = 0.0;
-            let mut cross = 0.0;
-            for row in 0..working_rows {
-                let left_value = working[row * singular_count + left];
-                let right_value = working[row * singular_count + right];
-                left_norm = left_value.mul_add(left_value, left_norm);
-                right_norm = right_value.mul_add(right_value, right_norm);
-                cross = left_value.mul_add(right_value, cross);
-            }
-            if left_norm == 0.0 || right_norm == 0.0 {
-                continue;
-            }
-            if cross.abs() > JACOBI_TOLERANCE * (left_norm * right_norm).sqrt() {
+            let Ok(statistics) =
+                pair_statistics(working, singular_count, working_rows, left, right)
+            else {
+                return false;
+            };
+            if rotation_tangent(&statistics).is_some() {
                 return false;
             }
         }
     }
     true
+}
+
+/// Scale-aware statistics for one pair of working columns.
+///
+/// Each column is normalized by its own largest magnitude before energies and
+/// inner products are accumulated. The normalization cancels from the Jacobi
+/// rotation angle, so tiny or huge columns do not overflow the squared norms.
+struct PairStatistics {
+    left_scale: Scalar,
+    right_scale: Scalar,
+    left_energy: Scalar,
+    right_energy: Scalar,
+    cross_energy: Scalar,
+}
+
+/**
+ * Accumulate normalized column energies and the normalized cross product.
+ */
+fn pair_statistics(
+    working: &[Scalar],
+    singular_count: usize,
+    working_rows: usize,
+    left: usize,
+    right: usize,
+) -> Result<PairStatistics, MathError> {
+    let mut left_scale = 0.0 as Scalar;
+    let mut right_scale = 0.0 as Scalar;
+    for row in 0..working_rows {
+        left_scale = left_scale.max(working[row * singular_count + left].abs());
+        right_scale = right_scale.max(working[row * singular_count + right].abs());
+    }
+    if !left_scale.is_finite() || !right_scale.is_finite() {
+        return Err(MathError::NumericalFailure);
+    }
+    if left_scale == 0.0 || right_scale == 0.0 {
+        return Ok(PairStatistics {
+            left_scale,
+            right_scale,
+            left_energy: 0.0,
+            right_energy: 0.0,
+            cross_energy: 0.0,
+        });
+    }
+    let mut left_energy = 0.0;
+    let mut right_energy = 0.0;
+    let mut cross_energy = 0.0;
+    for row in 0..working_rows {
+        let left_value = working[row * singular_count + left] / left_scale;
+        let right_value = working[row * singular_count + right] / right_scale;
+        left_energy = left_value.mul_add(left_value, left_energy);
+        right_energy = right_value.mul_add(right_value, right_energy);
+        cross_energy = left_value.mul_add(right_value, cross_energy);
+    }
+    if !left_energy.is_finite() || !right_energy.is_finite() || !cross_energy.is_finite() {
+        return Err(MathError::NumericalFailure);
+    }
+    Ok(PairStatistics {
+        left_scale,
+        right_scale,
+        left_energy,
+        right_energy,
+        cross_energy,
+    })
+}
+
+/**
+ * Return the stable Jacobi tangent for one column pair, or `None` when the pair
+ * is already orthogonal or the rotation is below representable resolution.
+ *
+ * The angle is computed from the normalized statistics. `hypot` avoids
+ * overflow in `1 + zeta * zeta`, and the normalized energies keep the scale
+ * factors out of the comparison and the tangent.
+ */
+fn rotation_tangent(statistics: &PairStatistics) -> Option<Scalar> {
+    if statistics.left_scale == 0.0 || statistics.right_scale == 0.0 {
+        return None;
+    }
+    let left_energy = statistics.left_energy;
+    let right_energy = statistics.right_energy;
+    if statistics.cross_energy.abs()
+        <= JACOBI_TOLERANCE * (left_energy.sqrt() * right_energy.sqrt())
+    {
+        return None;
+    }
+    let (ratio, numerator) = if statistics.left_scale >= statistics.right_scale {
+        let ratio = statistics.right_scale / statistics.left_scale;
+        (ratio, ratio * ratio * right_energy - left_energy)
+    } else {
+        let ratio = statistics.left_scale / statistics.right_scale;
+        (ratio, right_energy - ratio * ratio * left_energy)
+    };
+    let denominator = 2.0 * ratio * statistics.cross_energy;
+    if !numerator.is_finite() || !denominator.is_finite() {
+        return None;
+    }
+    if denominator == 0.0 {
+        // A subnormal column ratio can underflow the denominator. Its rotation
+        // effect is smaller than one binary64 ulp, so leaving the pair
+        // unrotated is the representable answer.
+        return None;
+    }
+    let zeta = numerator / denominator;
+    if zeta.is_nan() {
+        return None;
+    }
+    let tangent = if zeta.is_infinite() {
+        0.0
+    } else {
+        zeta.signum() / (zeta.abs() + zeta.hypot(1.0))
+    };
+    (tangent != 0.0 && tangent.is_finite()).then_some(tangent)
 }
 
 /**

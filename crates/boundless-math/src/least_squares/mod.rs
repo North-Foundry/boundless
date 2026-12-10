@@ -9,6 +9,7 @@
 mod contract;
 mod householder_qr;
 mod normal_equations;
+mod scaling;
 mod svd;
 mod validation;
 
