@@ -1,0 +1,11 @@
+schema = 1
+title = "SVD workspace reuse"
+description = "Measures repeated capacity validation of an already prepared SVD workspace."
+workload_id = "mathematics.least_squares_setup"
+workload_version = 1
+
+[parameters]
+solver = "svd"
+rows = 12
+columns = 6
+operation = "workspace_reuse"

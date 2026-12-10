@@ -1,0 +1,15 @@
+schema = 1
+title = "Straight bed-slinger trajectory with Cholesky"
+description = "Sequential bed-slinger position targets along a straight cartesian path seeded by the previous solution."
+workload_id = "kinematics.trajectory"
+workload_version = 1
+
+[parameters]
+model = "bed_slinger"
+solver = "normal_equations_cholesky"
+path = "straight"
+targets = 512
+
+[measurement]
+warmup_operations = 0
+iterations = 511

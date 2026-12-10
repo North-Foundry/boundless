@@ -136,6 +136,12 @@ include additional configuration, validation and result-reporting work; those
 allocations are measured separately and are not attributed to the mathematical
 solver.
 
+The `mathematics.least_squares_setup` workload measures construction separately.
+At the 12 by 6 SVD shape, solver construction and workspace construction each
+performed one allocation per operation, while repeated `reserve` calls on an
+already prepared workspace performed none. Construction and workspace growth
+are outside the ordinary solve path.
+
 ## Damped least squares
 
 The kinematic objective is

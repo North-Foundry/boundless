@@ -1,0 +1,11 @@
+schema = 1
+title = "SVD workspace construction"
+description = "Measures allocation of the SVD mutable workspace for a 12 by 6 solve."
+workload_id = "mathematics.least_squares_setup"
+workload_version = 1
+
+[parameters]
+solver = "svd"
+rows = 12
+columns = 6
+operation = "workspace_construction"

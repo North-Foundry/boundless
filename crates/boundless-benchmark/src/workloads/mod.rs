@@ -8,6 +8,7 @@ mod kinematics;
 mod kinematics_inverse;
 mod kinematics_trajectory;
 mod least_squares;
+mod least_squares_setup;
 mod mathematics;
 mod planning;
 mod profiles;
@@ -22,6 +23,7 @@ use crate::registry::{BenchmarkRegistry, RegistryError};
 pub fn register_all(registry: &mut BenchmarkRegistry) -> Result<(), RegistryError> {
     mathematics::register(registry)?;
     least_squares::register(registry)?;
+    least_squares_setup::register(registry)?;
     axes::register(registry)?;
     geometry::register(registry)?;
     kinematics::register(registry)?;

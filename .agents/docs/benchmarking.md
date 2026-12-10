@@ -76,6 +76,11 @@ independent SVD reference, backward error, reference residual, numerical rank,
 applied threshold, retained condition estimate and solver iterations where
 available.
 
+`mathematics.least_squares_setup` measures solver construction, workspace
+construction and repeated workspace reuse without a solve. At the 12 by 6 SVD
+shape it measured one allocation for solver construction, one for workspace
+construction and zero for workspace reuse.
+
 `kinematics.inverse` measures the complete inverse operation. Parameters select
 `bed_slinger`, `cartesian_xyzc_head`, `cartesian_xyzc_table`,
 `synthetic_serial_6` or `synthetic_redundant`, the mathematical solver, the seed
