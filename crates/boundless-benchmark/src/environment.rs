@@ -335,4 +335,17 @@ mod tests {
     fn rejects_unsafe_environment_identifier() {
         assert!(Environment::collect("../escape").is_err());
     }
+
+    #[test]
+    fn reads_legacy_metadata_without_new_optional_fields() {
+        let environment = Environment::collect("legacy").expect("environment");
+        let mut value = serde_json::to_value(&environment).expect("serialize");
+        let object = value.as_object_mut().expect("object");
+        object.remove("cpu_vendor");
+        object.remove("target_features");
+        let decoded: Environment = serde_json::from_value(value).expect("legacy decode");
+        assert!(decoded.cpu_vendor.is_none());
+        assert!(decoded.target_features.is_none());
+        assert_eq!(decoded.id, environment.id);
+    }
 }
