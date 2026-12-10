@@ -1,0 +1,10 @@
+schema = 1
+title = "Bed-slinger inverse kinematics with SVD"
+description = "Complete bounded inverse solve for a bed-slinger position target using singular-value least squares."
+workload_id = "kinematics.inverse"
+workload_version = 1
+
+[parameters]
+model = "bed_slinger"
+solver = "svd"
+seed = "neutral"

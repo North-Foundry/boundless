@@ -1,0 +1,10 @@
+schema = 1
+title = "Redundant six-revolute inverse kinematics with Cholesky"
+description = "Complete underdetermined six-joint position solve using normal equations and Cholesky."
+workload_id = "kinematics.inverse"
+workload_version = 1
+
+[parameters]
+model = "synthetic_redundant"
+solver = "normal_equations_cholesky"
+seed = "near"

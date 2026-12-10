@@ -1,0 +1,11 @@
+schema = 1
+title = "Householder QR on a well-conditioned overdetermined system"
+description = "Measures one overdetermined dense least-squares solve with pivoted Householder QR."
+workload_id = "mathematics.least_squares"
+workload_version = 1
+
+[parameters]
+solver = "householder_qr"
+rows = 12
+columns = 6
+dataset = "well_conditioned"

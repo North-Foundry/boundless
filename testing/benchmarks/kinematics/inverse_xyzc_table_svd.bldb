@@ -1,0 +1,10 @@
+schema = 1
+title = "XYZC table inverse kinematics with SVD"
+description = "Complete workpiece-offset XYZC table inverse solve using singular-value least squares."
+workload_id = "kinematics.inverse"
+workload_version = 1
+
+[parameters]
+model = "cartesian_xyzc_table"
+solver = "svd"
+seed = "neutral"

@@ -1,0 +1,11 @@
+schema = 1
+title = "Normal-equations Cholesky on a large rectangular system"
+description = "Measures one 64 by 32 dense least-squares solve with normal equations and Cholesky factorization."
+workload_id = "mathematics.least_squares"
+workload_version = 1
+
+[parameters]
+solver = "normal_equations_cholesky"
+rows = 64
+columns = 32
+dataset = "well_conditioned"

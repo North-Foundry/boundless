@@ -1,0 +1,11 @@
+schema = 1
+title = "SVD on a severely ill-conditioned system"
+description = "Characterizes singular-value least-squares accuracy where normal equations lose rank."
+workload_id = "mathematics.least_squares"
+workload_version = 1
+
+[parameters]
+solver = "svd"
+rows = 12
+columns = 6
+dataset = "severely_ill_conditioned"

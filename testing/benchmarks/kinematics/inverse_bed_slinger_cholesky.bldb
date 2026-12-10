@@ -1,0 +1,10 @@
+schema = 1
+title = "Bed-slinger inverse kinematics with Cholesky"
+description = "Complete bounded inverse solve for a bed-slinger position target using normal equations and Cholesky."
+workload_id = "kinematics.inverse"
+workload_version = 1
+
+[parameters]
+model = "bed_slinger"
+solver = "normal_equations_cholesky"
+seed = "neutral"

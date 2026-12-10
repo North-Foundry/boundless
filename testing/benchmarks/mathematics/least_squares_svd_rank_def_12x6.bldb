@@ -1,0 +1,11 @@
+schema = 1
+title = "SVD minimum-norm solution for a rank-deficient system"
+description = "Measures one rank-deficient dense least-squares solve with truncated singular values."
+workload_id = "mathematics.least_squares"
+workload_version = 1
+
+[parameters]
+solver = "svd"
+rows = 12
+columns = 6
+dataset = "rank_deficient"

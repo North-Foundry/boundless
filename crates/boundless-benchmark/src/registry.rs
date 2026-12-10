@@ -399,6 +399,7 @@ pub enum BenchmarkCategory {
     Validation,
     Primitives,
     Simulation,
+    Kinematics,
     Measurement,
 }
 
@@ -417,6 +418,7 @@ impl BenchmarkCategory {
             "validation" => Some(Self::Validation),
             "primitives" => Some(Self::Primitives),
             "simulation" => Some(Self::Simulation),
+            "kinematics" => Some(Self::Kinematics),
             "measurement" => Some(Self::Measurement),
             _ => None,
         }
@@ -436,6 +438,7 @@ impl BenchmarkCategory {
             Self::Validation => "validation",
             Self::Primitives => "primitives",
             Self::Simulation => "simulation",
+            Self::Kinematics => "kinematics",
             Self::Measurement => "measurement",
         }
     }
@@ -507,10 +510,11 @@ impl WorkloadDescriptor {
     pub fn validate(&self) -> Result<(), RegistryError> {
         if self.id.is_empty()
             || self.id.len() > 160
-            || !self
-                .id
-                .chars()
-                .all(|character| character.is_ascii_lowercase() || "._-".contains(character))
+            || !self.id.chars().all(|character| {
+                character.is_ascii_lowercase()
+                    || character.is_ascii_digit()
+                    || "._-".contains(character)
+            })
         {
             return Err(RegistryError::InvalidWorkloadId(self.id.clone()));
         }

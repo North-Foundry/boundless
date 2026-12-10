@@ -4,10 +4,15 @@ mod axes;
 mod common;
 mod execution;
 mod geometry;
+mod kinematics;
+mod kinematics_inverse;
+mod kinematics_trajectory;
+mod least_squares;
 mod mathematics;
 mod planning;
 mod profiles;
 mod simulation;
+mod solver_choice;
 
 use crate::registry::{BenchmarkRegistry, RegistryError};
 
@@ -16,8 +21,12 @@ use crate::registry::{BenchmarkRegistry, RegistryError};
  */
 pub fn register_all(registry: &mut BenchmarkRegistry) -> Result<(), RegistryError> {
     mathematics::register(registry)?;
+    least_squares::register(registry)?;
     axes::register(registry)?;
     geometry::register(registry)?;
+    kinematics::register(registry)?;
+    kinematics_inverse::register(registry)?;
+    kinematics_trajectory::register(registry)?;
     profiles::register(registry)?;
     planning::register(registry)?;
     execution::register(registry)?;

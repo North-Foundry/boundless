@@ -1,0 +1,6 @@
+schema = 1
+title = "Numerical relative-position Jacobian"
+description = "Differentiates the bed-slinger nozzle-to-plate position task."
+workload_id = "kinematics.jacobian"
+workload_version = 1
+

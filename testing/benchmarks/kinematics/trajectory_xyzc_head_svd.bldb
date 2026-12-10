@@ -1,0 +1,15 @@
+schema = 1
+title = "Continuous XYZC head trajectory with SVD"
+description = "Sequential coordinated XYZC targets along a circular path using singular-value least squares."
+workload_id = "kinematics.trajectory"
+workload_version = 1
+
+[parameters]
+model = "cartesian_xyzc_head"
+solver = "svd"
+path = "circle"
+targets = 512
+
+[measurement]
+warmup_operations = 0
+iterations = 511

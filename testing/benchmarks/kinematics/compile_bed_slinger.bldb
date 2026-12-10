@@ -1,0 +1,6 @@
+schema = 1
+title = "Bed-slinger graph compilation"
+description = "Validates and compiles the bed-slinger mechanical graph."
+workload_id = "kinematics.compile.bed_slinger"
+workload_version = 1
+

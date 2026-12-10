@@ -1,0 +1,15 @@
+schema = 1
+title = "Continuous XYZC table trajectory with Cholesky"
+description = "Sequential coordinated XYZC table targets along a circular path using normal equations and Cholesky."
+workload_id = "kinematics.trajectory"
+workload_version = 1
+
+[parameters]
+model = "cartesian_xyzc_table"
+solver = "normal_equations_cholesky"
+path = "coordinated"
+targets = 512
+
+[measurement]
+warmup_operations = 0
+iterations = 511

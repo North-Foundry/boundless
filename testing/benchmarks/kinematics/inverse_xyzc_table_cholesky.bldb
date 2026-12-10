@@ -1,0 +1,10 @@
+schema = 1
+title = "XYZC table inverse kinematics with Cholesky"
+description = "Complete workpiece-offset XYZC table inverse solve using normal equations and Cholesky."
+workload_id = "kinematics.inverse"
+workload_version = 1
+
+[parameters]
+model = "cartesian_xyzc_table"
+solver = "normal_equations_cholesky"
+seed = "neutral"

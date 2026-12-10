@@ -1,0 +1,11 @@
+schema = 1
+title = "SVD on a large rectangular system"
+description = "Measures one 64 by 32 dense least-squares solve with one-sided Jacobi SVD."
+workload_id = "mathematics.least_squares"
+workload_version = 1
+
+[parameters]
+solver = "svd"
+rows = 64
+columns = 32
+dataset = "well_conditioned"

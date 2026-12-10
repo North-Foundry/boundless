@@ -1,0 +1,10 @@
+schema = 1
+title = "XYZC table inverse kinematics with Householder QR"
+description = "Complete workpiece-offset XYZC table inverse solve using pivoted Householder QR."
+workload_id = "kinematics.inverse"
+workload_version = 1
+
+[parameters]
+model = "cartesian_xyzc_table"
+solver = "householder_qr"
+seed = "neutral"

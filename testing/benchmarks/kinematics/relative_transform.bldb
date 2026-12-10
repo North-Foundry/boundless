@@ -1,0 +1,6 @@
+schema = 1
+title = "Relative moving-frame transformation"
+description = "Transforms between the bed-slinger build plate and nozzle frames."
+workload_id = "kinematics.relative_transform"
+workload_version = 1
+

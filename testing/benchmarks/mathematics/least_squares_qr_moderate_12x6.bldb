@@ -1,0 +1,11 @@
+schema = 1
+title = "Householder QR on a moderately ill-conditioned system"
+description = "Characterizes QR accuracy and timing without constructing normal equations."
+workload_id = "mathematics.least_squares"
+workload_version = 1
+
+[parameters]
+solver = "householder_qr"
+rows = 12
+columns = 6
+dataset = "moderately_ill_conditioned"

@@ -1,0 +1,6 @@
+schema = 1
+title = "Damped least-squares inverse solve"
+description = "Solves a reachable bed-slinger position target from neutral."
+workload_id = "kinematics.inverse"
+workload_version = 1
+

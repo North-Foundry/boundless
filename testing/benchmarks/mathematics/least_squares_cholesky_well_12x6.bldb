@@ -1,0 +1,11 @@
+schema = 1
+title = "Normal-equations Cholesky on a well-conditioned overdetermined system"
+description = "Measures one overdetermined dense least-squares solve with normal equations and Cholesky factorization."
+workload_id = "mathematics.least_squares"
+workload_version = 1
+
+[parameters]
+solver = "normal_equations_cholesky"
+rows = 12
+columns = 6
+dataset = "well_conditioned"

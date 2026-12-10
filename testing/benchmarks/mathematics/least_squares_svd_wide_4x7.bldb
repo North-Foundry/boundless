@@ -1,0 +1,11 @@
+schema = 1
+title = "SVD minimum-norm solution for a wide system"
+description = "Measures one underdetermined dense least-squares solve with one-sided Jacobi SVD."
+workload_id = "mathematics.least_squares"
+workload_version = 1
+
+[parameters]
+solver = "svd"
+rows = 4
+columns = 7
+dataset = "random"

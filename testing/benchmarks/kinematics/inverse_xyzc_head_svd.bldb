@@ -1,0 +1,10 @@
+schema = 1
+title = "XYZC head inverse kinematics with SVD"
+description = "Complete eccentric-tool XYZC head inverse solve using singular-value least squares."
+workload_id = "kinematics.inverse"
+workload_version = 1
+
+[parameters]
+model = "cartesian_xyzc_head"
+solver = "svd"
+seed = "neutral"

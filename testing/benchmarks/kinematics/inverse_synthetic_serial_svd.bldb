@@ -1,0 +1,10 @@
+schema = 1
+title = "Six-revolute inverse kinematics with SVD"
+description = "Complete redundant six-joint position solve using singular-value least squares."
+workload_id = "kinematics.inverse"
+workload_version = 1
+
+[parameters]
+model = "synthetic_serial_6"
+solver = "svd"
+seed = "near"

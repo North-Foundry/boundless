@@ -35,6 +35,10 @@ fn main() {
         std::env::var("TARGET").unwrap_or_default()
     );
     println!(
+        "cargo:rustc-env=BOUNDLESS_BENCHMARK_TARGET_FEATURES={}",
+        std::env::var("CARGO_CFG_TARGET_FEATURE").unwrap_or_default()
+    );
+    println!(
         "cargo:rustc-env=BOUNDLESS_BENCHMARK_PROFILE={}",
         std::env::var("PROFILE").unwrap_or_default()
     );

@@ -1,0 +1,11 @@
+schema = 1
+title = "Normal-equations Cholesky on a moderately ill-conditioned system"
+description = "Characterizes normal-equations accuracy and timing when the squared condition number is significant."
+workload_id = "mathematics.least_squares"
+workload_version = 1
+
+[parameters]
+solver = "normal_equations_cholesky"
+rows = 12
+columns = 6
+dataset = "moderately_ill_conditioned"

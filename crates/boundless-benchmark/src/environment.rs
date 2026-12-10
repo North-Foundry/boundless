@@ -18,12 +18,16 @@ pub struct Environment {
     pub kernel_version: Option<String>,
     pub architecture: Option<String>,
     pub cpu_model: Option<String>,
+    #[serde(default)]
+    pub cpu_vendor: Option<String>,
     pub logical_processors: Option<u32>,
     pub physical_cores: Option<u32>,
     pub available_memory_bytes: Option<u64>,
     pub rustc_version: Option<String>,
     pub rustc_host: Option<String>,
     pub rustc_target: Option<String>,
+    #[serde(default)]
+    pub target_features: Option<String>,
     pub build_profile: String,
     pub optimization: String,
     pub cargo_features: Vec<String>,
@@ -67,6 +71,7 @@ impl Environment {
             kernel_version: kernel_version(),
             architecture,
             cpu_model: cpu_model(),
+            cpu_vendor: cpu_vendor(),
             logical_processors: std::thread::available_parallelism()
                 .ok()
                 .and_then(|count| u32::try_from(count.get()).ok()),
@@ -75,6 +80,7 @@ impl Environment {
             rustc_version,
             rustc_host,
             rustc_target: target,
+            target_features: nonempty(env!("BOUNDLESS_BENCHMARK_TARGET_FEATURES")),
             build_profile,
             optimization,
             cargo_features,
@@ -185,6 +191,30 @@ fn cpu_model() -> Option<String> {
                 .unwrap_or_default()
                 .as_str(),
         ),
+        _ => None,
+    }
+}
+
+/**
+ * Read the CPU manufacturer when the platform exposes one.
+ */
+fn cpu_vendor() -> Option<String> {
+    match std::env::consts::OS {
+        "linux" => std::fs::read_to_string("/proc/cpuinfo")
+            .ok()
+            .and_then(|text| {
+                text.lines()
+                    .find_map(|line| line.strip_prefix("vendor_id"))
+                    .and_then(|line| line.split_once(':'))
+                    .map(|(_, value)| value.trim().to_owned())
+            }),
+        "macos" => command_output("sysctl", &["-n", "machdep.cpu.vendor"]),
+        "windows" => nonempty(
+            std::env::var("PROCESSOR_IDENTIFIER")
+                .unwrap_or_default()
+                .as_str(),
+        )
+        .and_then(|value| value.split_whitespace().next().map(str::to_owned)),
         _ => None,
     }
 }

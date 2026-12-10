@@ -1,0 +1,6 @@
+schema = 1
+title = "Rotary-head graph compilation"
+description = "Validates and compiles the rotary-head XYZC mechanical graph."
+workload_id = "kinematics.compile.rotary_head"
+workload_version = 1
+

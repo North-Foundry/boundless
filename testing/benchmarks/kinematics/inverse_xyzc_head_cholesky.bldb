@@ -1,0 +1,10 @@
+schema = 1
+title = "XYZC head inverse kinematics with Cholesky"
+description = "Complete eccentric-tool XYZC head inverse solve using normal equations and Cholesky."
+workload_id = "kinematics.inverse"
+workload_version = 1
+
+[parameters]
+model = "cartesian_xyzc_head"
+solver = "normal_equations_cholesky"
+seed = "neutral"

@@ -174,10 +174,11 @@ impl BenchmarkDefinition {
             ));
         }
         if document.workload_id.is_empty()
-            || !document
-                .workload_id
-                .chars()
-                .all(|character| character.is_ascii_lowercase() || "._-".contains(character))
+            || !document.workload_id.chars().all(|character| {
+                character.is_ascii_lowercase()
+                    || character.is_ascii_digit()
+                    || "._-".contains(character)
+            })
         {
             return Err(DefinitionError::InvalidField(format!(
                 "invalid workload identifier {:?}",

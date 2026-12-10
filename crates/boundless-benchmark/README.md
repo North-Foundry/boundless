@@ -13,6 +13,8 @@ crates never depend on it.
 - Measures the actual public Boundless APIs in a separate worker process.
 - Reports latency, throughput, allocations, timer calibration, and
   execution-budget utilization.
+- Compares mathematical least-squares implementations, complete inverse solves
+  and continuous trajectory tracking with accuracy notes.
 - Persists versioned JSON history and explicit baselines.
 - Compares checkpoint history and arbitrary base/head revisions.
 - Applies warning-only or strict regression policy.
@@ -81,6 +83,11 @@ configuration are rejected as duplicates.
 - One-shot end-to-end and simulation workloads report an operation limit and are
   repeated through independent fixtures.
 - Timer calibration is metadata; it is never subtracted from samples.
+- Mathematical solver workloads distinguish construction, workspace growth and
+  repeated solves. Isolated successful solves report zero allocations after
+  preparation; complete inverse solves include configuration and result work.
+- Trajectory workloads require zero warm-up because each fixture is a finite
+  sequence of targets seeded by the previous solution.
 
 ## History
 

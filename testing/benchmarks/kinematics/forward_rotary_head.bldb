@@ -1,0 +1,6 @@
+schema = 1
+title = "Rotary-head forward evaluation"
+description = "Evaluates every link and frame at a nontrivial XYZC configuration."
+workload_id = "kinematics.forward.rotary_head"
+workload_version = 1
+

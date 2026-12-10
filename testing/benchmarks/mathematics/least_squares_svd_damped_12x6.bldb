@@ -1,0 +1,12 @@
+schema = 1
+title = "SVD on an augmented damped system"
+description = "Measures one 12 by 6 augmented damped least-squares solve with one-sided Jacobi SVD."
+workload_id = "mathematics.least_squares"
+workload_version = 1
+
+[parameters]
+solver = "svd"
+rows = 6
+columns = 6
+dataset = "damped"
+damping = 0.1

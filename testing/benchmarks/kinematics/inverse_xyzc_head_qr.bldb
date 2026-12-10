@@ -1,0 +1,10 @@
+schema = 1
+title = "XYZC head inverse kinematics with Householder QR"
+description = "Complete eccentric-tool XYZC head inverse solve using pivoted Householder QR."
+workload_id = "kinematics.inverse"
+workload_version = 1
+
+[parameters]
+model = "cartesian_xyzc_head"
+solver = "householder_qr"
+seed = "neutral"

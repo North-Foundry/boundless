@@ -1,0 +1,15 @@
+schema = 1
+title = "Continuous six-revolute trajectory with Cholesky"
+description = "Sequential synthetic six-joint position targets using normal equations and Cholesky."
+workload_id = "kinematics.trajectory"
+workload_version = 1
+
+[parameters]
+model = "synthetic_serial_6"
+solver = "normal_equations_cholesky"
+path = "circle"
+targets = 512
+
+[measurement]
+warmup_operations = 0
+iterations = 511

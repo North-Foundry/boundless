@@ -1,0 +1,12 @@
+schema = 1
+title = "Householder QR on an augmented damped system"
+description = "Measures one 12 by 6 augmented damped least-squares solve with pivoted Householder QR."
+workload_id = "mathematics.least_squares"
+workload_version = 1
+
+[parameters]
+solver = "householder_qr"
+rows = 6
+columns = 6
+dataset = "damped"
+damping = 0.1

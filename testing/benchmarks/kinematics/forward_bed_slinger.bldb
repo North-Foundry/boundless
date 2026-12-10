@@ -1,0 +1,6 @@
+schema = 1
+title = "Bed-slinger forward evaluation"
+description = "Evaluates every link and frame at a nontrivial XYZ configuration."
+workload_id = "kinematics.forward.bed_slinger"
+workload_version = 1
+

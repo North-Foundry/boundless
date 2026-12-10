@@ -1,0 +1,6 @@
+schema = 1
+title = "Six-joint serial-chain forward evaluation"
+description = "Evaluates a synthetic six-revolute-joint chain."
+workload_id = "kinematics.forward.serial_chain_6"
+workload_version = 1
+

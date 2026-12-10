@@ -1,0 +1,11 @@
+schema = 1
+title = "Householder QR on a large rectangular system"
+description = "Measures one 64 by 32 dense least-squares solve with pivoted Householder QR."
+workload_id = "mathematics.least_squares"
+workload_version = 1
+
+[parameters]
+solver = "householder_qr"
+rows = 64
+columns = 32
+dataset = "well_conditioned"

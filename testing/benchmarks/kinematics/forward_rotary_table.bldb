@@ -1,0 +1,6 @@
+schema = 1
+title = "Rotary-table forward evaluation"
+description = "Evaluates the rotary-table topology at a nontrivial XYZC configuration."
+workload_id = "kinematics.forward.rotary_table"
+workload_version = 1
+

@@ -106,6 +106,13 @@ pub fn render_run(run: &BenchmarkRun) -> String {
                     if let Some(annotation) = &checkpoint.annotation {
                         let _ = writeln!(output, "  {}", annotation);
                     }
+                    if let Some(note) = measurement
+                        .workload
+                        .as_ref()
+                        .and_then(|details| details.note.as_deref())
+                    {
+                        let _ = writeln!(output, "  {}", compact(note, 180));
+                    }
                     if let Some(error) = &measurement.error {
                         let _ = writeln!(output, "  correctness: {error}");
                     }
@@ -321,17 +328,17 @@ pub fn render_markdown(run: &BenchmarkRun) -> String {
     for definition in &run.definitions {
         let _ = writeln!(
             output,
-            "\n## {}\n\n'{}'\n\n| Checkpoint | Commit | Status | P50 | P99 | Alloc/op |",
+            "\n## {}\n\n'{}'\n\n| Checkpoint | Commit | Status | P50 | P99 | Alloc/op | Details |",
             definition.title, definition.file
         );
-        let _ = writeln!(output, "| --- | --- | --- | ---: | ---: | ---: |");
+        let _ = writeln!(output, "| --- | --- | --- | ---: | ---: | ---: | --- |");
         for checkpoint in &definition.checkpoints {
             let commit = checkpoint
                 .resolved_commit
                 .as_deref()
                 .map(|commit| &commit[..commit.len().min(10)])
                 .unwrap_or("—");
-            let (status, p50, p99, allocations) = match &checkpoint.measurement {
+            let (status, p50, p99, allocations, details) = match &checkpoint.measurement {
                 Some(measurement) => (
                     measurement.status.as_str(),
                     measurement
@@ -352,9 +359,16 @@ pub fn render_markdown(run: &BenchmarkRun) -> String {
                             format!("{:.2}", allocations.allocations_per_operation())
                         })
                         .unwrap_or_else(|| "—".to_owned()),
+                    measurement
+                        .workload
+                        .as_ref()
+                        .and_then(|details| details.note.as_deref())
+                        .map(|note| truncate(note, 160))
+                        .unwrap_or_else(|| "—".to_owned()),
                 ),
                 None => (
                     checkpoint.status.as_str(),
+                    "—".into(),
                     "—".into(),
                     "—".into(),
                     "—".into(),
@@ -362,8 +376,8 @@ pub fn render_markdown(run: &BenchmarkRun) -> String {
             };
             let _ = writeln!(
                 output,
-                "| {} | '{}' | {} | {} | {} | {} |",
-                checkpoint.name, commit, status, p50, p99, allocations
+                "| {} | '{}' | {} | {} | {} | {} | {} |",
+                checkpoint.name, commit, status, p50, p99, allocations, details
             );
         }
     }
