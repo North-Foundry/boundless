@@ -4,6 +4,7 @@
 
 mod dense;
 mod error;
+mod least_squares;
 mod matrix3;
 mod point;
 mod quaternion;
@@ -15,6 +16,10 @@ mod vector3;
 
 pub use dense::DenseMatrix;
 pub use error::MathError;
+pub use least_squares::{
+    HouseholderQR, LeastSquaresDiagnostics, LeastSquaresSolver, LeastSquaresWorkspace,
+    NormalEquationsCholesky, SvdLeastSquares, WorkspaceRequirements,
+};
 pub use matrix3::Matrix3;
 pub use point::Point;
 pub use quaternion::UnitQuaternion;
