@@ -1,14 +1,25 @@
-//! Runtime-dimensional Euclidean vectors and affine points.
+//! Runtime-dimensional vectors, fixed-size three-dimensional rigid mathematics,
+//! dense matrices, and extensible dense least-squares solvers.
 #![forbid(unsafe_code)]
 
+mod dense;
 mod error;
+mod matrix3;
 mod point;
+mod quaternion;
 mod scalar;
 mod tolerance;
+mod transform3;
 mod vector;
+mod vector3;
 
+pub use dense::DenseMatrix;
 pub use error::MathError;
+pub use matrix3::Matrix3;
 pub use point::Point;
+pub use quaternion::UnitQuaternion;
 pub use scalar::{Scalar, interpolate_component};
 pub use tolerance::Tolerance;
+pub use transform3::Transform3;
 pub use vector::Vector;
+pub use vector3::Vector3;
