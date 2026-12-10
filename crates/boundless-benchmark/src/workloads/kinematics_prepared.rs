@@ -19,6 +19,79 @@ use crate::registry::{
     WorkloadSettings,
 };
 
+/// Setup path exercised by the prepared inverse setup workload.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum SetupOperation {
+    Combined,
+    WorkspaceConstruction,
+    WorkspacePrepare,
+    SolutionPrepare,
+}
+
+impl SetupOperation {
+    /**
+     * Parse one stable setup operation identifier.
+     */
+    fn parse(value: &str) -> Result<Self, BenchmarkError> {
+        match value {
+            "combined" => Ok(Self::Combined),
+            "workspace_construction" => Ok(Self::WorkspaceConstruction),
+            "workspace_prepare" => Ok(Self::WorkspacePrepare),
+            "solution_prepare" => Ok(Self::SolutionPrepare),
+            other => Err(BenchmarkError::new(format!(
+                "unsupported setup operation {other:?}"
+            ))),
+        }
+    }
+
+    /**
+     * Return the stable identifier used by definitions.
+     */
+    fn identifier(self) -> &'static str {
+        match self {
+            Self::Combined => "combined",
+            Self::WorkspaceConstruction => "workspace_construction",
+            Self::WorkspacePrepare => "workspace_prepare",
+            Self::SolutionPrepare => "solution_prepare",
+        }
+    }
+}
+
+/// Prepared inverse path exercised by the prepared inverse workload.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum PreparedOperation {
+    Solve,
+    TargetUpdate,
+    SeedUpdate,
+}
+
+impl PreparedOperation {
+    /**
+     * Parse one stable prepared operation identifier.
+     */
+    fn parse(value: &str) -> Result<Self, BenchmarkError> {
+        match value {
+            "solve" => Ok(Self::Solve),
+            "target_update" => Ok(Self::TargetUpdate),
+            "seed_update" => Ok(Self::SeedUpdate),
+            other => Err(BenchmarkError::new(format!(
+                "unsupported prepared operation {other:?}"
+            ))),
+        }
+    }
+
+    /**
+     * Return the stable identifier used by definitions.
+     */
+    fn identifier(self) -> &'static str {
+        match self {
+            Self::Solve => "solve",
+            Self::TargetUpdate => "target_update",
+            Self::SeedUpdate => "seed_update",
+        }
+    }
+}
+
 /// Registered prepared inverse-kinematics workload.
 pub struct PreparedInverseWorkload {
     descriptor: WorkloadDescriptor,
@@ -47,6 +120,7 @@ impl PreparedInverseSetupWorkload {
                     ParameterSpec::optional("path", ParameterKind::Text),
                     ParameterSpec::required("targets", ParameterKind::Integer),
                     ParameterSpec::optional("tolerance", ParameterKind::Float),
+                    ParameterSpec::optional("operation", ParameterKind::Text),
                 ],
             ),
         }
@@ -71,6 +145,7 @@ impl PreparedInverseWorkload {
                     ParameterSpec::optional("path", ParameterKind::Text),
                     ParameterSpec::required("targets", ParameterKind::Integer),
                     ParameterSpec::optional("tolerance", ParameterKind::Float),
+                    ParameterSpec::optional("operation", ParameterKind::Text),
                 ],
             ),
         }
@@ -112,6 +187,7 @@ impl BenchmarkWorkload for PreparedInverseWorkload {
                 "tolerance must be finite and nonnegative",
             ));
         }
+        let operation = PreparedOperation::parse(parameters.text("operation").unwrap_or("solve"))?;
         let (compiled, tasks, _expected_step) = build_trajectory(model, path, targets)?;
         if tasks.len() < 2 {
             return Err(BenchmarkError::new(
@@ -119,6 +195,13 @@ impl BenchmarkWorkload for PreparedInverseWorkload {
             ));
         }
         let neutral = compiled.neutral_configuration().map_err(kinematics_error)?;
+        let mut alternate_coordinates = neutral.coordinates().to_vec();
+        for (index, coordinate) in alternate_coordinates.iter_mut().enumerate() {
+            *coordinate += 0.01 * (index as Scalar + 1.0);
+        }
+        let alternate_seed =
+            KinematicConfiguration::from_coordinates(&compiled, alternate_coordinates)
+                .map_err(kinematics_error)?;
         let problem =
             KinematicProblem::new_shared(compiled.clone(), Arc::clone(&tasks[0]), neutral.clone())
                 .map_err(kinematics_error)?;
@@ -135,15 +218,19 @@ impl BenchmarkWorkload for PreparedInverseWorkload {
             workspace,
             solution,
             seed: neutral,
+            alternate_seed,
             index: 0,
             solved: 0,
             failed: 0,
+            target_updates: 0,
+            seed_updates: 0,
             iterations_total: 0,
             maximum_iterations: 0,
             maximum_residual: 0.0,
             model,
             path,
             solver_choice,
+            operation,
         }))
     }
 }
@@ -183,6 +270,7 @@ impl BenchmarkWorkload for PreparedInverseSetupWorkload {
                 "tolerance must be finite and nonnegative",
             ));
         }
+        let operation = SetupOperation::parse(parameters.text("operation").unwrap_or("combined"))?;
         let (compiled, tasks, _expected_step) = build_trajectory(model, path, targets)?;
         let neutral = compiled.neutral_configuration().map_err(kinematics_error)?;
         let problem =
@@ -195,6 +283,7 @@ impl BenchmarkWorkload for PreparedInverseSetupWorkload {
             model,
             path,
             solver_choice,
+            operation,
         }))
     }
 }
@@ -207,6 +296,7 @@ struct PreparedInverseSetup {
     model: ModelChoice,
     path: PathChoice,
     solver_choice: SolverChoice,
+    operation: SetupOperation,
 }
 
 impl PreparedWorkload for PreparedInverseSetup {
@@ -214,13 +304,33 @@ impl PreparedWorkload for PreparedInverseSetup {
      * Execute one fresh workspace and output preparation.
      */
     fn operation(&mut self) -> Result<(), BenchmarkError> {
-        let mut workspace =
-            SolverWorkspace::new(self.compiled.clone()).map_err(kinematics_error)?;
-        let mut output = KinematicSolution::invalid();
-        DampedLeastSquares::from_linear_solver(self.solver.as_ref())
-            .prepare(&self.problem, &mut workspace, &mut output)
-            .map_err(kinematics_error)?;
-        std::hint::black_box(workspace.is_prepared());
+        match self.operation {
+            SetupOperation::Combined => {
+                let mut workspace =
+                    SolverWorkspace::new(self.compiled.clone()).map_err(kinematics_error)?;
+                let mut output = KinematicSolution::invalid();
+                DampedLeastSquares::from_linear_solver(self.solver.as_ref())
+                    .prepare(&self.problem, &mut workspace, &mut output)
+                    .map_err(kinematics_error)?;
+                std::hint::black_box(workspace.is_prepared());
+            }
+            SetupOperation::WorkspaceConstruction => {
+                let workspace =
+                    SolverWorkspace::new(self.compiled.clone()).map_err(kinematics_error)?;
+                std::hint::black_box(workspace.is_prepared());
+            }
+            SetupOperation::WorkspacePrepare => {
+                let mut workspace =
+                    SolverWorkspace::new(self.compiled.clone()).map_err(kinematics_error)?;
+                workspace.prepare(&self.problem).map_err(kinematics_error)?;
+                std::hint::black_box(workspace.is_prepared());
+            }
+            SetupOperation::SolutionPrepare => {
+                let mut output = KinematicSolution::invalid();
+                output.prepare(&self.problem).map_err(kinematics_error)?;
+                std::hint::black_box(output.is_prepared_for(&self.problem));
+            }
+        }
         Ok(())
     }
 
@@ -228,14 +338,33 @@ impl PreparedWorkload for PreparedInverseSetup {
      * Verify the prepared workspace reports a complete preparation.
      */
     fn verify(&self) -> Result<(), BenchmarkError> {
-        let mut workspace =
-            SolverWorkspace::new(self.compiled.clone()).map_err(kinematics_error)?;
-        let mut output = KinematicSolution::invalid();
-        DampedLeastSquares::from_linear_solver(self.solver.as_ref())
-            .prepare(&self.problem, &mut workspace, &mut output)
-            .map_err(kinematics_error)?;
-        if !workspace.is_prepared() {
-            return Err(BenchmarkError::new("workspace did not report preparation"));
+        match self.operation {
+            SetupOperation::Combined | SetupOperation::WorkspacePrepare => {
+                let mut workspace =
+                    SolverWorkspace::new(self.compiled.clone()).map_err(kinematics_error)?;
+                workspace.prepare(&self.problem).map_err(kinematics_error)?;
+                if !workspace.is_prepared() {
+                    return Err(BenchmarkError::new("workspace did not report preparation"));
+                }
+            }
+            SetupOperation::WorkspaceConstruction => {
+                let workspace =
+                    SolverWorkspace::new(self.compiled.clone()).map_err(kinematics_error)?;
+                if workspace.is_prepared() {
+                    return Err(BenchmarkError::new(
+                        "fresh workspace unexpectedly reported preparation",
+                    ));
+                }
+            }
+            SetupOperation::SolutionPrepare => {
+                let mut output = KinematicSolution::invalid();
+                output.prepare(&self.problem).map_err(kinematics_error)?;
+                if !output.is_prepared_for(&self.problem) {
+                    return Err(BenchmarkError::new(
+                        "solution output did not report prepared storage",
+                    ));
+                }
+            }
         }
         Ok(())
     }
@@ -246,7 +375,8 @@ impl PreparedWorkload for PreparedInverseSetup {
     fn details(&self) -> Option<WorkloadDetails> {
         Some(WorkloadDetails {
             note: Some(format!(
-                "operation=preparation model={} path={} solver={}",
+                "operation={} model={} path={} solver={}",
+                self.operation.identifier(),
                 self.model.identifier(),
                 self.path.identifier(),
                 self.solver_choice.identifier(),
@@ -266,15 +396,19 @@ struct PreparedInverse {
     workspace: SolverWorkspace,
     solution: KinematicSolution,
     seed: KinematicConfiguration,
+    alternate_seed: KinematicConfiguration,
     index: usize,
     solved: u64,
     failed: u64,
+    target_updates: u64,
+    seed_updates: u64,
     iterations_total: u64,
     maximum_iterations: u64,
     maximum_residual: Scalar,
     model: ModelChoice,
     path: PathChoice,
     solver_choice: SolverChoice,
+    operation: PreparedOperation,
 }
 
 impl PreparedWorkload for PreparedInverse {
@@ -282,6 +416,28 @@ impl PreparedWorkload for PreparedInverse {
      * Execute one prepared solve with a compatible target and seed update.
      */
     fn operation(&mut self) -> Result<(), BenchmarkError> {
+        match self.operation {
+            PreparedOperation::TargetUpdate => {
+                let task = self
+                    .tasks
+                    .get(self.index)
+                    .ok_or_else(|| BenchmarkError::new("trajectory exhausted"))?;
+                self.problem
+                    .set_task_shared(Arc::clone(task))
+                    .map_err(kinematics_error)?;
+                self.index = (self.index + 1) % self.tasks.len();
+                self.target_updates += 1;
+                return Ok(());
+            }
+            PreparedOperation::SeedUpdate => {
+                self.problem
+                    .set_seed(&self.alternate_seed)
+                    .map_err(kinematics_error)?;
+                self.seed_updates += 1;
+                return Ok(());
+            }
+            PreparedOperation::Solve => {}
+        }
         self.problem
             .set_seed(&self.seed)
             .map_err(kinematics_error)?;
@@ -330,14 +486,29 @@ impl PreparedWorkload for PreparedInverse {
      * Require every executed target to converge with a small residual.
      */
     fn verify(&self) -> Result<(), BenchmarkError> {
-        if self.solved == 0 {
-            return Err(BenchmarkError::new("no prepared target was solved"));
-        }
         if self.failed > 0 {
             return Err(BenchmarkError::new(format!(
-                "{} prepared targets failed",
+                "{} prepared operations failed",
                 self.failed
             )));
+        }
+        match self.operation {
+            PreparedOperation::TargetUpdate => {
+                if self.target_updates == 0 {
+                    return Err(BenchmarkError::new("no target update was executed"));
+                }
+                return Ok(());
+            }
+            PreparedOperation::SeedUpdate => {
+                if self.seed_updates == 0 {
+                    return Err(BenchmarkError::new("no seed update was executed"));
+                }
+                return Ok(());
+            }
+            PreparedOperation::Solve => {}
+        }
+        if self.solved == 0 {
+            return Err(BenchmarkError::new("no prepared target was solved"));
         }
         if self.maximum_residual > 1e-5 {
             return Err(BenchmarkError::new(format!(
@@ -355,13 +526,16 @@ impl PreparedWorkload for PreparedInverse {
         let diagnostics = self.solution.diagnostics();
         Some(WorkloadDetails {
             note: Some(format!(
-                "model={} path={} solver={} targets={} solved={} failed={} iterations_total={} mean_iterations={:.3} max_iterations={} max_residual={:.6e}",
+                "operation={} model={} path={} solver={} targets={} solved={} failed={} target_updates={} seed_updates={} iterations_total={} mean_iterations={:.3} max_iterations={} max_residual={:.6e}",
+                self.operation.identifier(),
                 self.model.identifier(),
                 self.path.identifier(),
                 self.solver_choice.identifier(),
                 self.tasks.len(),
                 self.solved,
                 self.failed,
+                self.target_updates,
+                self.seed_updates,
                 self.iterations_total,
                 self.iterations_total as f64 / self.solved.max(1) as f64,
                 self.maximum_iterations,
@@ -501,6 +675,41 @@ mod tests {
             prepared.operation().expect("operation");
             prepared.verify().expect("verify");
             assert!(prepared.details().is_some());
+        }
+    }
+
+    /**
+     * Verify every isolated setup path and prepared update path.
+     */
+    #[test]
+    fn setup_and_update_operations_execute() {
+        let workload = PreparedInverseSetupWorkload::new();
+        let settings = settings();
+        for operation in [
+            "workspace_construction",
+            "workspace_prepare",
+            "solution_prepare",
+            "combined",
+        ] {
+            let mut parameters = parameters("bed_slinger", "svd", "straight");
+            parameters.insert("operation", operation);
+            let mut prepared = workload
+                .prepare(&parameters, &settings)
+                .expect("setup prepare");
+            prepared.operation().expect("setup operation");
+            prepared.verify().expect("setup verify");
+        }
+        let workload = PreparedInverseWorkload::new();
+        for operation in ["target_update", "seed_update"] {
+            let mut parameters = parameters("bed_slinger", "svd", "straight");
+            parameters.insert("operation", operation);
+            let mut prepared = workload
+                .prepare(&parameters, &settings)
+                .expect("update prepare");
+            for _ in 0..3 {
+                prepared.operation().expect("update operation");
+            }
+            prepared.verify().expect("update verify");
         }
     }
 }

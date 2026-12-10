@@ -137,9 +137,15 @@ compatible target and seed update. Initial allocation is excluded. Latency and
 allocation mode are reported separately.
 
 `kinematics.prepared_inverse_setup` isolates the other half of the lifecycle:
-one fresh workspace and output preparation per operation, without a solve. Its
-allocation measurements describe setup cost and are not combined with prepared
-solve latency.
+one preparation path per operation, without a solve. Its `operation` parameter
+selects `workspace_construction`, `workspace_prepare`, `solution_prepare` or
+`combined`. Allocation measurements describe setup cost and are not combined
+with prepared solve latency.
+
+The `kinematics.prepared_inverse` workload also accepts `operation =
+"target_update"` or `"seed_update"` to measure compatible state updates alone.
+The default `solve` mode measures the update and complete prepared solve
+together. This keeps update cost, solve latency and setup cost distinguishable.
 
 ## Benchmark definitions
 
