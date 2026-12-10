@@ -48,12 +48,15 @@ fn every_definition_prepares_and_executes_once() {
         let mut prepared = workload
             .prepare(&definition.parameters, &resolved.settings)
             .unwrap_or_else(|error| panic!("{} cannot prepare: {error}", discovered.display_path));
-        prepared.operation().unwrap_or_else(|error| {
-            panic!(
-                "{} failed its measured operation: {error}",
-                discovered.display_path
-            )
-        });
+        let operations = prepared.operation_limit().unwrap_or(1).max(1);
+        for _ in 0..operations {
+            prepared.operation().unwrap_or_else(|error| {
+                panic!(
+                    "{} failed its measured operation: {error}",
+                    discovered.display_path
+                )
+            });
+        }
         prepared.verify().unwrap_or_else(|error| {
             panic!(
                 "{} failed correctness verification: {error}",
