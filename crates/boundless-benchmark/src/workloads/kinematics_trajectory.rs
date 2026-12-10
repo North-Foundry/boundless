@@ -304,6 +304,13 @@ impl PreparedWorkload for PreparedTrajectory {
                 self.failed
             )));
         }
+        let required = (self.tasks.len() - 1) as u64;
+        if self.solved != required {
+            return Err(BenchmarkError::new(format!(
+                "trajectory executed {} of {required} required targets",
+                self.solved
+            )));
+        }
         if self.max_residual > 1e-5 {
             return Err(BenchmarkError::new(format!(
                 "maximum trajectory residual {} exceeds the benchmark tolerance",

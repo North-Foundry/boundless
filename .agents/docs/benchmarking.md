@@ -122,6 +122,9 @@ workspace, output, target handles and seed storage are prepared before timing;
 each operation replaces a compatible task handle, copies the warm-start seed,
 and calls `solve_into`. Allocation mode reports zero allocations per operation
 for the tested reference-model trajectories and all three mathematical solvers.
+Verification requires every declared target to execute; a truncated sequence or
+any failed target fails the workload instead of reporting a successful partial
+trajectory.
 
 `kinematics.prepared_inverse` isolates the prepared path directly. Parameters
 select a model, mathematical solver, trajectory-shaped target sequence and
