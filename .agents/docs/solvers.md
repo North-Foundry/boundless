@@ -290,8 +290,16 @@ sweeps where available. Allocation mode verifies the mathematical solve path.
   rank through Cholesky alone.
 - QR with column pivoting improves rank identification but is not a full
   rank-revealing decomposition in the sense of SVD.
+- Compact Householder reflectors can overflow while transforming an extreme
+  finite right-hand side even when the exact solution is representable. The
+  solver reports `NonFiniteResult` and preserves the output; it does not publish
+  a silently incorrect solution.
 - SVD truncation changes the effective problem. The threshold is a numerical
   policy, not a statement that truncated directions are exactly zero.
+- SVD normalization uses one common power-of-two scale. Columns separated by
+  more than the binary64 exponent range can lose a representable direction; a
+  zero rank threshold then reports `NumericalFailure` rather than truncating it
+  silently.
 - A successful least-squares solve does not guarantee kinematic convergence,
   uniqueness, avoidance of singularities, or satisfaction of hard constraints.
 - Benchmark timings describe the measured environment. They are not hard

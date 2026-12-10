@@ -1,6 +1,6 @@
 use boundless_math::{
-    DenseMatrix, LeastSquaresDiagnostics, LeastSquaresSolver, LeastSquaresWorkspace, MathError,
-    Scalar, SvdLeastSquares,
+    DenseMatrix, HouseholderQR, LeastSquaresDiagnostics, LeastSquaresSolver, LeastSquaresWorkspace,
+    MathError, NormalEquationsCholesky, Scalar, SvdLeastSquares,
 };
 
 /** Solve one problem with a fresh workspace and caller-provided output. */
@@ -159,5 +159,36 @@ fn svd_zero_rhs_with_scaled_matrix() {
         let diagnostics = solve(&solver, &matrix, &[0.0, 0.0], &mut output).expect("solve");
         assert_eq!(output, [0.0, 0.0]);
         assert_eq!(diagnostics.residual_norm, 0.0);
+    }
+}
+
+/** Verify large finite right-hand sides remain solvable with zero residual. */
+#[test]
+fn large_right_hand_sides_are_solved_without_overflow() {
+    let matrix = DenseMatrix::new(2, 2, vec![1.0, 0.0, 0.0, 1.0]).expect("matrix");
+    let rhs = [1e308, -1e308];
+    for solver in [
+        &NormalEquationsCholesky::new() as &dyn LeastSquaresSolver,
+        &SvdLeastSquares::new(),
+    ] {
+        let mut output = [0.0; 2];
+        let diagnostics = solve(solver, &matrix, &rhs, &mut output).expect("large rhs");
+        assert_eq!(output, rhs);
+        assert_eq!(diagnostics.residual_norm, 0.0);
+    }
+    // The compact Householder transformation can overflow while eliminating
+    // an already representable extreme right-hand side. It must fail explicitly
+    // and preserve the caller's output instead of publishing a wrong solution.
+    let mut output = [7.0, 8.0];
+    let result = solve(&HouseholderQR::new(), &matrix, &rhs, &mut output);
+    match result {
+        Ok(diagnostics) => {
+            assert_eq!(output, rhs);
+            assert_eq!(diagnostics.residual_norm, 0.0);
+        }
+        Err(error) => {
+            assert_eq!(error, MathError::NonFiniteResult);
+            assert_eq!(output, [7.0, 8.0]);
+        }
     }
 }
