@@ -11,6 +11,91 @@ use boundless_kinematics::solvers::{
 use boundless_kinematics::tasks::PositionTask;
 use boundless_kinematics::{KinematicsError, MathError, Scalar, Transform3, Vector3};
 
+/** An external single-column least-squares solver using public workspace storage. */
+struct ExternalWorkspaceSolver;
+
+impl LeastSquaresSolver for ExternalWorkspaceSolver {
+    /**
+     * Require one scalar triple and one index for a single-column system.
+     */
+    fn workspace_requirements(
+        &self,
+        rows: usize,
+        columns: usize,
+    ) -> Result<WorkspaceRequirements, MathError> {
+        if rows == 0 {
+            return Err(MathError::InvalidDimension);
+        }
+        if columns != 1 {
+            return Err(MathError::UnsupportedSystemShape { rows, columns });
+        }
+        Ok(WorkspaceRequirements::new(3, 1))
+    }
+
+    /**
+     * Solve a general single-column least-squares problem with scaled sums.
+     */
+    fn solve(
+        &self,
+        matrix: &boundless_kinematics::DenseMatrix,
+        right_hand_side: &[Scalar],
+        output: &mut [Scalar],
+        workspace: &mut LeastSquaresWorkspace,
+    ) -> Result<LeastSquaresDiagnostics, MathError> {
+        let rows = matrix.rows();
+        if matrix.columns() != 1 {
+            return Err(MathError::UnsupportedSystemShape {
+                rows,
+                columns: matrix.columns(),
+            });
+        }
+        if right_hand_side.len() != rows || output.len() != 1 {
+            return Err(MathError::DimensionMismatch {
+                expected: rows,
+                actual: right_hand_side.len(),
+            });
+        }
+        let (scalars, indices) = workspace.split_mut(3, 1)?;
+        let maximum = (0..rows)
+            .map(|row| matrix.value(row, 0).expect("entry").abs())
+            .fold(0.0 as Scalar, Scalar::max);
+        if maximum == 0.0 {
+            return Err(MathError::RankDeficientSystem {
+                rank: 0,
+                columns: 1,
+            });
+        }
+        let rhs_scale = right_hand_side
+            .iter()
+            .fold(0.0 as Scalar, |maximum, value| maximum.max(value.abs()));
+        let mut sum = 0.0;
+        let mut dot = 0.0;
+        for (row, rhs_value) in right_hand_side.iter().enumerate() {
+            let value = matrix.value(row, 0).expect("entry") / maximum;
+            sum = value.mul_add(value, sum);
+            if rhs_scale > 0.0 {
+                dot = value.mul_add(*rhs_value / rhs_scale, dot);
+            }
+        }
+        if sum == 0.0 {
+            return Err(MathError::RankDeficientSystem {
+                rank: 0,
+                columns: 1,
+            });
+        }
+        let solution = (dot / sum) * (rhs_scale / maximum);
+        if !solution.is_finite() {
+            return Err(MathError::NonFiniteResult);
+        }
+        scalars[0] = maximum;
+        scalars[1] = sum;
+        scalars[2] = dot;
+        indices[0] = 0;
+        output[0] = solution;
+        Ok(LeastSquaresDiagnostics::new(0.0))
+    }
+}
+
 /** Solve one problem with an explicit mathematical implementation. */
 fn solve_with<S: LeastSquaresSolver>(
     solver: S,
@@ -438,4 +523,15 @@ fn workspace_reuse_across_consecutive_targets() {
         let second = solve_with(solver, &second_problem, &mut workspace).expect("second");
         assert_converged("reuse second", &second);
     }
+}
+
+/** Verify that an external workspace solver can drive bounded inverse solving. */
+#[test]
+fn external_workspace_solver_participates() {
+    let problem = prismatic_problem(10.0);
+    let mut workspace = workspace(&problem);
+    let solution = solve_with(ExternalWorkspaceSolver, &problem, &mut workspace)
+        .expect("external workspace solver");
+    assert_converged("external workspace solver", &solution);
+    assert!(solution.iterations() > 0);
 }

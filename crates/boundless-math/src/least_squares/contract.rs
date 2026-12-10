@@ -35,7 +35,9 @@ impl WorkspaceRequirements {
 /// Solvers interpret the scalar and index buffers according to their own
 /// documented layout. A workspace may be reused for smaller problems and by
 /// multiple independent solver instances, but it must not be shared mutably
-/// between concurrent solves.
+/// between concurrent solves. The caller owns the workspace: capacity only
+/// changes through [`LeastSquaresWorkspace::reserve`], and solvers receive
+/// checked prefixes without access to the underlying vector capacities.
 #[derive(Clone, Debug, Default)]
 pub struct LeastSquaresWorkspace {
     scalars: Vec<Scalar>,
@@ -100,10 +102,18 @@ impl LeastSquaresWorkspace {
     }
 
     /**
-     * Split the workspace into the requested prefixes, rejecting insufficient
-     * capacity with a typed error instead of resizing.
+     * Split the workspace into the requested mutable scalar and index
+     * prefixes.
+     *
+     * This is the public mutation mechanism for external solver
+     * implementations. The requested prefixes must fit the prepared capacity;
+     * insufficient capacity reports [`MathError::InsufficientWorkspace`]
+     * without allocating or resizing. The returned slices borrow disjoint
+     * storage for the duration of the borrow, and unused capacity is not
+     * exposed mutably, so implementations cannot change the workspace
+     * capacities or deallocate storage.
      */
-    pub(crate) fn split_mut(
+    pub fn split_mut(
         &mut self,
         scalars: usize,
         indices: usize,
