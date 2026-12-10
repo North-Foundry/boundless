@@ -132,6 +132,11 @@ integration, limits, backtracking, convergence and output publication with a
 compatible target and seed update. Initial allocation is excluded. Latency and
 allocation mode are reported separately.
 
+`kinematics.prepared_inverse_setup` isolates the other half of the lifecycle:
+one fresh workspace and output preparation per operation, without a solve. Its
+allocation measurements describe setup cost and are not combined with prepared
+solve latency.
+
 ## Benchmark definitions
 
 Definitions live under `testing/benchmarks/` and use the `.bldb` extension.
