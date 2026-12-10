@@ -157,7 +157,7 @@ fn exercise(
     first: Arc<dyn KinematicTask>,
     second: Arc<dyn KinematicTask>,
     solver: &dyn LeastSquaresSolver,
-) {
+) -> usize {
     let (mut problem, first_handle, alternate_seed) = problem_pair(&compiled, first);
     let mut workspace = SolverWorkspace::new(compiled).expect("workspace");
     let mut output = KinematicSolution::invalid();
@@ -179,9 +179,14 @@ fn exercise(
     assert_eq!(status, SolutionStatus::Converged, "{label}");
     black_box(output.configuration().expect("configuration"));
     assert_allocation_free(&format!("{label} prepared solve"), activity);
+    let iterations = output.iterations();
+
+    let ((), activity) = measure(|| {
+        problem.set_seed(&alternate_seed).expect("seed update");
+    });
+    assert_allocation_free(&format!("{label} seed update"), activity);
 
     let (result, activity) = measure(|| {
-        problem.set_seed(&alternate_seed).expect("seed update");
         DampedLeastSquares::from_linear_solver(solver).solve_into(
             &problem,
             &mut workspace,
@@ -190,12 +195,16 @@ fn exercise(
     });
     result.expect("seed-updated solve");
     assert_eq!(output.status(), SolutionStatus::Converged, "{label} seed");
-    assert_allocation_free(&format!("{label} seed update"), activity);
+    assert_allocation_free(&format!("{label} seed-updated solve"), activity);
 
-    let (result, activity) = measure(|| {
+    let ((), activity) = measure(|| {
         problem
             .set_task_shared(second.clone())
             .expect("target update");
+    });
+    assert_allocation_free(&format!("{label} target update"), activity);
+
+    let (result, activity) = measure(|| {
         DampedLeastSquares::from_linear_solver(solver).solve_into(
             &problem,
             &mut workspace,
@@ -206,7 +215,8 @@ fn exercise(
     // target must still converge.
     result.expect("target-updated solve");
     assert_eq!(output.status(), SolutionStatus::Converged, "{label} target");
-    assert_allocation_free(&format!("{label} target update"), activity);
+    assert_allocation_free(&format!("{label} target-updated solve"), activity);
+    iterations
 }
 
 /** Verify zero heap activity for prepared first-party configurations. */
@@ -272,34 +282,39 @@ fn prepared_inverse_execution_is_allocation_free() {
     let chain_first_task: Arc<dyn KinematicTask> = Arc::new(PositionTask::new(tcp, chain_target));
     let chain_second_task: Arc<dyn KinematicTask> = Arc::new(PositionTask::new(tcp, chain_second));
 
+    let mut maximum_iterations = 0;
     for (solver_name, solver) in &solvers {
-        exercise(
+        maximum_iterations = maximum_iterations.max(exercise(
             &format!("head {solver_name}"),
             head_compiled.clone(),
             head_first_task.clone(),
             head_second_task.clone(),
             solver.as_ref(),
-        );
-        exercise(
+        ));
+        maximum_iterations = maximum_iterations.max(exercise(
             &format!("table {solver_name}"),
             table_compiled.clone(),
             table_first_task.clone(),
             table_second_task.clone(),
             solver.as_ref(),
-        );
-        exercise(
+        ));
+        maximum_iterations = maximum_iterations.max(exercise(
             &format!("bed {solver_name}"),
             bed_compiled.clone(),
             bed_first_task.clone(),
             bed_second_task.clone(),
             solver.as_ref(),
-        );
-        exercise(
+        ));
+        maximum_iterations = maximum_iterations.max(exercise(
             &format!("chain {solver_name}"),
             chain_compiled.clone(),
             chain_first_task.clone(),
             chain_second_task.clone(),
             solver.as_ref(),
-        );
+        ));
     }
+    assert!(
+        maximum_iterations > 1,
+        "the allocation fixture must exercise multi-iteration targets"
+    );
 }
