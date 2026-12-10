@@ -211,7 +211,10 @@ impl<S: LeastSquaresSolver> KinematicSolver for DampedLeastSquares<S> {
                 ) {
                     Ok(()) => Ok(()),
                     Err(error) => {
-                        output.mark_invalid(SolutionStatus::NumericalFailure);
+                        output.mark_invalid_with_diagnostics(
+                            SolutionStatus::NumericalFailure,
+                            mathematical_diagnostics,
+                        );
                         Err(error)
                     }
                 };
@@ -220,7 +223,10 @@ impl<S: LeastSquaresSolver> KinematicSolver for DampedLeastSquares<S> {
                 let residual = match residual_norm(&workspace.residual) {
                     Ok(residual) => residual,
                     Err(error) => {
-                        output.mark_invalid(SolutionStatus::NumericalFailure);
+                        output.mark_invalid_with_diagnostics(
+                            SolutionStatus::NumericalFailure,
+                            mathematical_diagnostics,
+                        );
                         return Err(error);
                     }
                 };
@@ -243,14 +249,20 @@ impl<S: LeastSquaresSolver> KinematicSolver for DampedLeastSquares<S> {
             }
             iterations += 1;
             if let Err(error) = compute_jacobian(problem, workspace) {
-                output.mark_invalid(SolutionStatus::NumericalFailure);
+                output.mark_invalid_with_diagnostics(
+                    SolutionStatus::NumericalFailure,
+                    mathematical_diagnostics,
+                );
                 return Err(error);
             }
             let step_diagnostics = match solve_damped_step(problem, workspace, &self.linear_solver)
             {
                 Ok(diagnostics) => diagnostics,
                 Err(error) => {
-                    output.mark_invalid(SolutionStatus::NumericalFailure);
+                    output.mark_invalid_with_diagnostics(
+                        SolutionStatus::NumericalFailure,
+                        mathematical_diagnostics,
+                    );
                     return Err(error);
                 }
             };
@@ -259,7 +271,10 @@ impl<S: LeastSquaresSolver> KinematicSolver for DampedLeastSquares<S> {
                 match scaled_objective(&workspace.residual, problem.task().residual_scaling()) {
                     Ok(objective) => objective,
                     Err(error) => {
-                        output.mark_invalid(SolutionStatus::NumericalFailure);
+                        output.mark_invalid_with_diagnostics(
+                            SolutionStatus::NumericalFailure,
+                            mathematical_diagnostics,
+                        );
                         return Err(error);
                     }
                 };
@@ -278,7 +293,10 @@ impl<S: LeastSquaresSolver> KinematicSolver for DampedLeastSquares<S> {
                     .candidate
                     .prepare_evaluation_copy(&workspace.current)
                 {
-                    output.mark_invalid(SolutionStatus::NumericalFailure);
+                    output.mark_invalid_with_diagnostics(
+                        SolutionStatus::NumericalFailure,
+                        mathematical_diagnostics,
+                    );
                     return Err(error);
                 }
                 if let Err(error) = workspace
@@ -326,13 +344,16 @@ impl<S: LeastSquaresSolver> KinematicSolver for DampedLeastSquares<S> {
                         }
                         _ => SolutionStatus::NumericalFailure,
                     };
-                    output.mark_invalid(status);
+                    output.mark_invalid_with_diagnostics(status, mathematical_diagnostics);
                     return Err(error);
                 }
                 let residual = match residual_norm(&workspace.residual) {
                     Ok(residual) => residual,
                     Err(error) => {
-                        output.mark_invalid(SolutionStatus::NumericalFailure);
+                        output.mark_invalid_with_diagnostics(
+                            SolutionStatus::NumericalFailure,
+                            mathematical_diagnostics,
+                        );
                         return Err(error);
                     }
                 };

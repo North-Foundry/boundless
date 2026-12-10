@@ -217,6 +217,9 @@ solve counters. The augmented matrix is `[J; lambda*I]`; its rank and
 conditioning are not the undamped Jacobian's rank and conditioning. Optional
 undamped Jacobian analysis has a separate `JacobianDiagnostics` extension point
 and is not calculated on every iteration by default.
+If a later iteration fails, diagnostics from earlier successful mathematical
+solves remain available on the failure result while the configuration remains
+invalid.
 
 `SolverWorkspace` owns reusable configurations, runtimes, Jacobian buffers, the
 augmented matrix, its right-hand side, the mathematical workspace, step storage,

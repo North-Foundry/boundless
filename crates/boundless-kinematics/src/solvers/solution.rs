@@ -280,6 +280,19 @@ impl KinematicSolution {
     }
 
     /**
+     * Mark an invalid result while retaining mathematical observations from
+     * earlier successful iterations.
+     */
+    pub(crate) fn mark_invalid_with_diagnostics(
+        &mut self,
+        status: SolutionStatus,
+        diagnostics: KinematicDiagnostics,
+    ) {
+        self.mark_invalid(status);
+        self.diagnostics = diagnostics;
+    }
+
+    /**
      * Publish one completed outcome into prepared storage.
      *
      * A successful configuration is copied into the retained configuration

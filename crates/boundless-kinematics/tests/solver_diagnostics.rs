@@ -1,9 +1,11 @@
+use std::sync::atomic::{AtomicUsize, Ordering};
+
 use boundless_kinematics::graph::KinematicGraphBuilder;
 use boundless_kinematics::joints::{PrismaticJoint, RevoluteJoint};
 use boundless_kinematics::solvers::{
     DampedLeastSquares, KinematicSolver, LeastSquaresDiagnostics, LeastSquaresSolver,
-    LeastSquaresWorkspace, NormalEquationsCholesky, SolutionStatus, SolverWorkspace,
-    SvdLeastSquares, WorkspaceRequirements,
+    LeastSquaresWorkspace, NormalEquationsCholesky, SolutionStatus, SolverSettings,
+    SolverWorkspace, SvdLeastSquares, WorkspaceRequirements,
 };
 use boundless_kinematics::tasks::PositionTask;
 use boundless_kinematics::{KinematicsError, MathError, Scalar, Transform3, Vector3};
@@ -74,8 +76,60 @@ impl LeastSquaresSolver for NonFiniteStepSolver {
     }
 }
 
+/** A solver that succeeds once and then reports a mathematical failure. */
+struct FailAfterFirstSolver {
+    calls: AtomicUsize,
+}
+
+impl FailAfterFirstSolver {
+    /**
+     * Create a solver whose first call delegates successfully.
+     */
+    const fn new() -> Self {
+        Self {
+            calls: AtomicUsize::new(0),
+        }
+    }
+}
+
+impl LeastSquaresSolver for FailAfterFirstSolver {
+    /**
+     * Delegate workspace requirements.
+     */
+    fn workspace_requirements(
+        &self,
+        rows: usize,
+        columns: usize,
+    ) -> Result<WorkspaceRequirements, MathError> {
+        NormalEquationsCholesky::new().workspace_requirements(rows, columns)
+    }
+
+    /**
+     * Delegate the first solve and fail every later call.
+     */
+    fn solve(
+        &self,
+        matrix: &boundless_kinematics::DenseMatrix,
+        right_hand_side: &[Scalar],
+        output: &mut [Scalar],
+        workspace: &mut LeastSquaresWorkspace,
+    ) -> Result<LeastSquaresDiagnostics, MathError> {
+        if self.calls.fetch_add(1, Ordering::SeqCst) > 0 {
+            return Err(MathError::NonFiniteResult);
+        }
+        NormalEquationsCholesky::new().solve(matrix, right_hand_side, output, workspace)
+    }
+}
+
 /** Build one reachable single-slide problem. */
 fn prismatic_problem() -> boundless_kinematics::solvers::KinematicProblem {
+    prismatic_problem_with_settings(SolverSettings::default())
+}
+
+/** Build one single-slide problem with explicit solver settings. */
+fn prismatic_problem_with_settings(
+    settings: SolverSettings,
+) -> boundless_kinematics::solvers::KinematicProblem {
     let mut builder = KinematicGraphBuilder::new();
     let base = builder.add_link("diagnostic-base").expect("base");
     let slide = builder.add_link("diagnostic-slide").expect("slide");
@@ -93,7 +147,10 @@ fn prismatic_problem() -> boundless_kinematics::solvers::KinematicProblem {
     let compiled = builder.build().expect("graph").compile().expect("compile");
     let seed = compiled.neutral_configuration().expect("seed");
     let task = PositionTask::new(frame, Vector3::new(5.0, 0.0, 0.0).expect("target"));
-    boundless_kinematics::solvers::KinematicProblem::new(compiled, task, seed).expect("problem")
+    boundless_kinematics::solvers::KinematicProblem::new(compiled, task, seed)
+        .expect("problem")
+        .with_settings(settings)
+        .expect("settings")
 }
 
 /** Solve one problem with a custom mathematical solver. */
@@ -220,4 +277,25 @@ fn augmented_diagnostics_describe_the_damped_system() {
     assert!(
         diagnostics.total_mathematical_iterations >= diagnostics.maximum_mathematical_iterations
     );
+}
+
+/** Verify failure after successful iterations preserves mathematical observations. */
+#[test]
+fn mathematical_diagnostics_survive_later_failures() {
+    let problem = prismatic_problem_with_settings(SolverSettings {
+        max_linear_step: 1.0,
+        ..SolverSettings::default()
+    });
+    let mut workspace = SolverWorkspace::new(problem.kinematics().clone()).expect("workspace");
+    let mut output = boundless_kinematics::solvers::KinematicSolution::invalid();
+    let error = DampedLeastSquares::from_linear_solver(FailAfterFirstSolver::new())
+        .solve(&problem, &mut workspace, &mut output)
+        .expect_err("later failure");
+    assert_eq!(error, KinematicsError::Math(MathError::NonFiniteResult));
+    assert_eq!(output.status(), SolutionStatus::NumericalFailure);
+    assert!(output.configuration().is_none());
+    let diagnostics = output.diagnostics();
+    assert_eq!(diagnostics.mathematical_solves, 1);
+    assert!(diagnostics.augmented_system.is_some());
+    assert!(diagnostics.mathematical_converged);
 }
