@@ -3,6 +3,7 @@
 use std::sync::Arc;
 
 use boundless_kinematics::Scalar;
+use boundless_kinematics::compiler::CompiledKinematics;
 use boundless_kinematics::runtime::KinematicConfiguration;
 use boundless_kinematics::solvers::{
     DampedLeastSquares, KinematicProblem, KinematicSolution, KinematicSolver, SolutionStatus,
@@ -21,6 +22,35 @@ use crate::registry::{
 /// Registered prepared inverse-kinematics workload.
 pub struct PreparedInverseWorkload {
     descriptor: WorkloadDescriptor,
+}
+
+/// Registered prepared inverse setup workload.
+pub struct PreparedInverseSetupWorkload {
+    descriptor: WorkloadDescriptor,
+}
+
+impl PreparedInverseSetupWorkload {
+    /**
+     * Create the prepared inverse setup workload descriptor.
+     */
+    pub fn new() -> Self {
+        Self {
+            descriptor: WorkloadDescriptor::new(
+                "kinematics.prepared_inverse_setup",
+                1,
+                "Prepared inverse kinematics setup",
+                "Measures kinematic workspace, mathematical workspace and output preparation without a solve.",
+                BenchmarkCategory::Kinematics,
+                vec![
+                    ParameterSpec::optional("model", ParameterKind::Text),
+                    ParameterSpec::optional("solver", ParameterKind::Text),
+                    ParameterSpec::optional("path", ParameterKind::Text),
+                    ParameterSpec::required("targets", ParameterKind::Integer),
+                    ParameterSpec::optional("tolerance", ParameterKind::Float),
+                ],
+            ),
+        }
+    }
 }
 
 impl PreparedInverseWorkload {
@@ -115,6 +145,116 @@ impl BenchmarkWorkload for PreparedInverseWorkload {
             path,
             solver_choice,
         }))
+    }
+}
+
+impl BenchmarkWorkload for PreparedInverseSetupWorkload {
+    /**
+     * Borrow the immutable workload descriptor.
+     */
+    fn descriptor(&self) -> &WorkloadDescriptor {
+        &self.descriptor
+    }
+
+    /**
+     * Construct the compiled model, task handles and mathematical solver once.
+     */
+    fn prepare(
+        &self,
+        parameters: &BenchmarkParameters,
+        _settings: &WorkloadSettings,
+    ) -> Result<Box<dyn PreparedWorkload>, BenchmarkError> {
+        parameters.validate_against(&self.descriptor.parameters)?;
+        let model = ModelChoice::parse(parameters.text("model").unwrap_or("bed_slinger"))?;
+        let path = PathChoice::parse(parameters.text("path").unwrap_or("straight"))?;
+        let solver_choice = SolverChoice::parse(
+            parameters
+                .text("solver")
+                .unwrap_or("normal_equations_cholesky"),
+        )?;
+        let targets = parameters
+            .integer("targets")
+            .and_then(|value| usize::try_from(value).ok())
+            .filter(|targets| (2..=4_096).contains(targets))
+            .ok_or_else(|| BenchmarkError::new("targets must be between 2 and 4096"))?;
+        let tolerance = parameters.float("tolerance");
+        if tolerance.is_some_and(|value| !value.is_finite() || value < 0.0) {
+            return Err(BenchmarkError::new(
+                "tolerance must be finite and nonnegative",
+            ));
+        }
+        let (compiled, tasks, _expected_step) = build_trajectory(model, path, targets)?;
+        let neutral = compiled.neutral_configuration().map_err(kinematics_error)?;
+        let problem =
+            KinematicProblem::new_shared(compiled.clone(), Arc::clone(&tasks[0]), neutral)
+                .map_err(kinematics_error)?;
+        Ok(Box::new(PreparedInverseSetup {
+            solver: solver_choice.build(tolerance)?,
+            compiled,
+            problem,
+            model,
+            path,
+            solver_choice,
+        }))
+    }
+}
+
+/// Prepared inverse setup fixture.
+struct PreparedInverseSetup {
+    solver: Box<dyn boundless_kinematics::solvers::LeastSquaresSolver>,
+    compiled: CompiledKinematics,
+    problem: KinematicProblem,
+    model: ModelChoice,
+    path: PathChoice,
+    solver_choice: SolverChoice,
+}
+
+impl PreparedWorkload for PreparedInverseSetup {
+    /**
+     * Execute one fresh workspace and output preparation.
+     */
+    fn operation(&mut self) -> Result<(), BenchmarkError> {
+        let mut workspace =
+            SolverWorkspace::new(self.compiled.clone()).map_err(kinematics_error)?;
+        let mut output = KinematicSolution::invalid();
+        DampedLeastSquares::from_linear_solver(self.solver.as_ref())
+            .prepare(&self.problem, &mut workspace, &mut output)
+            .map_err(kinematics_error)?;
+        std::hint::black_box(workspace.is_prepared());
+        Ok(())
+    }
+
+    /**
+     * Verify the prepared workspace reports a complete preparation.
+     */
+    fn verify(&self) -> Result<(), BenchmarkError> {
+        let mut workspace =
+            SolverWorkspace::new(self.compiled.clone()).map_err(kinematics_error)?;
+        let mut output = KinematicSolution::invalid();
+        DampedLeastSquares::from_linear_solver(self.solver.as_ref())
+            .prepare(&self.problem, &mut workspace, &mut output)
+            .map_err(kinematics_error)?;
+        if !workspace.is_prepared() {
+            return Err(BenchmarkError::new("workspace did not report preparation"));
+        }
+        Ok(())
+    }
+
+    /**
+     * Report the selected model and solver.
+     */
+    fn details(&self) -> Option<WorkloadDetails> {
+        Some(WorkloadDetails {
+            note: Some(format!(
+                "operation=preparation model={} path={} solver={}",
+                self.model.identifier(),
+                self.path.identifier(),
+                self.solver_choice.identifier(),
+            )),
+            successful_solves: Some(0),
+            failed_solves: Some(0),
+            ..WorkloadDetails::default()
+        })
     }
 }
 
@@ -254,7 +394,8 @@ fn kinematics_error(error: boundless_kinematics::KinematicsError) -> BenchmarkEr
  * Register prepared inverse-kinematics workloads.
  */
 pub fn register(registry: &mut BenchmarkRegistry) -> Result<(), crate::registry::RegistryError> {
-    registry.register(PreparedInverseWorkload::new())
+    registry.register(PreparedInverseWorkload::new())?;
+    registry.register(PreparedInverseSetupWorkload::new())
 }
 
 #[cfg(test)]
@@ -344,5 +485,22 @@ mod tests {
                 .prepare(&parameters("bed_slinger", "svd", "unknown"), &settings)
                 .is_err()
         );
+    }
+
+    /**
+     * Verify the setup workload prepares fresh storage for every model.
+     */
+    #[test]
+    fn prepared_setup_executes_for_every_model() {
+        let workload = PreparedInverseSetupWorkload::new();
+        let settings = settings();
+        for model in ["bed_slinger", "cartesian_xyzc_head", "synthetic_redundant"] {
+            let mut prepared = workload
+                .prepare(&parameters(model, "svd", "straight"), &settings)
+                .expect("prepare");
+            prepared.operation().expect("operation");
+            prepared.verify().expect("verify");
+            assert!(prepared.details().is_some());
+        }
     }
 }
