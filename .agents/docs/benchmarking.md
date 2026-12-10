@@ -60,10 +60,12 @@ dense least-squares solves for normal-equations Cholesky, Householder QR and
 SVD. Forward kinematics uses the allocation measurement mode to verify that
 compiled evaluation does not allocate. Isolated mathematical solves also report
 zero allocations after workspace preparation. Compile and convenience inverse
-workloads allocate during construction and result reporting; those allocations
-are measured separately and are not attributed to the mathematical solver. The
-prepared inverse and prepared trajectory workloads report zero allocations per
-measured operation after fixture preparation.
+workloads may allocate during first use or when retained storage grows; the
+steady-state convenience fixture reuses the same workspace and output, so its
+later measured operations need no allocation. Those boundaries are reported
+separately and are not attributed to the mathematical solver. The prepared
+inverse and prepared trajectory workloads report zero allocations per measured
+operation after explicit fixture preparation.
 
 ## Solver benchmarks
 
@@ -93,7 +95,13 @@ fields: absolute and relative solution error, residual and relative residual,
 normalized backward and optimality residuals, estimated and expected rank,
 condition estimate and expected range, and iteration or sweep count. Human
 readable notes remain for context; automated comparison does not require
-parsing them.
+parsing them. Trajectory observations also expose maximum and expected
+configuration-continuity steps as typed fields.
+
+Unsupported solver and shape combinations are asserted by workload and solver
+tests. Timed definitions use shapes and rank policies that the selected solver
+actually supports, so a documented unsupported shape is never presented as an
+unexplained timed correctness failure.
 
 `mathematics.least_squares_setup` measures solver construction, workspace
 construction and repeated workspace reuse without a solve. At the 12 by 6 SVD

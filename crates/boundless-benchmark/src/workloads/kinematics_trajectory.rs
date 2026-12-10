@@ -348,6 +348,8 @@ impl PreparedWorkload for PreparedTrajectory {
             successful_solves: Some(self.solved),
             failed_solves: Some(self.failed),
             iterations: Some(self.iterations_total / self.solved.max(1)),
+            max_continuity: Some(self.max_continuity),
+            expected_max_continuity: Some(self.expected_max_step),
             ..WorkloadDetails::default()
         })
     }

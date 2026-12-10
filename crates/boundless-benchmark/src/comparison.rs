@@ -256,6 +256,12 @@ pub fn compare_runs(
                 != baseline_definition.measurement.settings.warmup_operations
             || candidate_definition.measurement.settings.iterations
                 != baseline_definition.measurement.settings.iterations
+            || candidate_definition.measurement.settings.repetitions
+                != baseline_definition.measurement.settings.repetitions
+            || candidate_definition.measurement.settings.batch_size
+                != baseline_definition.measurement.settings.batch_size
+            || candidate_definition.measurement.settings.seed
+                != baseline_definition.measurement.settings.seed
         {
             definitions.push(DefinitionRunComparison {
                 file: candidate_definition.file.clone(),

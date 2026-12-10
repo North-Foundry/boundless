@@ -636,6 +636,10 @@ pub struct WorkloadDetails {
     pub successful_solves: Option<u64>,
     /// Failed solves represented by the measurement.
     pub failed_solves: Option<u64>,
+    /// Largest observed configuration-continuity step along a trajectory.
+    pub max_continuity: Option<f64>,
+    /// Largest expected continuity step from the reference trajectory.
+    pub expected_max_continuity: Option<f64>,
 }
 
 /// A prepared, mutable fixture with one measurable operation.

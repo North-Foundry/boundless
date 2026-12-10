@@ -239,6 +239,12 @@ storage. It does not repeat static graph validation, resize buffers, replace
 output vectors or deallocate them. Incompatible prepared dimensions return an
 explicit `InvalidSolverConfiguration`.
 
+Output storage can also be prepared independently with
+`KinematicSolution::prepare(&problem)` and inspected with
+`is_prepared_for(&problem)`. The benchmark setup workload measures workspace
+construction, workspace preparation and solution preparation as separate
+operation modes.
+
 The convenience `KinematicSolver::solve` remains available and performs
 preparation before execution; it is not allocation-free. After preparation,
 the tested first-party reference models and synthetic serial chain perform no
