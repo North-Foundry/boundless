@@ -104,7 +104,7 @@ impl<S: LeastSquaresSolver> KinematicSolver for DampedLeastSquares<S> {
     ) -> Result<(), KinematicsError> {
         workspace.prepare(problem)?;
         workspace.prepare_least_squares(&self.linear_solver)?;
-        output.prepare_storage(problem)?;
+        output.prepare(problem)?;
         if problem.constraint_policy() == ConstraintPolicy::Hard
             && problem.kinematics().constraint_dimension() > 0
         {
@@ -304,11 +304,20 @@ impl<S: LeastSquaresSolver> KinematicSolver for DampedLeastSquares<S> {
                     .integrate_into(&workspace.step, &mut workspace.candidate)
                 {
                     last_failure = Some(error);
+                    mathematical_diagnostics.backtracking_steps = mathematical_diagnostics
+                        .backtracking_steps
+                        .saturating_add(1);
                     alpha *= 0.5;
                     continue;
                 }
+                mathematical_diagnostics.candidate_evaluations = mathematical_diagnostics
+                    .candidate_evaluations
+                    .saturating_add(1);
                 if let Err(error) = evaluate_candidate(problem, workspace) {
                     last_failure = Some(error);
+                    mathematical_diagnostics.backtracking_steps = mathematical_diagnostics
+                        .backtracking_steps
+                        .saturating_add(1);
                     alpha *= 0.5;
                     continue;
                 }
@@ -320,6 +329,9 @@ impl<S: LeastSquaresSolver> KinematicSolver for DampedLeastSquares<S> {
                     Ok(objective) => objective,
                     Err(error) => {
                         last_failure = Some(error);
+                        mathematical_diagnostics.backtracking_steps = mathematical_diagnostics
+                            .backtracking_steps
+                            .saturating_add(1);
                         alpha *= 0.5;
                         continue;
                     }
@@ -334,6 +346,9 @@ impl<S: LeastSquaresSolver> KinematicSolver for DampedLeastSquares<S> {
                     accepted = true;
                     break;
                 }
+                mathematical_diagnostics.backtracking_steps = mathematical_diagnostics
+                    .backtracking_steps
+                    .saturating_add(1);
                 alpha *= 0.5;
             }
             if !accepted {

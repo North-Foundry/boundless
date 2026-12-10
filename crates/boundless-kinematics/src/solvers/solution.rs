@@ -40,6 +40,10 @@ pub struct KinematicDiagnostics {
     pub maximum_mathematical_iterations: usize,
     /// Whether every attempted mathematical solve reported convergence.
     pub mathematical_converged: bool,
+    /// Number of step reductions attempted during bounded backtracking.
+    pub backtracking_steps: usize,
+    /// Number of candidate configurations evaluated during backtracking.
+    pub candidate_evaluations: usize,
 }
 
 /// Outcome classification for one inverse solve.
@@ -219,10 +223,7 @@ impl KinematicSolution {
      * prepared execution. An output bound to a different compiled model is
      * rejected instead of being silently reallocated.
      */
-    pub(crate) fn prepare_storage(
-        &mut self,
-        problem: &KinematicProblem,
-    ) -> Result<(), KinematicsError> {
+    pub fn prepare(&mut self, problem: &KinematicProblem) -> Result<(), KinematicsError> {
         let expected = problem.kinematics().model_identity();
         match &mut self.configuration {
             Some(configuration) => {
@@ -256,7 +257,7 @@ impl KinematicSolution {
     /**
      * Report whether output storage is prepared for one problem shape.
      */
-    pub(crate) fn is_prepared_for(&self, problem: &KinematicProblem) -> bool {
+    pub fn is_prepared_for(&self, problem: &KinematicProblem) -> bool {
         self.configuration.as_ref().is_some_and(|configuration| {
             configuration.model_identity() == problem.kinematics().model_identity()
                 && configuration.dimension() == problem.kinematics().position_dimension()

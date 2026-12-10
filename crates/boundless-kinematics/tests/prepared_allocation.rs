@@ -5,15 +5,103 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use boundless_kinematics::compiler::CompiledKinematics;
 use boundless_kinematics::graph::KinematicGraphBuilder;
-use boundless_kinematics::joints::RevoluteJoint;
+use boundless_kinematics::identity::JointId;
+use boundless_kinematics::joints::{PrismaticJoint, RevoluteJoint};
 use boundless_kinematics::models::{BedSlinger, CartesianXYZCHead, CartesianXYZCTable};
-use boundless_kinematics::runtime::KinematicConfiguration;
+use boundless_kinematics::runtime::{KinematicConfiguration, KinematicEvaluationContext};
 use boundless_kinematics::solvers::{
     DampedLeastSquares, HouseholderQR, KinematicProblem, KinematicSolution, KinematicSolver,
     LeastSquaresSolver, NormalEquationsCholesky, SolutionStatus, SolverWorkspace, SvdLeastSquares,
 };
 use boundless_kinematics::tasks::{KinematicTask, PositionTask};
 use boundless_kinematics::{Scalar, Transform3, Vector3};
+
+const UNDERESTIMATED_SCALE: [Scalar; 1] = [1.0];
+const UNDERESTIMATED_TOLERANCE: [Scalar; 1] = [1e-9];
+
+/// A one-dimensional task whose deliberately poor Jacobian forces backtracking.
+struct BacktrackingTask {
+    joint: JointId,
+    target: Scalar,
+}
+
+impl KinematicTask for BacktrackingTask {
+    /**
+     * Return one residual.
+     */
+    fn dimension(&self) -> usize {
+        1
+    }
+
+    /**
+     * Require the selected joint to resolve.
+     */
+    fn validate(
+        &self,
+        kinematics: &CompiledKinematics,
+    ) -> Result<(), boundless_kinematics::KinematicsError> {
+        kinematics.joint(self.joint)?;
+        Ok(())
+    }
+
+    /**
+     * Evaluate the selected coordinate.
+     */
+    fn evaluate(
+        &self,
+        context: &KinematicEvaluationContext<'_>,
+        output: &mut [Scalar],
+    ) -> Result<(), boundless_kinematics::KinematicsError> {
+        output[0] = context.joint_coordinate(self.joint, 0)?;
+        Ok(())
+    }
+
+    /**
+     * Subtract the target coordinate.
+     */
+    fn residual(
+        &self,
+        current: &[Scalar],
+        output: &mut [Scalar],
+    ) -> Result<(), boundless_kinematics::KinematicsError> {
+        output[0] = current[0] - self.target;
+        Ok(())
+    }
+
+    /**
+     * Borrow the scalar scale.
+     */
+    fn residual_scaling(&self) -> &[Scalar] {
+        &UNDERESTIMATED_SCALE
+    }
+
+    /**
+     * Borrow the scalar tolerance.
+     */
+    fn residual_tolerance(&self) -> &[Scalar] {
+        &UNDERESTIMATED_TOLERANCE
+    }
+
+    /**
+     * Supply an inconsistent Jacobian that overshoots on the first iteration.
+     */
+    fn analytic_jacobian(
+        &self,
+        context: &KinematicEvaluationContext<'_>,
+        output: &mut boundless_kinematics::DenseMatrix,
+        row_offset: usize,
+    ) -> Result<bool, boundless_kinematics::KinematicsError> {
+        let current = context.joint_coordinate(self.joint, 0)?;
+        let tangent = context
+            .kinematics()
+            .joint(self.joint)?
+            .tangent_range()
+            .start;
+        let derivative = if current < self.target { 0.1 } else { 2.0 };
+        output.set(row_offset, tangent, derivative)?;
+        Ok(true)
+    }
+}
 
 /// Thread-local-style counting allocator used only by this integration test.
 struct CountingAllocator;
@@ -219,6 +307,47 @@ fn exercise(
     iterations
 }
 
+/** Exercise a target that forces a rejected full step and bounded backtracking. */
+fn exercise_backtracking(label: &str, solver: &dyn LeastSquaresSolver) {
+    let mut builder = KinematicGraphBuilder::new();
+    let base = builder.add_link("backtracking-base").expect("base");
+    let slide = builder.add_link("backtracking-slide").expect("slide");
+    let joint = builder
+        .add_joint(
+            base,
+            slide,
+            Transform3::identity(),
+            PrismaticJoint::new(Vector3::unit_x()).expect("joint"),
+        )
+        .expect("add joint");
+    let compiled = builder.build().expect("graph").compile().expect("compile");
+    let seed = compiled.neutral_configuration().expect("seed");
+    let task = BacktrackingTask { joint, target: 1.0 };
+    let problem = KinematicProblem::new(compiled.clone(), task, seed).expect("problem");
+    let mut workspace = SolverWorkspace::new(compiled).expect("workspace");
+    let mut output = KinematicSolution::invalid();
+    DampedLeastSquares::from_linear_solver(solver)
+        .prepare(&problem, &mut workspace, &mut output)
+        .expect("prepare");
+    let ((result, status), activity) = measure(|| {
+        let result = DampedLeastSquares::from_linear_solver(solver).solve_into(
+            &problem,
+            &mut workspace,
+            &mut output,
+        );
+        (result, output.status())
+    });
+    result.expect("backtracking solve");
+    assert_eq!(status, SolutionStatus::Converged, "{label}");
+    let diagnostics = output.diagnostics();
+    assert!(
+        diagnostics.backtracking_steps > 0,
+        "{label} must exercise backtracking"
+    );
+    assert!(diagnostics.candidate_evaluations > 0, "{label}");
+    assert_allocation_free(&format!("{label} backtracking"), activity);
+}
+
 /** Verify zero heap activity for prepared first-party configurations. */
 #[test]
 fn prepared_inverse_execution_is_allocation_free() {
@@ -312,6 +441,7 @@ fn prepared_inverse_execution_is_allocation_free() {
             chain_second_task.clone(),
             solver.as_ref(),
         ));
+        exercise_backtracking(&format!("backtracking {solver_name}"), solver.as_ref());
     }
     assert!(
         maximum_iterations > 1,

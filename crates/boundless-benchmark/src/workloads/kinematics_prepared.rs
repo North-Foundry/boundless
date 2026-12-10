@@ -526,7 +526,7 @@ impl PreparedWorkload for PreparedInverse {
         let diagnostics = self.solution.diagnostics();
         Some(WorkloadDetails {
             note: Some(format!(
-                "operation={} model={} path={} solver={} targets={} solved={} failed={} target_updates={} seed_updates={} iterations_total={} mean_iterations={:.3} max_iterations={} max_residual={:.6e}",
+                "operation={} model={} path={} solver={} targets={} solved={} failed={} target_updates={} seed_updates={} iterations_total={} mean_iterations={:.3} max_iterations={} max_residual={:.6e} backtracking_steps={} candidate_evaluations={}",
                 self.operation.identifier(),
                 self.model.identifier(),
                 self.path.identifier(),
@@ -540,6 +540,8 @@ impl PreparedWorkload for PreparedInverse {
                 self.iterations_total as f64 / self.solved.max(1) as f64,
                 self.maximum_iterations,
                 self.maximum_residual,
+                diagnostics.backtracking_steps,
+                diagnostics.candidate_evaluations,
             )),
             residual_norm: Some(self.maximum_residual),
             successful_solves: Some(self.solved),

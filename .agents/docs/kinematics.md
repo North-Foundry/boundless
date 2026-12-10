@@ -213,7 +213,8 @@ norms, scaled residual norm, final residual components on successful or
 stalled solves, the successful configuration, and the largest constraint
 violation when constraints exist. It also exposes `KinematicDiagnostics`, which
 preserves the latest augmented-system mathematical diagnostics and aggregate
-solve counters. The augmented matrix is `[J; lambda*I]`; its rank and
+solve counters, including mathematical solves, iterations, backtracking steps
+and candidate evaluations. The augmented matrix is `[J; lambda*I]`; its rank and
 conditioning are not the undamped Jacobian's rank and conditioning. Optional
 undamped Jacobian analysis has a separate `JacobianDiagnostics` extension point
 and is not calculated on every iteration by default.
