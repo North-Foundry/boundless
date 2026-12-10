@@ -51,11 +51,30 @@ solve. A workspace may be larger than the current request and may be reused by
 multiple independent solvers. Insufficient capacity reports
 `InsufficientWorkspace`.
 
+`LeastSquaresWorkspace::split_mut(scalars, indices)` is the public checked
+mutation mechanism for external implementations. It returns the requested
+mutable scalar and index prefixes, rejects insufficient capacity with
+`InsufficientWorkspace`, and never allocates, resizes or exposes the underlying
+vector capacities. The caller owns the workspace and grows it only through
+`reserve`. The external-solver integration test implements a diagonal and
+single-column solver entirely outside `boundless-math`, uses both buffer kinds
+for a real operation, reuses one workspace across calls, and propagates typed
+failures without writing output.
+
 Every implementation validates matrix, right-hand-side and output dimensions,
 finite inputs, tolerance configuration, intermediate arithmetic and finite
 results. Output storage is written only after a successful solve; on failure
 its prior contents are preserved and must not be interpreted as a solution.
 Dimension arithmetic is checked for overflow before allocation.
+
+The transactional rule is verified at late failure points, not only during
+input validation. Householder QR computes and validates the candidate solution
+and residual norm before copying the permuted solution into the output. The
+normal-equations implementation likewise computes residual diagnostics before
+committing. The SVD zero-matrix branch validates `||b||` before writing its zero
+solution. Regression tests use a representable solution whose residual norm
+exceeds the finite `f64` range; every solver reports `NonFiniteResult` and the
+sentinel output remains unchanged.
 
 `LeastSquaresDiagnostics` reports a residual norm always, and optional
 estimated rank, largest singular value, smallest retained singular value, rank
@@ -112,11 +131,43 @@ The defaults are an absolute tolerance of zero, a relative tolerance of
 Exhausting the sweep budget reports `SolverDidNotConverge` with the actual
 sweep count and never publishes an incomplete solution.
 
+Solution reconstruction does not form `scale * sigma * sigma`. The
+implementation divides scaled singular-vector projections by the matrix scale
+and singular value through a shared mantissa-exponent primitive, so a
+representable solution is not silently replaced by zero when an intermediate
+squared product would overflow. The regression case `A = [[1e308], [1e308]]`,
+`b = [1, 1]` returns `x ≈ 1e-308` and is checked with a relative comparison.
+The wide reconstruction path uses the same policy.
+
+Rank decisions are made in the normalized working-matrix space. The equivalent
+normalized threshold is `max(absolute / scale, relative * largest_normalized)`;
+the solver does not multiply every singular value back to the original scale
+merely to decide rank. Reported singular values, thresholds and condition
+numbers are optional observations: an unrepresentable value is `None` rather
+than an invented infinity or NaN. The residual norm and solve status remain
+mandatory.
+
+Jacobi rotations accumulate scale-normalized column energies and cross
+products, compare convergence with square roots rather than squared products,
+and use `hypot` for the rotation angle. This preserves the bounded sweep policy
+and avoids overflow in `1 + zeta * zeta`. If two columns differ by more than the
+representable binary64 exponent range, the normalized working matrix can lose a
+nonzero direction. When the requested rank policy would retain that direction
+(both tolerances effectively zero), the solver reports `NumericalFailure`
+instead of returning a silently truncated solution. With a positive relative
+or absolute threshold the direction is truncated by the documented rank policy.
+
 This implementation supports square, overdetermined, underdetermined,
 rank-deficient and numerically rank-deficient systems. It returns the
 minimum-norm least-squares solution. For rank-deficient systems the reported
 condition number describes the retained singular subspace; the complete matrix
 has no finite condition number.
+
+The SVD is not an independent correctness reference for itself. Benchmark
+fixtures include analytically constructed systems whose expected solution comes
+from known singular vectors, singular values and null-space perturbations; the
+older comparative SVD reference remains available for datasets without an
+analytical construction.
 
 ## Supported shapes
 
@@ -132,9 +183,10 @@ Construction and explicit workspace growth allocate. Repeated successful
 solves with sufficient workspace do not allocate for all three implementations.
 The benchmark workload `mathematics.least_squares` measures this path and
 reports zero allocations per solve for the tested matrices. Kinematic solves
-include additional configuration, validation and result-reporting work; those
-allocations are measured separately and are not attributed to the mathematical
-solver.
+include additional configuration, validation and result-reporting work; the
+complete convenience solve allocates during preparation. The prepared inverse
+path described in [kinematics.md](kinematics.md) performs no allocation after
+preparation for the tested first-party models and mathematical solvers.
 
 The `mathematics.least_squares_setup` workload measures construction separately.
 At the 12 by 6 SVD shape, solver construction and workspace construction each

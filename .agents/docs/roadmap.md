@@ -39,4 +39,14 @@ inverse and continuous trajectory levels. The default remains normal-equations
 Cholesky for backward compatibility; measured results do not justify changing
 it automatically.
 
+The numerical robustness and prepared-execution milestone completed public
+checked workspace mutation for external mathematical solvers, transactional
+output preservation at late numerical failures, scaled SVD reconstruction and
+normalized rank decisions, explicit failure when extreme column ranges cannot
+be represented under a zero rank threshold, typed mathematical diagnostics in
+kinematic solutions, an allocation-free prepared inverse lifecycle with
+compatible target and seed updates, independent analytical benchmark references,
+structured numerical benchmark details, stronger environment compatibility, and
+prepared inverse and trajectory benchmark coverage for every tested solver.
+
 Deferred temporal work includes S-curve and jerk-limited profile generation, nonzero boundary velocities, look-ahead, corner blending, dynamic feed override, online replanning, constrained fixed-duration planning, general nonlinear path constraint projection, and independent runtime kinematic validation compatible with arbitrary custom primitives. Deferred mechanical work includes motion-executor integration, closed-chain execution and general hard-constraint solving, dedicated gantry/CoreXY/robot/hexapod models, and dynamic plugin loading. Deferred mathematical work includes a measured review of the default solver, broader column-scaling experiments, and larger-matrix performance work if industrial workloads require it. Production curved paths, explicit mixed-unit metric policies, PLC and process integration, hardware drivers, real-time execution and visualization remain out of scope. Dedicated performance hardware, persistent historical artifact services, and automated GitHub performance baselines remain future infrastructure work.

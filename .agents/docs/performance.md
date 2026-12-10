@@ -54,6 +54,13 @@ mean time does not justify changing the default when another implementation is
 more robust for ill-conditioned or rank-deficient systems. Do not describe a
 mathematical benchmark as a hard real-time guarantee.
 
+The prepared inverse lifecycle separates allocation from repeated execution.
+Preparation may allocate workspace, mathematical storage, target handles and
+output buffers. `solve_into`, compatible target-handle replacement and
+compatible seed updates are measured as zero-allocation operations for the
+tested first-party models and all three mathematical solvers. The
+convenience `solve` path performs preparation and is documented as allocating.
+
 ## Historical reproducibility
 
 Preserve meaningful checkpoints for major performance-related changes. A

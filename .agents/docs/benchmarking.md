@@ -69,12 +69,30 @@ solver.
 `mathematics.least_squares` isolates one dense solve. Its parameters select the
 mathematical implementation, matrix rows and columns, a deterministic dataset
 (`well_conditioned`, `moderately_ill_conditioned`, `severely_ill_conditioned`,
-`rank_deficient`, `damped` or `random`), and optional rank tolerance and damping.
-The fixture preallocates the matrix, right-hand side, output and workspace
-outside timing. Accuracy notes report the residual, solution error against an
-independent SVD reference, backward error, reference residual, numerical rank,
-applied threshold, retained condition estimate and solver iterations where
-available.
+`rank_deficient`, `damped`, `random`, the analytical datasets, or
+`controlled_conditioning`), and optional rank tolerance, damping and
+conditioning. The fixture preallocates the matrix, right-hand side, output and
+workspace outside timing. Accuracy observations report the residual, solution
+error against the dataset's independent reference, backward error, reference
+residual, numerical rank, applied threshold, retained condition estimate and
+solver iterations where available.
+
+The catalog also contains analytical datasets (`analytical_consistent`,
+`analytical_inconsistent`, `analytical_minimum_norm` and
+`controlled_conditioning`). Their matrices are constructed from known
+orthogonal singular vectors and chosen singular values. Consistent systems use
+`b = U*S*z`, inconsistent systems add a deterministic vector orthogonal to the
+column space, and minimum-norm systems drop one singular direction while keeping
+the reference solution in the retained row space. The expected solution and
+residual therefore do not depend on the measured SVD. The earlier comparative
+SVD reference remains for datasets without an analytical construction.
+
+Important numerical observations are recorded as typed `WorkloadDetails`
+fields: absolute and relative solution error, residual and relative residual,
+normalized backward and optimality residuals, estimated and expected rank,
+condition estimate and expected range, and iteration or sweep count. Human
+readable notes remain for context; automated comparison does not require
+parsing them.
 
 `mathematics.least_squares_setup` measures solver construction, workspace
 construction and repeated workspace reuse without a solve. At the 12 by 6 SVD
@@ -98,6 +116,21 @@ fixture is a finite sequence. Details report solved and failed counts, total and
 mean iterations, maximum residual, maximum configuration-continuity step and
 the expected reference step. The trajectory benchmark is an independent
 computational simulation; it does not use `MotionExecutor`.
+
+The trajectory fixture now uses the prepared solver lifecycle. The problem,
+workspace, output, target handles and seed storage are prepared before timing;
+each operation replaces a compatible task handle, copies the warm-start seed,
+and calls `solve_into`. Allocation mode reports zero allocations per operation
+for the tested reference-model trajectories and all three mathematical solvers.
+
+`kinematics.prepared_inverse` isolates the prepared path directly. Parameters
+select a model, mathematical solver, trajectory-shaped target sequence and
+target count. Preparation constructs the compiled model, target handles,
+workspace and output; the measured operation performs dynamic validation,
+forward kinematics, residual and Jacobian evaluation, the augmented solve,
+integration, limits, backtracking, convergence and output publication with a
+compatible target and seed update. Initial allocation is excluded. Latency and
+allocation mode are reported separately.
 
 ## Benchmark definitions
 
@@ -322,6 +355,19 @@ the result schema version. Unavailable values remain `None`. The fields are
 platform-optional and do not assume macOS or Linux. They describe measurement
 comparability and never convert a result from one CPU into an estimate for
 another.
+
+Environment comparison checks hardware identity (operating system, kernel,
+architecture, CPU model and vendor, processor counts), build configuration
+(compiler version, host and target, target features, build profile,
+optimization, Cargo features, compiler flags) and runtime observations (CPU
+governor and affinity). `Environment::compatibility_with` returns a structured
+report with reasons such as `DifferentCpuModel`, `DifferentCompiler`,
+`DifferentBuildProfile`, `DifferentTargetFeatures`, `DifferentKernel` or
+`IncompleteMetadata`; `is_compatible_with` remains the boolean convenience view.
+Fields present on only one side are reported as incomplete rather than equal.
+Two records that both omit the same legacy field remain comparable when every
+observed field agrees. Run comparisons expose the reason list and still treat
+explicit cross-environment comparisons as descriptive and non-blocking.
 
 ## History and baselines
 

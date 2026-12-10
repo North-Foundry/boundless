@@ -18,6 +18,13 @@ storage; rectangular shapes are supported according to each algorithm's
 documented limits. The contract is independent of kinematics. See
 [solvers.md](solvers.md) for the full numerical and workspace behavior.
 
+Extreme-scale least-squares reconstruction uses shared scaled multiplication
+and division primitives rather than intermediate squared singular-value
+products. Rank decisions are made in normalized space and optional
+unrepresentable diagnostics remain unavailable. These primitives are internal
+to `boundless-math`; the public contract remains the solver trait and its
+checked workspace.
+
 The standard crate provides `EuclideanMetric`, which delegates displacement and norm calculation to these affine point and vector operations. Core retains the shared `euclidean_linear_length` measurement used by the planner and `TimedMovement` defaults. A coordinate-space distance that overflows stays unavailable for duration-based interpolation. Linear diagnostics subtract before dividing for nearby coordinates, and halve the endpoints and time when the raw signed displacement overflows.
 
 Use exact equality for exact comparisons and `Tolerance::new(absolute, relative)` for approximate ones. Each pair of components may differ by at most the larger of the absolute tolerance and the relative tolerance times the larger component magnitude. Tolerances are finite and nonnegative. Non-finite scalar inputs never approximately compare equal.

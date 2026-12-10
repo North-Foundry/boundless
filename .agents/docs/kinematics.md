@@ -211,14 +211,51 @@ costs. The default scale is one for both kinds.
 `KinematicSolution` reports status, iteration count, initial and final residual
 norms, scaled residual norm, final residual components on successful or
 stalled solves, the successful configuration, and the largest constraint
-violation when constraints exist. `SolverWorkspace` owns reusable
-configurations, runtimes, Jacobian buffers, the augmented matrix, its
-right-hand side, the mathematical workspace, step storage, and residual
-vectors. Preparation may allocate; accepted iterations reuse the prepared
-storage. A successful solve clones the final configuration and residuals into
-the result, so complete inverse solves are not allocation-free even though the
-mathematical solve path is. The mathematical contract, supported shapes,
-numerical limits and selection API are documented in [solvers.md](solvers.md).
+violation when constraints exist. It also exposes `KinematicDiagnostics`, which
+preserves the latest augmented-system mathematical diagnostics and aggregate
+solve counters. The augmented matrix is `[J; lambda*I]`; its rank and
+conditioning are not the undamped Jacobian's rank and conditioning. Optional
+undamped Jacobian analysis has a separate `JacobianDiagnostics` extension point
+and is not calculated on every iteration by default.
+
+`SolverWorkspace` owns reusable configurations, runtimes, Jacobian buffers, the
+augmented matrix, its right-hand side, the mathematical workspace, step storage,
+and residual vectors. Output configuration and residual storage are also
+prepared and reused. The explicit lifecycle is:
+
+```rust
+solver.prepare(&problem, &mut workspace, &mut output)?;
+solver.solve_into(&problem, &mut workspace, &mut output)?;
+```
+
+`prepare` may allocate, reserve, validate the static graph and active layout,
+determine dimensions and grow mathematical storage. `solve_into` validates the
+dynamic seed, task shape, active-index range and settings, then reuses prepared
+storage. It does not repeat static graph validation, resize buffers, replace
+output vectors or deallocate them. Incompatible prepared dimensions return an
+explicit `InvalidSolverConfiguration`.
+
+The convenience `KinematicSolver::solve` remains available and performs
+preparation before execution; it is not allocation-free. After preparation,
+the tested first-party reference models and synthetic serial chain perform no
+heap allocation in `solve_into`, for compatible `set_seed` updates and for
+compatible task-handle replacement, with normal-equations Cholesky, Householder
+QR and SVD. These are allocation observations, not proof of zero allocation for
+arbitrary external tasks or mathematical implementations.
+
+`KinematicProblem::set_task_shared` and `set_task` replace an already
+constructed task while preserving the compiled model, seed and active layout.
+Constructing a new task may allocate; replacing the retained handle and solving
+again does not. External tasks may define their own interior target state and
+are installed through the same validated handle replacement. A task dimension
+change is detected by the next prepared solve and requires a new `prepare` call.
+
+External mathematical results are checked before use. A non-converged report,
+non-finite mandatory diagnostic, invalid optional diagnostic, non-finite step or
+non-finite scaled increment is rejected; an overflowing increment is never
+silently clamped into an apparently valid bounded step. The mathematical
+contract, supported shapes, numerical limits and selection API are documented in
+[solvers.md](solvers.md).
 
 ## Reference kinematic configurations
 
