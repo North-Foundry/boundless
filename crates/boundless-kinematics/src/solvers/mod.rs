@@ -49,7 +49,7 @@ pub trait KinematicSolver: Send + Sync {
         output: &mut KinematicSolution,
     ) -> Result<(), KinematicsError> {
         workspace.prepare(problem)?;
-        output.prepare_storage(problem)?;
+        output.prepare(problem)?;
         Ok(())
     }
 
