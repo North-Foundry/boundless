@@ -1,0 +1,10 @@
+[package]
+name = "boundless-kinematics"
+description = "Generic mechanical kinematics graphs and reference machine models"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+
+[dependencies]
+boundless-math.workspace = true
+thiserror.workspace = true
