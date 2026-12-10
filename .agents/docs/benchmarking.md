@@ -59,10 +59,11 @@ trajectories, and 6/12/32-joint serial chains. The mathematical catalog includes
 dense least-squares solves for normal-equations Cholesky, Householder QR and
 SVD. Forward kinematics uses the allocation measurement mode to verify that
 compiled evaluation does not allocate. Isolated mathematical solves also report
-zero allocations after workspace preparation. Compile, complete inverse and
-trajectory workloads allocate during construction and result reporting; those
-allocations are measured separately and are not attributed to the mathematical
-solver.
+zero allocations after workspace preparation. Compile and convenience inverse
+workloads allocate during construction and result reporting; those allocations
+are measured separately and are not attributed to the mathematical solver. The
+prepared inverse and prepared trajectory workloads report zero allocations per
+measured operation after fixture preparation.
 
 ## Solver benchmarks
 
