@@ -36,6 +36,65 @@ pub struct Environment {
     pub cpu_affinity: Option<String>,
 }
 
+/// One reason two environment records are not safely comparable.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CompatibilityReason {
+    /// The explicit environment identifiers differ.
+    DifferentEnvironmentIdentifier,
+    /// Operating system names or versions differ.
+    DifferentOperatingSystem,
+    /// Kernel releases differ.
+    DifferentKernel,
+    /// Target architectures differ.
+    DifferentArchitecture,
+    /// CPU marketing models differ.
+    DifferentCpuModel,
+    /// CPU vendors differ.
+    DifferentCpuVendor,
+    /// Logical or physical processor counts differ.
+    DifferentProcessorCount,
+    /// Rust compiler versions differ.
+    DifferentCompiler,
+    /// Compilation targets or hosts differ.
+    DifferentCompilerTarget,
+    /// Emitted target features differ.
+    DifferentTargetFeatures,
+    /// Build profiles or optimization descriptions differ.
+    DifferentBuildProfile,
+    /// Cargo feature selections differ.
+    DifferentCargoFeatures,
+    /// Compiler flags differ.
+    DifferentCompilerFlags,
+    /// Runtime CPU governor or affinity observations differ.
+    DifferentRuntimeEnvironment,
+    /// A relevant observation is missing on one side of the comparison.
+    IncompleteMetadata,
+}
+
+/// Result of comparing two environment records.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CompatibilityReport {
+    reasons: Vec<CompatibilityReason>,
+}
+
+impl CompatibilityReport {
+    /**
+     * Return whether no comparability reason was found.
+     */
+    pub fn is_compatible(&self) -> bool {
+        self.reasons.is_empty()
+    }
+
+    /**
+     * Borrow every observed difference or uncertainty.
+     */
+    pub fn reasons(&self) -> &[CompatibilityReason] {
+        &self.reasons
+    }
+}
+
 impl Environment {
     /**
      * Collect reliably available metadata without requiring elevation.
@@ -106,15 +165,115 @@ impl Environment {
 
     /**
      * Report whether two environments are expected to produce comparable
-     * measurements: same explicit identifier, operating system, architecture,
-     * and CPU model when known.
+     * measurements under the full structured compatibility policy.
      */
     pub fn is_compatible_with(&self, other: &Self) -> bool {
-        self.id == other.id
-            && self.os == other.os
-            && self.architecture == other.architecture
-            && self.cpu_model == other.cpu_model
+        self.compatibility_with(other).is_compatible()
     }
+
+    /**
+     * Compare hardware identity, build configuration and the runtime
+     * environment, reporting every reason that prevents a trusted comparison.
+     *
+     * A field observed on only one side reports `IncompleteMetadata`; missing
+     * legacy fields are never treated as confirmed equality with a newly
+     * observed value. Two records that both omit the same optional field remain
+     * comparable when every observed field agrees.
+     */
+    pub fn compatibility_with(&self, other: &Self) -> CompatibilityReport {
+        let mut reasons = Vec::new();
+        if self.id != other.id {
+            reasons.push(CompatibilityReason::DifferentEnvironmentIdentifier);
+        }
+        if self.os != other.os {
+            reasons.push(CompatibilityReason::DifferentOperatingSystem);
+        }
+        if optional_difference(&self.os_version, &other.os_version) {
+            reasons.push(CompatibilityReason::DifferentOperatingSystem);
+        }
+        if optional_difference(&self.kernel_version, &other.kernel_version) {
+            reasons.push(CompatibilityReason::DifferentKernel);
+        }
+        if self.architecture != other.architecture {
+            reasons.push(CompatibilityReason::DifferentArchitecture);
+        }
+        if optional_difference(&self.cpu_model, &other.cpu_model) {
+            reasons.push(CompatibilityReason::DifferentCpuModel);
+        }
+        if optional_difference(&self.cpu_vendor, &other.cpu_vendor) {
+            reasons.push(CompatibilityReason::DifferentCpuVendor);
+        }
+        if matches!(
+            (&self.logical_processors, &other.logical_processors),
+            (Some(left), Some(right)) if left != right
+        ) || matches!(
+            (&self.physical_cores, &other.physical_cores),
+            (Some(left), Some(right)) if left != right
+        ) {
+            reasons.push(CompatibilityReason::DifferentProcessorCount);
+        }
+        if optional_difference(&self.rustc_version, &other.rustc_version) {
+            reasons.push(CompatibilityReason::DifferentCompiler);
+        }
+        if optional_difference(&self.rustc_host, &other.rustc_host)
+            || optional_difference(&self.rustc_target, &other.rustc_target)
+        {
+            reasons.push(CompatibilityReason::DifferentCompilerTarget);
+        }
+        if optional_difference(&self.target_features, &other.target_features) {
+            reasons.push(CompatibilityReason::DifferentTargetFeatures);
+        }
+        if self.build_profile != other.build_profile || self.optimization != other.optimization {
+            reasons.push(CompatibilityReason::DifferentBuildProfile);
+        }
+        if self.cargo_features != other.cargo_features {
+            reasons.push(CompatibilityReason::DifferentCargoFeatures);
+        }
+        if optional_difference(&self.compiler_flags, &other.compiler_flags) {
+            reasons.push(CompatibilityReason::DifferentCompilerFlags);
+        }
+        if optional_difference(&self.cpu_governor, &other.cpu_governor)
+            || optional_difference(&self.cpu_affinity, &other.cpu_affinity)
+        {
+            reasons.push(CompatibilityReason::DifferentRuntimeEnvironment);
+        }
+        if incomplete(&self.os_version, &other.os_version)
+            || incomplete(&self.kernel_version, &other.kernel_version)
+            || incomplete(&self.cpu_model, &other.cpu_model)
+            || incomplete(&self.cpu_vendor, &other.cpu_vendor)
+            || self.logical_processors.is_some() != other.logical_processors.is_some()
+            || self.physical_cores.is_some() != other.physical_cores.is_some()
+            || incomplete(&self.rustc_version, &other.rustc_version)
+            || incomplete(&self.rustc_host, &other.rustc_host)
+            || incomplete(&self.rustc_target, &other.rustc_target)
+            || incomplete(&self.target_features, &other.target_features)
+            || incomplete(&self.compiler_flags, &other.compiler_flags)
+            || incomplete(&self.cpu_governor, &other.cpu_governor)
+        {
+            reasons.push(CompatibilityReason::IncompleteMetadata);
+        }
+        let mut unique = Vec::with_capacity(reasons.len());
+        for reason in reasons {
+            if !unique.contains(&reason) {
+                unique.push(reason);
+            }
+        }
+        CompatibilityReport { reasons: unique }
+    }
+}
+
+/**
+ * Report a definite difference between two optional observations.
+ */
+fn optional_difference(left: &Option<String>, right: &Option<String>) -> bool {
+    matches!((left, right), (Some(left), Some(right)) if left != right)
+}
+
+/**
+ * Report an observation that exists on exactly one side.
+ */
+fn incomplete(left: &Option<String>, right: &Option<String>) -> bool {
+    left.is_some() != right.is_some()
 }
 
 /// A rejected environment identifier or malformed metadata.
@@ -334,6 +493,115 @@ mod tests {
     #[test]
     fn rejects_unsafe_environment_identifier() {
         assert!(Environment::collect("../escape").is_err());
+    }
+
+    /**
+     * Return a deterministic environment with every optional field populated.
+     */
+    fn complete() -> Environment {
+        let mut environment = Environment::collect("bench").expect("environment");
+        environment.os = Some("macos".to_owned());
+        environment.os_version = Some("14.0".to_owned());
+        environment.kernel_version = Some("23.0".to_owned());
+        environment.architecture = Some("aarch64".to_owned());
+        environment.cpu_model = Some("test-cpu".to_owned());
+        environment.cpu_vendor = Some("test-vendor".to_owned());
+        environment.logical_processors = Some(8);
+        environment.physical_cores = Some(4);
+        environment.rustc_version = Some("1.99.0".to_owned());
+        environment.rustc_host = Some("aarch64-apple-darwin".to_owned());
+        environment.rustc_target = Some("aarch64-apple-darwin".to_owned());
+        environment.target_features = Some("neon".to_owned());
+        environment.build_profile = "release".to_owned();
+        environment.optimization = "release profile: release".to_owned();
+        environment.compiler_flags = Some("-C target-cpu=native".to_owned());
+        environment.cpu_governor = Some("performance".to_owned());
+        environment.cpu_affinity = Some("0-7".to_owned());
+        environment
+    }
+
+    /**
+     * Verify that every structured comparability dimension is reported.
+     */
+    #[test]
+    fn reports_structured_compatibility_reasons() {
+        let environment = complete();
+        assert!(environment.compatibility_with(&environment).is_compatible());
+
+        type Mutation = Box<dyn Fn(&mut Environment)>;
+        let cases: Vec<(CompatibilityReason, Mutation)> = vec![
+            (
+                CompatibilityReason::DifferentEnvironmentIdentifier,
+                Box::new(|other| other.id = "other".to_owned()),
+            ),
+            (
+                CompatibilityReason::DifferentCpuModel,
+                Box::new(|other| other.cpu_model = Some("other-cpu".to_owned())),
+            ),
+            (
+                CompatibilityReason::DifferentArchitecture,
+                Box::new(|other| other.architecture = Some("x86_64".to_owned())),
+            ),
+            (
+                CompatibilityReason::DifferentCompiler,
+                Box::new(|other| other.rustc_version = Some("1.98.0".to_owned())),
+            ),
+            (
+                CompatibilityReason::DifferentCompilerFlags,
+                Box::new(|other| other.compiler_flags = Some("-C opt-level=2".to_owned())),
+            ),
+            (
+                CompatibilityReason::DifferentTargetFeatures,
+                Box::new(|other| other.target_features = Some("sve".to_owned())),
+            ),
+            (
+                CompatibilityReason::DifferentBuildProfile,
+                Box::new(|other| other.build_profile = "debug".to_owned()),
+            ),
+            (
+                CompatibilityReason::DifferentKernel,
+                Box::new(|other| other.kernel_version = Some("24.0".to_owned())),
+            ),
+            (
+                CompatibilityReason::DifferentRuntimeEnvironment,
+                Box::new(|other| other.cpu_governor = Some("powersave".to_owned())),
+            ),
+            (
+                CompatibilityReason::DifferentProcessorCount,
+                Box::new(|other| other.logical_processors = Some(16)),
+            ),
+        ];
+        for (expected, mutation) in cases {
+            let mut other = environment.clone();
+            mutation(&mut other);
+            let report = environment.compatibility_with(&other);
+            assert!(!report.is_compatible(), "{expected:?}");
+            assert!(report.reasons().contains(&expected), "{expected:?}");
+            assert!(!environment.is_compatible_with(&other));
+        }
+    }
+
+    /**
+     * Verify that missing legacy metadata is distinguished from confirmed equality.
+     */
+    #[test]
+    fn distinguishes_missing_metadata_from_equality() {
+        let complete = complete();
+        let mut legacy = complete.clone();
+        legacy.cpu_vendor = None;
+        legacy.target_features = None;
+        legacy.compiler_flags = None;
+        legacy.cpu_governor = None;
+        let report = complete.compatibility_with(&legacy);
+        assert!(!report.is_compatible());
+        assert!(
+            report
+                .reasons()
+                .contains(&CompatibilityReason::IncompleteMetadata)
+        );
+        // Two records with the same missing fields remain comparable when all
+        // observed values agree.
+        assert!(legacy.compatibility_with(&legacy).is_compatible());
     }
 
     #[test]

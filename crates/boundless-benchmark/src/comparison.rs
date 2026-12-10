@@ -3,6 +3,7 @@
 use serde::{Deserialize, Serialize};
 
 use crate::config::{PolicyMode, RegressionPolicy, Threshold, metric_keys};
+use crate::environment::CompatibilityReason;
 use crate::results::{
     BenchmarkResult, BenchmarkRun, CheckpointResult, CheckpointStatus, DefinitionResult,
     ResultStatus,
@@ -88,6 +89,8 @@ pub struct RunComparison {
     pub candidate_run_id: String,
     pub policy_mode: PolicyMode,
     pub environment_compatible: bool,
+    #[serde(default)]
+    pub environment_mismatches: Vec<CompatibilityReason>,
     pub definitions: Vec<DefinitionRunComparison>,
     pub improved: usize,
     pub regressed: usize,
@@ -199,9 +202,10 @@ pub fn compare_runs(
     policy: &RegressionPolicy,
     allow_cross_environment: bool,
 ) -> RunComparison {
-    let environment_compatible = baseline
+    let compatibility = baseline
         .environment
-        .is_compatible_with(&candidate.environment);
+        .compatibility_with(&candidate.environment);
+    let environment_compatible = compatibility.is_compatible();
     let mut definitions = Vec::new();
     let mut improved = 0;
     let mut regressed = 0;
@@ -391,6 +395,7 @@ pub fn compare_runs(
         candidate_run_id: candidate.run_id.clone(),
         policy_mode: policy.mode,
         environment_compatible,
+        environment_mismatches: compatibility.reasons().to_vec(),
         definitions,
         improved,
         regressed,

@@ -203,6 +203,13 @@ pub fn render_run_comparison(comparison: &RunComparison) -> String {
             PolicyMode::Strict => "strict",
         }
     );
+    if !comparison.environment_mismatches.is_empty() {
+        let _ = writeln!(
+            output,
+            "Environment mismatches: {:?}",
+            comparison.environment_mismatches
+        );
+    }
     let _ = writeln!(
         output,
         "{:<44} {:<24} {:>12} {:>12} {:>12} {:>12}",
