@@ -251,6 +251,7 @@ impl PreparedWorkload for PreparedInverse {
      * Report iteration, residual and selection diagnostics.
      */
     fn details(&self) -> Option<WorkloadDetails> {
+        let diagnostics = self.solution.diagnostics();
         Some(WorkloadDetails {
             note: Some(format!(
                 "model={} solver={} seed={} iterations={} initial_residual={:.6e} final_residual={:.6e}",
@@ -261,6 +262,17 @@ impl PreparedWorkload for PreparedInverse {
                 self.solution.initial_residual_norm(),
                 self.solution.final_residual_norm(),
             )),
+            residual_norm: Some(self.solution.final_residual_norm()),
+            successful_solves: Some(1),
+            failed_solves: Some(0),
+            iterations: Some(self.solution.iterations() as u64),
+            estimated_rank: diagnostics
+                .augmented_system
+                .and_then(|diagnostics| diagnostics.estimated_rank)
+                .map(|rank| rank as u64),
+            condition_number: diagnostics
+                .augmented_system
+                .and_then(|diagnostics| diagnostics.condition_number),
             ..WorkloadDetails::default()
         })
     }

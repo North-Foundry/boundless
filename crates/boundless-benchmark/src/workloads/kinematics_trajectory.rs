@@ -24,27 +24,29 @@ use crate::registry::{
 };
 
 /// Compiled model, ordered target tasks and the expected per-target scalar step.
-type TrajectoryFixture = (CompiledKinematics, Vec<Arc<dyn KinematicTask>>, Scalar);
+pub(crate) type TrajectoryFixture = (CompiledKinematics, Vec<Arc<dyn KinematicTask>>, Scalar);
 
 /// Reference mechanism exercised by a continuous-trajectory benchmark.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum ModelChoice {
+pub(crate) enum ModelChoice {
     BedSlinger,
     CartesianXYZCHead,
     CartesianXYZCTable,
     SyntheticSerial6,
+    SyntheticRedundant,
 }
 
 impl ModelChoice {
     /**
      * Parse one stable model identifier.
      */
-    fn parse(value: &str) -> Result<Self, BenchmarkError> {
+    pub(crate) fn parse(value: &str) -> Result<Self, BenchmarkError> {
         match value {
             "bed_slinger" => Ok(Self::BedSlinger),
             "cartesian_xyzc_head" => Ok(Self::CartesianXYZCHead),
             "cartesian_xyzc_table" => Ok(Self::CartesianXYZCTable),
             "synthetic_serial_6" => Ok(Self::SyntheticSerial6),
+            "synthetic_redundant" => Ok(Self::SyntheticRedundant),
             other => Err(BenchmarkError::new(format!(
                 "unsupported trajectory model {other:?}"
             ))),
@@ -54,19 +56,20 @@ impl ModelChoice {
     /**
      * Return the stable identifier used by definitions.
      */
-    fn identifier(self) -> &'static str {
+    pub(crate) fn identifier(self) -> &'static str {
         match self {
             Self::BedSlinger => "bed_slinger",
             Self::CartesianXYZCHead => "cartesian_xyzc_head",
             Self::CartesianXYZCTable => "cartesian_xyzc_table",
             Self::SyntheticSerial6 => "synthetic_serial_6",
+            Self::SyntheticRedundant => "synthetic_redundant",
         }
     }
 }
 
 /// Path shape exercised by a continuous trajectory.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum PathChoice {
+pub(crate) enum PathChoice {
     Straight,
     Circle,
     Coordinated,
@@ -76,7 +79,7 @@ impl PathChoice {
     /**
      * Parse one stable path identifier.
      */
-    fn parse(value: &str) -> Result<Self, BenchmarkError> {
+    pub(crate) fn parse(value: &str) -> Result<Self, BenchmarkError> {
         match value {
             "straight" => Ok(Self::Straight),
             "circle" => Ok(Self::Circle),
@@ -90,7 +93,7 @@ impl PathChoice {
     /**
      * Return the stable identifier used by definitions.
      */
-    fn identifier(self) -> &'static str {
+    pub(crate) fn identifier(self) -> &'static str {
         match self {
             Self::Straight => "straight",
             Self::Circle => "circle",
@@ -175,34 +178,33 @@ impl BenchmarkWorkload for TrajectoryWorkload {
             ));
         }
         let initial = compiled.neutral_configuration().map_err(kinematics_error)?;
-        let mut problems = Vec::with_capacity(tasks.len());
-        for task in tasks {
-            problems.push(
-                KinematicProblem::new_shared(compiled.clone(), task, initial.clone())
-                    .map_err(kinematics_error)?,
-            );
-        }
+        let problem =
+            KinematicProblem::new_shared(compiled.clone(), Arc::clone(&tasks[0]), initial.clone())
+                .map_err(kinematics_error)?;
         let solver = solver_choice.build(tolerance)?;
         let mut workspace = SolverWorkspace::new(compiled).map_err(kinematics_error)?;
         let mut solution = KinematicSolution::invalid();
         DampedLeastSquares::from_linear_solver(solver.as_ref())
-            .solve(&problems[0], &mut workspace, &mut solution)
+            .prepare(&problem, &mut workspace, &mut solution)
+            .map_err(kinematics_error)?;
+        DampedLeastSquares::from_linear_solver(solver.as_ref())
+            .solve_into(&problem, &mut workspace, &mut solution)
             .map_err(kinematics_error)?;
         if solution.status() != SolutionStatus::Converged {
             return Err(BenchmarkError::new(
                 "initial trajectory target did not converge during preparation",
             ));
         }
-        let seed = solution
-            .configuration()
-            .ok_or_else(|| {
-                BenchmarkError::new("initial trajectory target returned no configuration")
-            })?
-            .clone();
+        let mut seed = initial;
+        seed.clone_from(solution.configuration().ok_or_else(|| {
+            BenchmarkError::new("initial trajectory target returned no configuration")
+        })?);
         Ok(Box::new(PreparedTrajectory {
             solver,
-            problems,
+            problem,
+            tasks,
             workspace,
+            solution,
             seed,
             index: 1,
             solved: 0,
@@ -221,8 +223,10 @@ impl BenchmarkWorkload for TrajectoryWorkload {
 /// Prepared continuous trajectory fixture.
 struct PreparedTrajectory {
     solver: Box<dyn boundless_kinematics::solvers::LeastSquaresSolver>,
-    problems: Vec<KinematicProblem>,
+    problem: KinematicProblem,
+    tasks: Vec<Arc<dyn KinematicTask>>,
     workspace: SolverWorkspace,
+    solution: KinematicSolution,
     seed: KinematicConfiguration,
     index: usize,
     solved: u64,
@@ -241,29 +245,33 @@ impl PreparedWorkload for PreparedTrajectory {
      * Solve the next target using the previous solution as the seed.
      */
     fn operation(&mut self) -> Result<(), BenchmarkError> {
-        let problem = self
-            .problems
-            .get_mut(self.index)
+        let task = self
+            .tasks
+            .get(self.index)
             .ok_or_else(|| BenchmarkError::new("trajectory exhausted"))?;
-        problem.set_seed(&self.seed).map_err(kinematics_error)?;
-        let mut solution = KinematicSolution::invalid();
-        let outcome = DampedLeastSquares::from_linear_solver(self.solver.as_ref()).solve(
-            problem,
+        self.problem
+            .set_task_shared(Arc::clone(task))
+            .map_err(kinematics_error)?;
+        self.problem
+            .set_seed(&self.seed)
+            .map_err(kinematics_error)?;
+        let outcome = DampedLeastSquares::from_linear_solver(self.solver.as_ref()).solve_into(
+            &self.problem,
             &mut self.workspace,
-            &mut solution,
+            &mut self.solution,
         );
         match outcome {
-            Ok(()) if solution.status() == SolutionStatus::Converged => {
-                let configuration = solution.configuration().ok_or_else(|| {
+            Ok(()) if self.solution.status() == SolutionStatus::Converged => {
+                let configuration = self.solution.configuration().ok_or_else(|| {
                     BenchmarkError::new("converged solve returned no configuration")
                 })?;
                 let continuity = configuration_distance(&self.seed, configuration)?;
                 self.seed.clone_from(configuration);
                 self.max_continuity = self.max_continuity.max(continuity);
-                self.max_residual = self.max_residual.max(solution.final_residual_norm());
+                self.max_residual = self.max_residual.max(self.solution.final_residual_norm());
                 self.iterations_total = self
                     .iterations_total
-                    .saturating_add(solution.iterations() as u64);
+                    .saturating_add(self.solution.iterations() as u64);
                 self.solved += 1;
                 self.index += 1;
                 Ok(())
@@ -272,7 +280,7 @@ impl PreparedWorkload for PreparedTrajectory {
                 self.failed += 1;
                 Err(BenchmarkError::new(format!(
                     "trajectory target failed with status {:?}",
-                    solution.status()
+                    self.solution.status()
                 )))
             }
             Err(error) => {
@@ -321,7 +329,7 @@ impl PreparedWorkload for PreparedTrajectory {
                 self.model.identifier(),
                 self.path.identifier(),
                 self.solver_choice.identifier(),
-                self.problems.len(),
+                self.tasks.len(),
                 self.solved,
                 self.failed,
                 self.iterations_total,
@@ -329,6 +337,10 @@ impl PreparedWorkload for PreparedTrajectory {
                 self.max_residual,
                 self.max_continuity,
             )),
+            residual_norm: Some(self.max_residual),
+            successful_solves: Some(self.solved),
+            failed_solves: Some(self.failed),
+            iterations: Some(self.iterations_total / self.solved.max(1)),
             ..WorkloadDetails::default()
         })
     }
@@ -337,14 +349,14 @@ impl PreparedWorkload for PreparedTrajectory {
      * Stop after one pass so the next repetition starts from a fresh fixture.
      */
     fn operation_limit(&self) -> Option<u64> {
-        Some((self.problems.len() - 1) as u64)
+        Some((self.tasks.len() - 1) as u64)
     }
 }
 
 /**
  * Build the model-specific target sequence.
  */
-fn build_trajectory(
+pub(crate) fn build_trajectory(
     model: ModelChoice,
     path: PathChoice,
     targets: usize,
@@ -355,6 +367,7 @@ fn build_trajectory(
             xyzc_trajectory(model, path, targets)
         }
         ModelChoice::SyntheticSerial6 => synthetic_trajectory(targets),
+        ModelChoice::SyntheticRedundant => synthetic_redundant_trajectory(targets),
     }
 }
 
@@ -495,14 +508,31 @@ fn xyzc_tasks<M: XYZCModel>(
  * Build a smooth six-revolute-joint trajectory from forward-kinematics targets.
  */
 fn synthetic_trajectory(targets: usize) -> Result<TrajectoryFixture, BenchmarkError> {
+    synthetic_chain_trajectory(6, targets)
+}
+
+/**
+ * Build a seven-revolute redundant trajectory from forward-kinematics targets.
+ */
+fn synthetic_redundant_trajectory(targets: usize) -> Result<TrajectoryFixture, BenchmarkError> {
+    synthetic_chain_trajectory(7, targets)
+}
+
+/**
+ * Build one synthetic serial chain trajectory with a configurable joint count.
+ */
+fn synthetic_chain_trajectory(
+    joint_count: usize,
+    targets: usize,
+) -> Result<TrajectoryFixture, BenchmarkError> {
     let mut builder = KinematicGraphBuilder::new();
     let base = builder
         .add_link("trajectory-base")
         .map_err(kinematics_error)?;
     let mut parent = base;
-    let mut joints = Vec::with_capacity(6);
+    let mut joints = Vec::with_capacity(joint_count);
     let axes = [Vector3::unit_z(), Vector3::unit_y(), Vector3::unit_x()];
-    for index in 0..6 {
+    for index in 0..joint_count {
         let link = builder
             .add_link(format!("trajectory-link-{index}"))
             .map_err(kinematics_error)?;
@@ -535,9 +565,11 @@ fn synthetic_trajectory(targets: usize) -> Result<TrajectoryFixture, BenchmarkEr
     for index in 0..targets {
         let angle = std::f64::consts::TAU * index as Scalar / (targets - 1) as Scalar;
         let mut reference = compiled.neutral_configuration().map_err(kinematics_error)?;
+        let amplitude = if joint_count > 6 { 0.06 } else { 0.2 };
+        let offset = if joint_count > 6 { 0.03 } else { 0.15 };
         for (joint_index, joint) in joints.iter().enumerate() {
             let phase = joint_index as Scalar * 0.7;
-            let value = 0.15 + 0.2 * (angle + phase).sin();
+            let value = offset + amplitude * (angle + phase).sin();
             reference
                 .set_joint(*joint, &[value])
                 .map_err(kinematics_error)?;
@@ -714,6 +746,9 @@ mod tests {
             "circle",
         ));
         run(&parameters("synthetic_serial_6", "svd", "circle"));
+        for solver in ["normal_equations_cholesky", "householder_qr", "svd"] {
+            run(&parameters("synthetic_redundant", solver, "coordinated"));
+        }
     }
 
     /**

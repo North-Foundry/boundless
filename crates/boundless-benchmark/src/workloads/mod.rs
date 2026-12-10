@@ -6,6 +6,7 @@ mod execution;
 mod geometry;
 mod kinematics;
 mod kinematics_inverse;
+mod kinematics_prepared;
 mod kinematics_trajectory;
 mod least_squares;
 mod least_squares_setup;
@@ -28,6 +29,7 @@ pub fn register_all(registry: &mut BenchmarkRegistry) -> Result<(), RegistryErro
     geometry::register(registry)?;
     kinematics::register(registry)?;
     kinematics_inverse::register(registry)?;
+    kinematics_prepared::register(registry)?;
     kinematics_trajectory::register(registry)?;
     profiles::register(registry)?;
     planning::register(registry)?;

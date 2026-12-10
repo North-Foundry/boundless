@@ -1,0 +1,11 @@
+schema = 1
+title = "Singular value decomposition on an analytical 32 by 16 system"
+description = "Measures one dense least-squares solve on an independently constructed full-rank system."
+workload_id = "mathematics.least_squares"
+workload_version = 1
+
+[parameters]
+solver = "svd"
+rows = 32
+columns = 16
+dataset = "analytical_consistent"

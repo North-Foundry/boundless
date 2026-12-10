@@ -1,0 +1,11 @@
+schema = 1
+title = "Householder QR on an analytical 18 by 12 system"
+description = "Measures one dense least-squares solve on an independently constructed full-rank system."
+workload_id = "mathematics.least_squares"
+workload_version = 1
+
+[parameters]
+solver = "householder_qr"
+rows = 18
+columns = 12
+dataset = "analytical_consistent"

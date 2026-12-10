@@ -1,0 +1,11 @@
+schema = 1
+title = "Normal-equations Cholesky on an analytical 4 by 4 system"
+description = "Measures one dense least-squares solve on an independently constructed full-rank system."
+workload_id = "mathematics.least_squares"
+workload_version = 1
+
+[parameters]
+solver = "normal_equations_cholesky"
+rows = 4
+columns = 4
+dataset = "analytical_consistent"

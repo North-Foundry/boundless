@@ -165,6 +165,7 @@ impl PreparedWorkload for PreparedGenericSimulation {
             completed_primitives: None,
             final_position: Some(self.expected.as_slice().to_vec()),
             note: Some("generic executor observation".to_owned()),
+            ..WorkloadDetails::default()
         })
     }
 
@@ -329,6 +330,7 @@ impl PreparedWorkload for PreparedTrace {
                 .last()
                 .map(|sample| sample.coordinates().to_vec()),
             note: Some("trace collection or CSV export".to_owned()),
+            ..WorkloadDetails::default()
         })
     }
 }

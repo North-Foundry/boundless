@@ -749,6 +749,7 @@ impl PreparedWorkload for PreparedEndToEnd {
             completed_primitives: None,
             final_position: Some(outcome.snapshot().commanded_position().as_slice().to_vec()),
             note: None,
+            ..WorkloadDetails::default()
         })
     }
 

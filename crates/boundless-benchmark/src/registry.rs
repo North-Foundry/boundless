@@ -601,13 +601,41 @@ impl WorkloadSettings {
 
 /// Structured correctness observation attached to end-to-end workloads.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[serde(default, deny_unknown_fields)]
 pub struct WorkloadDetails {
     pub logical_motion_ns: Option<u64>,
     pub executor_ticks: Option<u64>,
     pub completed_primitives: Option<u64>,
     pub final_position: Option<Vec<f64>>,
     pub note: Option<String>,
+    /// Absolute solution error against an independent reference.
+    pub solution_error: Option<f64>,
+    /// Solution error relative to the reference solution norm.
+    pub relative_solution_error: Option<f64>,
+    /// Residual norm of the measured solution.
+    pub residual_norm: Option<f64>,
+    /// Residual norm relative to the reference residual.
+    pub relative_residual: Option<f64>,
+    /// Normalized backward error of the measured solution.
+    pub backward_error: Option<f64>,
+    /// Normalized least-squares optimality residual.
+    pub optimality_residual: Option<f64>,
+    /// Numerical rank reported by the solver.
+    pub estimated_rank: Option<u64>,
+    /// Numerical rank expected from the independent construction.
+    pub expected_rank: Option<u64>,
+    /// Condition-number estimate reported by the solver.
+    pub condition_number: Option<f64>,
+    /// Lower bound of the expected condition-number range.
+    pub expected_condition_number_min: Option<f64>,
+    /// Upper bound of the expected condition-number range.
+    pub expected_condition_number_max: Option<f64>,
+    /// Mathematical iterations or sweeps observed for the latest solve.
+    pub iterations: Option<u64>,
+    /// Successful solves represented by the measurement.
+    pub successful_solves: Option<u64>,
+    /// Failed solves represented by the measurement.
+    pub failed_solves: Option<u64>,
 }
 
 /// A prepared, mutable fixture with one measurable operation.
