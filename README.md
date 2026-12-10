@@ -2,7 +2,7 @@
 
 **Boundless — An extensible motion control platform written in Rust.**
 
-Boundless is North Foundry's hardware-independent foundation for CNC, EDM,
+Boundless is North Foundry's hardware-independent foundation for CNC, XYZC,
 robotics, scientific instruments, and precision positioning. It provides
 dynamic-dimensional mathematics, configurable axes, geometric and temporal
 motion, extensible temporal profiles, per-axis kinematic constraints,
@@ -24,7 +24,8 @@ requirements, or avoids panics.
 
 | Crate | Responsibility |
 | --- | --- |
-| `boundless-math` | Runtime-dimensional affine points and vectors, finite arithmetic and explicit tolerances |
+| `boundless-math` | Runtime-dimensional affine points and vectors, finite arithmetic, explicit tolerances, dense matrices, and extensible least-squares solvers |
+| `boundless-kinematics` | Generic mechanical graphs, joints, frames, transmissions, constraints, forward evaluation, tasks, numerical Jacobians, bounded inverse solving with configurable mathematical solvers, and reference configurations |
 | `boundless-core` | Axis spaces, path and execution contracts, temporal profiles, kinematic constraints, planning, typed limits, validation, interpolation, and shared Euclidean linear-length measurement |
 | `boundless-sdk` | Public extension API over core geometry, profiles, kinematic planning, execution contracts, and diagnostics |
 | `boundless-standard` | Constant-velocity and trapezoidal profiles, trapezoidal generation, built-in linear and timed movement primitives, dwell, position-limit validator, and Euclidean metric |
@@ -60,6 +61,21 @@ See the focused guides for [execution](.agents/docs/execution.md),
 [validation](.agents/docs/validation.md), and
 [diagnostics](.agents/docs/diagnostics.md).
 
+Mechanical kinematics is an independent crate over `boundless-math`. It
+compiles generic links, joints, frames, actuators, transmissions, constraints,
+and tasks into reusable runtime models, then evaluates forward kinematics and
+relative frame transforms or solves bounded inverse problems. The bed-slinger
+and two XYZC reference configurations are graph builders only. It is not wired
+into motion execution. See [kinematics](.agents/docs/kinematics.md).
+
+The inverse solver separates kinematics from mathematics. It constructs the
+scaled augmented damped system and delegates the dense solve to a configurable
+`LeastSquaresSolver`. The default remains normal-equations Cholesky; Householder
+QR and one-sided Jacobi SVD can be selected without changing a mechanical model,
+task, Jacobian or integration rule. The contract, supported shapes, workspace
+behavior and numerical limits are documented in
+[solvers](.agents/docs/solvers.md).
+
 ## Benchmarking
 
 `boundless-benchmark` measures the public motion APIs and can reproduce the
@@ -67,6 +83,9 @@ same workload against historical Git checkpoints. Each `.bldb` definition binds
 a versioned Rust workload to ordered commits; the orchestrator builds compatible
 revisions in detached temporary worktrees and executes a separate measurement
 worker so compilation and process startup never enter interpolation timing.
+The catalog includes mathematical solver comparisons, complete inverse
+kinematics and continuous trajectory tracking, with accuracy notes and separate
+allocation measurements.
 
 ```bash
 cargo run --release -p boundless-benchmark -- list

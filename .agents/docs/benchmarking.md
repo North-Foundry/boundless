@@ -35,9 +35,10 @@ fixtures per repetition.
 
 ## Crate boundary
 
-The benchmark crate depends on `boundless-sdk`, `boundless-standard`, and, for
-explicit simulation workloads, `boundless-sim`. Production crates never depend
-on `boundless-benchmark`.
+The benchmark crate depends on `boundless-sdk`, `boundless-standard`, for
+explicit simulation workloads `boundless-sim`, and for mechanical kinematics
+workloads `boundless-kinematics`. Production crates never depend on
+`boundless-benchmark`.
 
 The executable has two responsibilities:
 
@@ -49,6 +50,49 @@ The executable has two responsibilities:
 
 Process startup, worktree creation, compilation, JSON parsing, and report
 formatting are never included in interpolation latency.
+
+The workload catalog includes mathematics, axes, geometry, profiles, planning,
+execution, validation, simulation, and mechanical kinematics. Kinematics
+workloads cover reference model compilation, forward evaluation, relative frame
+transforms, numerical Jacobians, complete inverse solving, continuous
+trajectories, and 6/12/32-joint serial chains. The mathematical catalog includes
+dense least-squares solves for normal-equations Cholesky, Householder QR and
+SVD. Forward kinematics uses the allocation measurement mode to verify that
+compiled evaluation does not allocate. Isolated mathematical solves also report
+zero allocations after workspace preparation. Compile, complete inverse and
+trajectory workloads allocate during construction and result reporting; those
+allocations are measured separately and are not attributed to the mathematical
+solver.
+
+## Solver benchmarks
+
+`mathematics.least_squares` isolates one dense solve. Its parameters select the
+mathematical implementation, matrix rows and columns, a deterministic dataset
+(`well_conditioned`, `moderately_ill_conditioned`, `severely_ill_conditioned`,
+`rank_deficient`, `damped` or `random`), and optional rank tolerance and damping.
+The fixture preallocates the matrix, right-hand side, output and workspace
+outside timing. Accuracy notes report the residual, solution error against an
+independent SVD reference, backward error, reference residual, numerical rank,
+applied threshold, retained condition estimate and solver iterations where
+available.
+
+`kinematics.inverse` measures the complete inverse operation. Parameters select
+`bed_slinger`, `cartesian_xyzc_head`, `cartesian_xyzc_table`,
+`synthetic_serial_6` or `synthetic_redundant`, the mathematical solver, the seed
+strategy (`neutral`, `near` or `distant`) and an optional rank tolerance. The
+fixture includes forward kinematics, residual and Jacobian evaluation, the
+augmented mathematical solve, configuration integration, joint-limit checks,
+backtracking and convergence checks.
+
+`kinematics.trajectory` measures sequential targets along a path. Each target
+uses the previous successful solution as its seed. Parameters select the model,
+solver, path (`straight`, `circle` or `coordinated`) and target count. The
+fixture solves the first target outside timing, then measures the remaining
+targets. Trajectory definitions must set `warmup_operations = 0` because the
+fixture is a finite sequence. Details report solved and failed counts, total and
+mean iterations, maximum residual, maximum configuration-continuity step and
+the expected reference step. The trajectory benchmark is an independent
+computational simulation; it does not use `MotionExecutor`.
 
 ## Benchmark definitions
 
@@ -260,6 +304,19 @@ and per-repetition records. Unsupported checkpoints and failed workloads are
 explicit. Typed parsing rejects unsupported schemas, duplicate identities,
 invalid statistics, inconsistent counts, nonfinite values, and malformed
 checkpoint/provenance combinations.
+
+## Environment metadata
+
+Each run records the orchestrator revision including commit, object format,
+branch and dirty state; the worker build provenance; operating system and
+version; kernel; architecture; CPU model and vendor when available; logical
+processor count; physical core count when available; memory; Rust compiler
+version and host; compilation target; emitted target features; build profile;
+optimization description; Cargo features; compiler flags; CPU governor; and
+the result schema version. Unavailable values remain `None`. The fields are
+platform-optional and do not assume macOS or Linux. They describe measurement
+comparability and never convert a result from one CPU into an estimate for
+another.
 
 ## History and baselines
 

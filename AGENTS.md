@@ -6,6 +6,8 @@ This is the single project instruction entry point. Read the applicable document
 - [architecture.md](.agents/docs/architecture.md) — crate responsibilities, dependencies, and execution flow.
 - [code-style.md](.agents/docs/code-style.md) — Rust source organization, naming, documentation, and error handling.
 - [mathematics.md](.agents/docs/mathematics.md) — numerical types, vectors, points, operations, validation, and tolerances.
+- [kinematics.md](.agents/docs/kinematics.md) — mechanical graphs, joints, frames, transmissions, constraints, tasks, Jacobians, solvers, and reference machines.
+- [solvers.md](.agents/docs/solvers.md) — dense least-squares contract, workspaces, algorithms, numerical limits, and kinematic integration.
 - [axes.md](.agents/docs/axes.md) — axis identity, kinds, ordering, spaces, and positions.
 - [motion.md](.agents/docs/motion.md) — geometric paths, motion planning, interpolation, and timing.
 - [execution.md](.agents/docs/execution.md) — executor lifecycle, states, time accounting, and snapshots.

@@ -48,6 +48,12 @@ free alternative is possible. Zero allocation is a design target for suitable
 paths, not a requirement imposed retroactively on existing code. Allocation
 instrumentation is isolated from latency measurement.
 
+Mathematical solver selection follows the same policy. Measure isolated solves,
+complete inverse kinematics and continuous trajectories separately. A lower
+mean time does not justify changing the default when another implementation is
+more robust for ill-conditioned or rank-deficient systems. Do not describe a
+mathematical benchmark as a hard real-time guarantee.
+
 ## Historical reproducibility
 
 Preserve meaningful checkpoints for major performance-related changes. A

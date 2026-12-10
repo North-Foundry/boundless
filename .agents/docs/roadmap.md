@@ -16,4 +16,27 @@ isolated allocation instrumentation, execution-budget reporting, versioned JSON
 history, explicit baselines, comparison policies, and detached-worktree
 historical execution with in-memory build reuse.
 
-Deferred temporal work includes S-curve and jerk-limited profile generation, nonzero boundary velocities, look-ahead, corner blending, dynamic feed override, online replanning, constrained fixed-duration planning, general nonlinear path constraint projection, and independent runtime kinematic validation compatible with arbitrary custom primitives. Production curved paths, explicit mixed-unit metric policies, machine kinematics, PLC and process integration, hardware drivers, real-time execution, dynamic loading and visualization remain out of scope. Dedicated performance hardware, persistent historical artifact services, and automated GitHub performance baselines remain future infrastructure work.
+Mechanical kinematics completed as an independent crate: fixed-size 3D
+mathematics, unit quaternions and rigid transforms, dense matrix and linear
+solve utilities, typed model-owned identities, generic joint models including
+fixed, prismatic, revolute, helical, universal, planar, spherical and floating
+joints, deterministic graph compilation, transactional forward evaluation,
+moving-frame relative transforms, actuator transmissions, built-in
+constraints, position/orientation/pose/joint-coordinate/composite tasks,
+numerical Jacobians with one-sided limit fallbacks, replaceable damped
+least-squares inverse solving, the bed-slinger and `CartesianXYZCHead` /
+`CartesianXYZCTable` builders, extension tests, examples, benchmarks, and
+documentation.
+
+The mathematical solver milestone completed the public dense least-squares
+contract and reusable workspace, extracted the historical normal-equations
+Cholesky implementation, added deterministic-pivot Householder QR and
+one-sided Jacobi SVD with minimum-norm rank-deficient solving, made the
+kinematic inverse solver select its mathematical implementation without
+changing mechanical logic, added external-solver and numerical reference
+coverage, and extended the benchmark catalog with mathematical, complete
+inverse and continuous trajectory levels. The default remains normal-equations
+Cholesky for backward compatibility; measured results do not justify changing
+it automatically.
+
+Deferred temporal work includes S-curve and jerk-limited profile generation, nonzero boundary velocities, look-ahead, corner blending, dynamic feed override, online replanning, constrained fixed-duration planning, general nonlinear path constraint projection, and independent runtime kinematic validation compatible with arbitrary custom primitives. Deferred mechanical work includes motion-executor integration, closed-chain execution and general hard-constraint solving, dedicated gantry/CoreXY/robot/hexapod models, and dynamic plugin loading. Deferred mathematical work includes a measured review of the default solver, broader column-scaling experiments, and larger-matrix performance work if industrial workloads require it. Production curved paths, explicit mixed-unit metric policies, PLC and process integration, hardware drivers, real-time execution and visualization remain out of scope. Dedicated performance hardware, persistent historical artifact services, and automated GitHub performance baselines remain future infrastructure work.

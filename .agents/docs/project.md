@@ -8,13 +8,15 @@
 
 Boundless provides motion geometry, interpolation, extensible temporal motion profiles, profile generation, kinematic constraint projection, constrained planning, externally clocked execution, coordinate management, motion constraints, validation, and diagnostics. Native and external primitives use the same public execution contract. Validators are invoked automatically before proposed motion is committed. A virtual simulator observes execution and exports deterministic CSV/JSON traces with analytical commanded velocities.
 
+An independent `boundless-kinematics` crate provides generic mechanical graphs, joint models, frames, transmissions, constraints, forward frame evaluation, tasks, numerical Jacobians, bounded inverse solving, and reference bed-slinger and XYZC builders. Its mathematical least-squares implementation is selectable among normal-equations Cholesky, Householder QR and SVD. It depends only on `boundless-math` and is not wired into motion execution, simulation, G-code, or hardware.
+
 Boundless is motion-only. Host applications own PLC logic, process control, machine automation, alarms, and the HMI. Callers supply elapsed time and numerical inputs explicitly.
 
 Extensions are ordinary trusted Rust code with access to the host process. The kernel cannot guarantee that third-party code terminates, meets timing requirements, or avoids panics. Boundless makes no real-time suitability or physical-safety guarantee and does not directly drive physical hardware.
 
 ## Non-goals
 
-Real-time guarantees or scheduling, hardware drivers and fieldbuses, PLC logic, machine inputs and outputs, process control, general machine alarms, G-code, machine kinematics and coordinate transforms, jerk-limited generation, S-curves, nonzero boundary velocities, look-ahead, corner blending, dynamic feed override, online replanning, a default mixed-unit metric and general nonlinear path projection, production circular or spline motion, fixed-point or arbitrary-precision mathematics, GUIs, and binary trace formats are outside the current scope. Do not add placeholder crates or speculative subsystems for them.
+Real-time guarantees or scheduling, hardware drivers and fieldbuses, PLC logic, machine inputs and outputs, process control, general machine alarms, G-code, motion-executor integration of mechanical kinematics, trajectory planning, dedicated gantry, CoreXY, six-axis robot, hexapod or closed-chain inverse solvers, jerk-limited generation, S-curves, nonzero boundary velocities, look-ahead, corner blending, dynamic feed override, online replanning, a default mixed-unit metric and general nonlinear path projection, production circular or spline motion, fixed-point or arbitrary-precision mathematics, GUIs, and binary trace formats are outside the current scope. Do not add placeholder crates or speculative subsystems for them.
 
 ## Long-term direction
 

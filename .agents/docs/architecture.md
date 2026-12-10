@@ -4,13 +4,14 @@
 
 | Crate | Responsibility | Dependencies |
 | --- | --- | --- |
-| `boundless-math` | Scalar, dynamic-dimensional vectors and points, elementary operations, validation, and math errors. Independent of motion concepts. | No Boundless dependencies |
+| `boundless-math` | Scalar, dynamic-dimensional vectors and points, fixed-size three-dimensional rigid mathematics, dense matrices, and extensible dense least-squares solvers. Independent of motion concepts. | No Boundless dependencies |
+| `boundless-kinematics` | Generic mechanical links, joints, frames, actuators, transmissions, constraints, graph compilation, forward evaluation, tasks, numerical Jacobians, bounded inverse solving with configurable mathematical solvers, and reference machine builders. Independent of the motion kernel. | `boundless-math` |
 | `boundless-core` | Axis model, path geometry and contracts, temporal motion profiles, profile generation and sample validation, motion programming and constrained planning, per-axis kinematic limits and normalized projection, behavioral execution, validation contracts and typed limits, temporal interpolation, analytical kinematics, and the shared Euclidean linear-length measurement. | `boundless-math` |
 | `boundless-sdk` | Public extension API, deliberate re-exports, prelude, profile and kinematic contracts, execution, validation, diagnostics, and reusable geometry toolkits. | `boundless-math`, `boundless-core` |
 | `boundless-standard` | First-party implementations of SDK contracts: constant-velocity and trapezoidal profiles, trapezoidal generation, linear and timed movement primitives, dwell, position-limit validator, and Euclidean metric. | `boundless-sdk` |
 | `boundless-sim` | Simulation configuration, bounded virtual observation, trace recording, and export. Uses SDK execution APIs and the standard borrowed timed primitive. | `boundless-sdk`, `boundless-standard` |
 | `boundless-cli` | Argument handling, simulation orchestration, export, and user-facing summaries. | `boundless-sdk`, `boundless-sim` |
-| `boundless-benchmark` | Declarative historical benchmark definitions, versioned workloads, measurement worker, detached Git worktree orchestration, build caching, structured history, and regression comparison. | `boundless-sdk`, `boundless-standard`, `boundless-sim` |
+| `boundless-benchmark` | Declarative historical benchmark definitions, versioned workloads, measurement worker, detached Git worktree orchestration, build caching, structured history, and regression comparison. | `boundless-sdk`, `boundless-standard`, `boundless-sim`, `boundless-kinematics`, `boundless-math` |
 
 Keep dependencies acyclic and directed inward as shown above. The SDK exposes
 the public extension contracts over core. Standard implements those contracts
@@ -49,11 +50,30 @@ process so process startup and compilation never enter interpolation timing.
 Production crates never depend on `boundless-benchmark`. Historical API
 compatibility is confined to the benchmark infrastructure; benchmark-specific
 branches and compatibility aliases are not allowed in production crates.
+The catalog includes isolated mathematical least-squares solves, complete
+inverse kinematics for every reference and synthetic model, and continuous
+trajectory sequences seeded by the previous solution.
 
 The focused contracts are documented in [execution.md](execution.md),
 [primitives.md](primitives.md), [validation.md](validation.md), and
 [diagnostics.md](diagnostics.md). Reusable distance geometry is covered by
 [cursors.md](cursors.md) and [trajectories.md](trajectories.md).
+
+Mechanical kinematics is a separate, independent layer documented in
+[kinematics.md](kinematics.md). `boundless-kinematics` compiles generic
+mechanical graphs into immutable models shared by independent runtimes. It
+provides forward frame evaluation, transmission and constraint contracts,
+tasks, numerical Jacobians, a replaceable inverse solver, and three reference
+machine builders. It does not integrate with `MotionExecutor`, motion
+primitives, simulation, or hardware. The temporal `KinematicError` and
+per-axis limits in core remain unrelated to the mechanical `KinematicsError`
+and joint models in this crate.
+
+`boundless-math` owns the dense least-squares contract and its concrete
+algorithms. `boundless-kinematics` supplies the augmented damped problem and
+never constructs normal equations on behalf of QR or SVD. The solver contract,
+workspace lifecycle, numerical limits and selection API are documented in
+[solvers.md](solvers.md).
 
 ## Invariants
 

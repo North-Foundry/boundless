@@ -4,6 +4,20 @@
 
 Norms and normalization first scale by the largest magnitude. The scaled sum of squares prevents intermediate overflow and avoids rounding each subnormal square separately. The dot product accumulates in component order and can lose precision from cancellation or reject overflowing partial sums. Binary64 rounding and underflow still apply. Interpolation preserves exact endpoints and handles opposite-sign coordinates without first subtracting them. Unrepresentable zero and origin allocation sizes return an error.
 
+Fixed-size three-dimensional types supplement the runtime-dimensional types. `Vector3` stores three finite components. `Matrix3` stores a finite row-major 3x3 matrix. `UnitQuaternion` stores validated unit components in `[w, x, y, z]` order with Hamilton multiplication and right-handed rotation semantics. `Transform3` stores rotation and translation and composes as `T_A_C = T_A_B * T_B_C`, with translation `p_A_C = p_A_B + R_A_B * p_B_C`. `DenseMatrix` stores contiguous row-major runtime dimensions. Fixed-size operations do not allocate; dense matrix use may allocate unless caller-provided workspaces are used.
+
+Quaternion normalization rejects zero-length components. Exponential and logarithmic maps use rotation vectors in radians; the logarithm returns the shortest rotation with norm in `[0, PI]` and a deterministic axis sign at 180 degrees. `q` and `-q` compare equal under rotational equality. Dense Cholesky solves require symmetric positive-definite storage and reject indefinite matrices. LU solves reject singular square matrices. Runtime-dimensional `Vector` and `Point` remain unchanged.
+
+`boundless-math` also exposes the dense least-squares contract
+`LeastSquaresSolver`, reusable `LeastSquaresWorkspace` storage, and structured
+`LeastSquaresDiagnostics`. The three concrete implementations are
+`NormalEquationsCholesky` (the historical inverse-solver algorithm),
+`HouseholderQR` with deterministic column pivoting, and `SvdLeastSquares` using
+one-sided Jacobi orthogonalization. Inputs and outputs are finite `Scalar`
+storage; rectangular shapes are supported according to each algorithm's
+documented limits. The contract is independent of kinematics. See
+[solvers.md](solvers.md) for the full numerical and workspace behavior.
+
 The standard crate provides `EuclideanMetric`, which delegates displacement and norm calculation to these affine point and vector operations. Core retains the shared `euclidean_linear_length` measurement used by the planner and `TimedMovement` defaults. A coordinate-space distance that overflows stays unavailable for duration-based interpolation. Linear diagnostics subtract before dividing for nearby coordinates, and halve the endpoints and time when the raw signed displacement overflows.
 
 Use exact equality for exact comparisons and `Tolerance::new(absolute, relative)` for approximate ones. Each pair of components may differ by at most the larger of the absolute tolerance and the relative tolerance times the larger component magnitude. Tolerances are finite and nonnegative. Non-finite scalar inputs never approximately compare equal.
