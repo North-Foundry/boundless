@@ -2,20 +2,22 @@ use std::time::Duration;
 
 use boundless_sdk::*;
 
+mod boundaries;
+
 const NANOS_PER_SECOND: Scalar = 1_000_000_000.0;
 // The first binary64 value above the largest representable u64 nanosecond count.
 const MAX_DURATION_NANOS_EXCLUSIVE: Scalar = 18_446_744_073_709_551_616.0;
 
 /// A finite forward normalized movement with trapezoidal or triangular velocity.
 ///
-/// The profile starts and ends at rest, accelerates at one configured rate,
-/// optionally cruises, and decelerates at a separately configured rate.
-/// Duration quantization is applied as a conservative temporal dilation, so
-/// the evaluated profile completes at exactly its represented duration.
+/// Rest-to-rest profiles use conservative temporal dilation. Profiles with
+/// pinned boundary velocities fit their ramp and cruise phases directly to the
+/// represented duration. Their cruise velocity can be below either boundary.
 /// Acceleration is discontinuous at phase transitions, so jerk is undefined
 /// there and this profile is not jerk-limited.
 pub struct TrapezoidalVelocityProfile {
     total_duration: Duration,
+    boundaries: Option<(Scalar, Scalar)>,
     total_seconds: Scalar,
     time_scale: Scalar,
     acceleration_time: Scalar,
@@ -39,15 +41,7 @@ impl TrapezoidalVelocityProfile {
         max_acceleration: Scalar,
         max_deceleration: Scalar,
     ) -> Result<Self, ProfileError> {
-        for (parameter, value) in [
-            ("max_velocity", max_velocity),
-            ("max_acceleration", max_acceleration),
-            ("max_deceleration", max_deceleration),
-        ] {
-            if !value.is_finite() || value <= 0.0 {
-                return Err(ProfileError::InvalidParameter { parameter, value });
-            }
-        }
+        validate_limits(max_velocity, max_acceleration, max_deceleration)?;
 
         let lower_limit = max_acceleration.min(max_deceleration);
         let upper_limit = max_acceleration.max(max_deceleration);
@@ -141,6 +135,7 @@ impl TrapezoidalVelocityProfile {
 
         Ok(Self {
             total_duration,
+            boundaries: None,
             total_seconds,
             time_scale,
             acceleration_time,
@@ -176,6 +171,9 @@ impl MotionProfile for TrapezoidalVelocityProfile {
                 elapsed,
                 duration: self.total_duration,
             });
+        }
+        if let Some((entry, exit)) = self.boundaries {
+            return Ok(self.sample_with_boundaries(elapsed, entry, exit));
         }
         let inverse_scale = self.time_scale.recip();
         let acceleration_scale = inverse_scale * inverse_scale;
@@ -264,7 +262,7 @@ impl TrapezoidalVelocityProfile {
     }
 
     /**
-     * Return the distance covered during acceleration; dilation preserves it.
+     * Return the distance covered during the initial ramp; dilation preserves it.
      */
     pub fn acceleration_distance(&self) -> Scalar {
         self.acceleration_distance
@@ -278,7 +276,7 @@ impl TrapezoidalVelocityProfile {
     }
 
     /**
-     * Return the effective acceleration-phase duration in seconds.
+     * Return the effective initial ramp duration in seconds.
      */
     pub fn acceleration_time(&self) -> Scalar {
         self.acceleration_time * self.time_scale
@@ -292,7 +290,7 @@ impl TrapezoidalVelocityProfile {
     }
 
     /**
-     * Return the effective deceleration-phase duration in seconds.
+     * Return the effective final ramp duration in seconds.
      */
     pub fn deceleration_time(&self) -> Scalar {
         self.deceleration_time * self.time_scale
@@ -302,7 +300,8 @@ impl TrapezoidalVelocityProfile {
      * Return the effective peak normalized velocity in reciprocal seconds.
      */
     pub fn peak_velocity(&self) -> Scalar {
-        self.cruise_velocity / self.time_scale
+        let (entry, exit) = self.boundaries.unwrap_or_default();
+        self.cruise_velocity.max(entry).max(exit) / self.time_scale
     }
 }
 
@@ -311,7 +310,7 @@ impl TrapezoidalVelocityProfile {
  * scale that keeps the evaluated profile aligned with it. Values that cannot
  * be represented by the existing u64-nanosecond range are rejected.
  */
-fn conservative_duration(seconds: Scalar) -> Result<(Duration, Scalar), ProfileError> {
+pub(super) fn conservative_duration(seconds: Scalar) -> Result<(Duration, Scalar), ProfileError> {
     let mut duration = represent_duration(seconds)?;
     for _ in 0..4 {
         let effective = duration.as_secs_f64();
@@ -354,4 +353,42 @@ fn represent_duration(seconds: Scalar) -> Result<Duration, ProfileError> {
         return Err(ProfileError::UnrepresentableDuration);
     }
     Ok(Duration::from_nanos(nanos as u64))
+}
+
+/**
+ * Validate positive finite derivative limits for both profile constructors.
+ */
+fn validate_limits(
+    max_velocity: Scalar,
+    max_acceleration: Scalar,
+    max_deceleration: Scalar,
+) -> Result<(), ProfileError> {
+    for (parameter, value) in [
+        ("max_velocity", max_velocity),
+        ("max_acceleration", max_acceleration),
+        ("max_deceleration", max_deceleration),
+    ] {
+        if !value.is_finite() || value <= 0.0 {
+            return Err(ProfileError::InvalidParameter { parameter, value });
+        }
+    }
+
+    Ok(())
+}
+
+/**
+ * Permit eight representable steps of conversion noise at the speed cap.
+ */
+pub(super) fn validate_boundary(
+    parameter: &'static str,
+    speed: Scalar,
+    cap: Scalar,
+) -> Result<(), ProfileError> {
+    if !speed.is_finite() || speed < 0.0 || (speed > cap && speed.to_bits() - cap.to_bits() > 8) {
+        return Err(ProfileError::InvalidParameter {
+            parameter,
+            value: speed,
+        });
+    }
+    Ok(())
 }
