@@ -3,7 +3,8 @@ use std::time::Duration;
 use boundless_sdk::prelude::*;
 use boundless_sdk::{MotionBoundary, MotionFragment};
 use boundless_standard::{
-    ExactStopLookAhead, ForwardBackwardLookAhead, TrapezoidalProfileGenerator,
+    CircularBlendingStrategy, ExactStopLookAhead, ForwardBackwardLookAhead,
+    TrapezoidalProfileGenerator,
 };
 
 type TestResult = Result<(), Box<dyn std::error::Error>>;
@@ -265,6 +266,84 @@ fn feed_caps_and_terminal_stop_policy_are_not_overridden() -> TestResult {
             cap: 0.0,
             ..
         })
+    ));
+    Ok(())
+}
+
+/**
+ * Preserve a caller-pinned terminal speed through geometry replacement and
+ * retain the source mapping for the generated transition movement.
+ */
+#[test]
+fn geometry_boundaries_keep_transition_and_terminal_only_speed() -> TestResult {
+    let axes = AxisSpace::builder()
+        .linear("east")
+        .linear("north")
+        .build()?;
+    let limit = AxisKinematicLimit::default()
+        .with_velocity(100.0)?
+        .with_acceleration(200.0)?
+        .with_deceleration(180.0)?;
+    let limits = AxisKinematicLimits::new(axes.clone(), [limit; 2])?;
+    let mut blocks = Vec::new();
+    for pair in [[0., 0.], [10., 0.], [10., 10.], [20., 10.]].windows(2) {
+        let line = LinearPath::new(axes.position(pair[0])?, axes.position(pair[1])?)?;
+        let block = MotionBlock::new(line, FeedRate::millimeters_per_second(100.0)?);
+        blocks.push(block.with_path_control(PathControl::Blend {
+            tolerance: PathTolerance::new(0.01)?,
+        }));
+    }
+    let geometry = PathPlanner::plan(&blocks, &CircularBlendingStrategy)?;
+    let fragment = MotionPlanner::new().plan_geometry_with_boundaries(
+        &geometry,
+        &limits,
+        &TrapezoidalProfileGenerator,
+        &ForwardBackwardLookAhead,
+        MotionBoundary::velocity(0.0),
+        MotionBoundary::velocity(10.0),
+    )?;
+
+    assert_eq!(fragment.boundary_velocities().first(), Some(&0.0));
+    assert_eq!(fragment.boundary_velocities().last(), Some(&10.0));
+    let transition = geometry
+        .sources()
+        .iter()
+        .position(|source| matches!(source, SegmentSource::Transition { .. }))
+        .expect("blended geometry contains a transition");
+    assert!(matches!(
+        fragment.source(transition),
+        Some(SegmentSource::Transition { .. })
+    ));
+    assert!(matches!(
+        fragment.into_closed(),
+        Err(PlanningError::OpenBoundary {
+            endpoint: "terminal"
+        })
+    ));
+    Ok(())
+}
+
+/**
+ * Reject a positive physical endpoint speed if conversion to normalized
+ * progress would erase it through underflow.
+ */
+#[test]
+fn geometry_boundary_conversion_cannot_erase_a_moving_state() -> TestResult {
+    let (axes, limits) = machine(200.0)?;
+    let blocks = [block(&axes, Scalar::MAX / 2.0)?];
+    let result = MotionPlanner::new().plan_sequence_with_boundaries(
+        &blocks,
+        &limits,
+        &TrapezoidalProfileGenerator,
+        &ForwardBackwardLookAhead,
+        MotionBoundary::velocity(Scalar::from_bits(1)),
+        MotionBoundary::velocity(0.0),
+    );
+    assert!(matches!(
+        result,
+        Err(PlanningError::Profile(ProfileError::NumericalFailure {
+            operation: "boundary velocity conversion"
+        }))
     ));
     Ok(())
 }
