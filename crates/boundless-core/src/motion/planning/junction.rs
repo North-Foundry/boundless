@@ -28,7 +28,14 @@ pub(super) fn continuous(
 
     // Only allow component differences attributable to derivative and length
     // rounding; an angular tolerance could admit a physically large jump.
-    let tolerance = Tolerance::new(0.0, 2.0 * Scalar::EPSILON).expect("constant tolerance");
+    // Curves add basis construction, endpoint translation and arc-length
+    // scaling. Use the existing profile round-trip budget for that case.
+    let ulps = if left.linear().is_some() && right.linear().is_some() {
+        2.0
+    } else {
+        16.0
+    };
+    let tolerance = Tolerance::new(0.0, ulps * Scalar::EPSILON).expect("constant tolerance");
     (0..dimension).all(|axis| {
         match (
             endpoint_tangent(left, left_length, axis, false),
@@ -62,27 +69,49 @@ fn endpoint_tangent(
     axis: usize,
     at_start: bool,
 ) -> Option<Scalar> {
-    if let Some(linear) = geometry.linear() {
-        let (start, target) = linear.endpoints();
-        let displacement = target.as_slice()[axis] - start.as_slice()[axis];
-        let tangent = displacement / length;
-        if !displacement.is_finite()
-            || !tangent.is_finite()
-            || (displacement != 0.0 && tangent == 0.0)
-        {
-            return None;
-        }
-        return Some(tangent);
-    }
-
-    let curve = geometry.curve()?;
-    let endpoint = if at_start { 0.0 } else { 1.0 };
-    let derivative = curve.derivatives(endpoint, axis).ok()?.first;
+    let derivative = endpoint_derivative(geometry, axis, at_start)?;
     let tangent = derivative / length;
-    if !derivative.is_finite() || !tangent.is_finite() || (derivative != 0.0 && tangent == 0.0) {
-        return None;
+    (derivative == 0.0 || tangent.is_normal()).then_some(tangent)
+}
+
+/**
+ * Read the signed coordinate derivative on the interior side of the junction.
+ */
+fn endpoint_derivative(geometry: &Geometry, axis: usize, at_start: bool) -> Option<Scalar> {
+    if let Some(line) = geometry.linear() {
+        let (start, target) = line.endpoints();
+        Some(target.as_slice()[axis] - start.as_slice()[axis])
+    } else {
+        let endpoint = if at_start { 0.0 } else { 1.0 };
+        Some(geometry.curve()?.derivatives(endpoint, axis).ok()?.first)
     }
-    Some(tangent)
+}
+
+/**
+ * Check the realized vectors after both profiles have been quantized.
+ * Allow two endpoint conversions and one tangent comparison, with a
+ * small reserve for the final products. Never accept a lost moving axis.
+ */
+pub(super) fn velocities_match(
+    left: &Geometry,
+    exit: Scalar,
+    right: &Geometry,
+    entry: Scalar,
+) -> bool {
+    let tolerance = Tolerance::new(0.0, 64.0 * Scalar::EPSILON).expect("constant tolerance");
+    (0..left.axis_space().dimension()).all(|axis| {
+        let Some(a) = endpoint_derivative(left, axis, false) else {
+            return false;
+        };
+        let Some(b) = endpoint_derivative(right, axis, true) else {
+            return false;
+        };
+        if a == 0.0 || b == 0.0 {
+            return a == b;
+        }
+        let (v, w) = (a * exit, b * entry);
+        v.is_normal() && w.is_normal() && tolerance.matches(v, w)
+    })
 }
 
 #[cfg(test)]

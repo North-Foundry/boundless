@@ -75,6 +75,7 @@ impl MotionPlanner {
         let speeds = strategy.plan(&segments, &caps, law)?;
         validate_boundaries(&speeds, &caps)?;
         let mut movements = Vec::with_capacity(blocks.len());
+        let mut previous_exit = 0.0;
         for (index, (block, segment)) in blocks.iter().zip(segments).enumerate() {
             let entry = segment.normalized(speeds[index])?;
             let exit = segment.normalized(speeds[index + 1])?;
@@ -85,7 +86,21 @@ impl MotionPlanner {
                 MotionTiming::FeedRate(block.feed),
                 Some(segment.length),
             )?;
-            validate_endpoints(&movement, index, &speeds)?;
+            let [actual_entry, actual_exit] = validate_endpoints(&movement, index, &speeds)?;
+            if index > 0 && speeds[index] > 0.0 {
+                let previous = &blocks[index - 1].path;
+                if (previous.curve().is_some() || block.path.curve().is_some())
+                    && !junction::velocities_match(
+                        previous,
+                        previous_exit,
+                        &block.path,
+                        actual_entry,
+                    )
+                {
+                    return Err(PlanningError::InvalidBoundary { index });
+                }
+            }
+            previous_exit = actual_exit;
             movements.push(movement);
         }
         MotionPlan::assemble(movements, speeds)
@@ -100,7 +115,8 @@ fn validate_endpoints(
     movement: &TimedMovement,
     index: usize,
     speeds: &[Scalar],
-) -> Result<(), PlanningError> {
+) -> Result<[Scalar; 2], PlanningError> {
+    let mut velocities = [0.0; 2];
     let tolerance = Tolerance::new(0.0, 16.0 * Scalar::EPSILON).expect("constant tolerance");
     let length = movement
         .path_length()
@@ -112,12 +128,13 @@ fn validate_endpoints(
             .profile_sample_at(time)?
             .velocity()
             .ok_or(PlanningError::InvalidBoundary { index: boundary })?;
+        velocities[boundary - index] = velocity;
         if (velocity == 0.0) != (expected == 0.0) || !tolerance.matches(velocity * length, expected)
         {
             return Err(PlanningError::InvalidBoundary { index: boundary });
         }
     }
-    Ok(())
+    Ok(velocities)
 }
 
 /**
