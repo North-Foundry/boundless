@@ -184,3 +184,84 @@ fn bounded_neighbors_and_modal_protection() -> TestResult {
     }
     Ok(())
 }
+
+/**
+ * The lift returns to the same coordinate, yet its normal acceleration
+ * caps the entire arc. A displacement-only projection would ignore it.
+ */
+#[test]
+fn zero_chord_component_still_limits_corner_speed() -> TestResult {
+    let axes = AxisSpace::builder()
+        .linear("slide")
+        .linear("lift")
+        .build()?;
+    let blocks = program(&axes, &[[-10., -10.], [0., 0.], [10., -10.]], 0.1);
+    let g = PathPlanner::plan(&blocks, &CircularBlendingStrategy)?;
+    let (a, b) = g.segments()[1].geometry().endpoints();
+    assert_eq!(a.as_slice()[1], b.as_slice()[1]);
+    let limits = AxisKinematicLimits::new(
+        axes,
+        [
+            AxisKinematicLimit::default()
+                .with_acceleration(1000.)?
+                .with_deceleration(1000.)?,
+            AxisKinematicLimit::default()
+                .with_acceleration(2.)?
+                .with_deceleration(4.)?,
+        ],
+    )?;
+    let plan = MotionPlanner::new().plan_geometry(
+        &g,
+        &limits,
+        &TrapezoidalProfileGenerator,
+        &ForwardBackwardLookAhead,
+    )?;
+    let CornerDiagnostic::Blended {
+        radius: Some(radius),
+        ..
+    } = g.diagnostics()[0]
+    else {
+        panic!("expected a circular transition")
+    };
+    for &speed in &plan.boundary_velocities()[1..3] {
+        assert!(speed > 0. && speed * speed / radius <= 1. + 1e-12);
+    }
+    let arc = &plan.movements()[1];
+    let mid = arc.position_at(arc.duration() / 2)?;
+    assert!(mid.as_slice()[1] > a.as_slice()[1]);
+    Ok(())
+}
+
+/**
+ * Distinguish a geometric barrier from an exact temporal stop on collinear
+ * blocks and verify both transitions in a single program.
+ */
+#[test]
+fn modal_changes_keep_protected_collinear_speed_and_mandatory_rest() -> TestResult {
+    let axes = AxisSpace::builder().linear("rail").linear("head").build()?;
+    let mut blocks = program(
+        &axes,
+        &[[0., 0.], [10., 0.], [20., 0.], [30., 0.], [30., 10.]],
+        0.01,
+    );
+    blocks[0] = blocks[0].clone().protect_after();
+    blocks[1] = blocks[1].clone().with_path_control(PathControl::ExactStop);
+    let limits = AxisKinematicLimits::new(
+        axes,
+        [AxisKinematicLimit::default()
+            .with_acceleration(20.)?
+            .with_deceleration(20.)?; 2],
+    )?;
+    let g = PathPlanner::plan(&blocks, &CircularBlendingStrategy)?;
+    assert_eq!(g.segments().len(), 5);
+    let plan = MotionPlanner::new().plan_geometry(
+        &g,
+        &limits,
+        &TrapezoidalProfileGenerator,
+        &ForwardBackwardLookAhead,
+    )?;
+    assert!(plan.boundary_velocities()[1] > 0.);
+    assert_eq!(plan.boundary_velocities()[2], 0.);
+    assert!(plan.boundary_velocities()[3] > 0.);
+    Ok(())
+}
