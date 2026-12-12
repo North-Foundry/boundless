@@ -304,6 +304,32 @@ impl TimedMovement {
     }
 
     /**
+     * Return signed axis jerk in coordinate units per second cubed on an
+     * affine path. Preserve the profile's one-sided convention. A missing
+     * derivative, unrepresentable product or nonlinear path is unavailable.
+     */
+    pub fn axis_jerk_at(&self, elapsed: Duration) -> Result<Option<Vec<Scalar>>, MotionError> {
+        let sample = self.profile_sample_at(elapsed)?;
+        let Some(jerk) = sample.jerk() else {
+            return Ok(None);
+        };
+        if !self.path.has_linear_progress() {
+            return Ok(None);
+        }
+        let local = checked_displacement(self.path.as_ref())?;
+        Ok((0..self.axis_space().dimension())
+            .map(|axis| match local {
+                Some(displacement) => affine_velocity(0.0, displacement[axis], jerk),
+                None => affine_velocity(
+                    self.start.as_slice()[axis],
+                    self.target.as_slice()[axis],
+                    jerk,
+                ),
+            })
+            .collect())
+    }
+
+    /**
      * Sample one coherent position, profile, and velocity observation.
      *
      * The temporal profile is evaluated exactly once and every returned value

@@ -7,6 +7,17 @@ use boundless_math::Scalar;
 /// configured derivative limit, including transitions at shared boundaries.
 pub trait MotionLaw: MotionProfileGenerator {
     /**
+     * Promise that every generated segment supplies exactly zero one-sided
+     * normalized acceleration at both ends, including moving junctions.
+     * This permits explicit zero tangential acceleration requests. The
+     * default makes no acceleration promise and accepts only unspecified
+     * acceleration. Neither contract supports nonzero acceleration requests.
+     */
+    fn guarantees_zero_boundary_acceleration(&self) -> bool {
+        false
+    }
+
+    /**
      * Normalized boundary speed domain for monotone propagation. Clip
      * both ends before applying either directional bound. A law can still
      * generate explicitly selected pairs outside this conservative domain.

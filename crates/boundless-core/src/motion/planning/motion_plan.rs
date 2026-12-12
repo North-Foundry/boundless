@@ -26,7 +26,7 @@ impl MotionPlanner {
     }
 
     /**
-     * Plan geometry with explicit velocity-only physical endpoint states.
+     * Plan geometry with explicit physical endpoint states.
      * The result remains a planning fragment until `into_closed` verifies that
      * both endpoint velocities are exactly zero.
      */
@@ -214,7 +214,7 @@ impl MotionFragment {
     }
 
     /**
-     * Read the requested initial and terminal velocity-only states.
+     * Read the requested initial and terminal states.
      */
     pub fn boundaries(&self) -> (MotionBoundary, MotionBoundary) {
         (self.initial, self.terminal)

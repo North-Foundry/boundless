@@ -31,9 +31,7 @@ pub enum PlanningError {
         /// Rejected physical path velocity.
         value: Scalar,
     },
-    #[error(
-        "{endpoint} boundary acceleration {value} is unsupported by this velocity-only motion law"
-    )]
+    #[error("{endpoint} boundary acceleration {value} is unsupported by the selected motion law")]
     UnsupportedBoundaryAcceleration {
         /// Boundary label (`initial` or `terminal`).
         endpoint: &'static str,

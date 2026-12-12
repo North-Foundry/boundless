@@ -3,9 +3,9 @@ use boundless_math::Scalar;
 /// A physical path boundary state in path units per second and path units per
 /// second squared.
 ///
-/// The current `MotionLaw` contract supports velocity only. Any specified
-/// acceleration, including zero, is rejected instead of being inferred or
-/// silently ignored.
+/// Omission leaves acceleration to the law. Explicit zero requires a law
+/// guaranteeing zero acceleration at every segment boundary. Nonzero
+/// acceleration requests are currently unsupported.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct MotionBoundary {
     /// Required nonnegative physical path velocity.

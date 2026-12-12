@@ -90,8 +90,9 @@ impl MotionPlanner {
         if blocks.is_empty() {
             return Err(PlanningError::EmptySequence);
         }
-        validate_boundary(initial, "initial")?;
-        validate_boundary(terminal, "terminal")?;
+        let zero_acceleration = law.guarantees_zero_boundary_acceleration();
+        validate_boundary(initial, "initial", zero_acceleration)?;
+        validate_boundary(terminal, "terminal", zero_acceleration)?;
         let mut segments: Vec<PlanningSegment> = Vec::with_capacity(blocks.len());
         let mut caps = vec![0.0; blocks.len() + 1];
         for (index, block) in blocks.iter().enumerate() {
@@ -182,7 +183,8 @@ impl MotionPlanner {
                 MotionTiming::FeedRate(block.feed),
                 Some(segment.length),
             )?;
-            let [actual_entry, actual_exit] = validate_endpoints(&movement, index, &speeds)?;
+            let [actual_entry, actual_exit] =
+                validate_endpoints(&movement, index, &speeds, zero_acceleration)?;
             if index > 0 && speeds[index] > 0.0 {
                 let previous = &blocks[index - 1].path;
                 if (previous.curve().is_some() || block.path.curve().is_some())
@@ -214,6 +216,7 @@ impl MotionPlanner {
 fn validate_boundary(
     boundary: MotionBoundary,
     endpoint: &'static str,
+    zero_acceleration: bool,
 ) -> Result<(), PlanningError> {
     if !boundary.velocity.is_finite() || boundary.velocity < 0.0 {
         return Err(PlanningError::InvalidBoundaryVelocity {
@@ -227,6 +230,9 @@ fn validate_boundary(
                 endpoint,
                 value: acceleration,
             });
+        }
+        if zero_acceleration && acceleration == 0.0 {
+            return Ok(());
         }
         return Err(PlanningError::UnsupportedBoundaryAcceleration {
             endpoint,
@@ -262,6 +268,7 @@ fn validate_endpoints(
     movement: &TimedMovement,
     index: usize,
     speeds: &[Scalar],
+    zero_acceleration: bool,
 ) -> Result<[Scalar; 2], PlanningError> {
     let mut velocities = [0.0; 2];
     let tolerance = Tolerance::new(0.0, 16.0 * Scalar::EPSILON).expect("constant tolerance");
@@ -271,8 +278,14 @@ fn validate_endpoints(
         .value();
     for (boundary, time) in [(index, Duration::ZERO), (index + 1, movement.duration())] {
         let expected = speeds[boundary];
-        let velocity = movement
-            .profile_sample_at(time)?
+        let sample = movement.profile_sample_at(time)?;
+        if zero_acceleration && sample.acceleration() != Some(0.0) {
+            return Err(crate::ProfileError::InfeasibleProfile {
+                reason: "motion law did not supply guaranteed zero boundary acceleration",
+            }
+            .into());
+        }
+        let velocity = sample
             .velocity()
             .ok_or(PlanningError::InvalidBoundary { index: boundary })?;
         velocities[boundary - index] = velocity;
