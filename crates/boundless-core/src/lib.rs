@@ -29,3 +29,4 @@ pub use motion::{
     validate_path_sample, validate_profile_sample,
 };
 pub use motion::CircularPath;
+pub use motion::project_nonlinear_constraints;

@@ -55,3 +55,4 @@ pub use validation::{
 };
 mod circular_path;
 pub use circular_path::CircularPath;
+pub use kinematics::project_nonlinear_constraints;
