@@ -84,6 +84,14 @@ impl MotionLaw for HermiteLaw {
     }
 
     /**
+     * Limit provisional speeds before either pass queries this cubic law.
+     */
+    fn propagation_limit(&self, constraints: &ProgressConstraints) -> Result<Scalar, ProfileError> {
+        Self::validate_constraints(constraints)?;
+        Ok(1.0 / 20.0)
+    }
+
+    /**
      * Return the fixed reachable exit speed after validating the entry slope.
      */
     fn reachable_exit(
@@ -192,6 +200,8 @@ impl LookAheadStrategy for ReachabilityLookAhead {
 
         // The strategy receives physical speeds; the segment performs the
         // physical-to-normalized conversion before consulting the law.
+        assert_eq!(segments[0].propagation_limit(law)?, 0.5);
+        assert_eq!(segments[1].propagation_limit(law)?, 1.0);
         let forward = segments[0].reachable_exit(law, 0.0)?;
         let backward = segments[1].reachable_entry(law, 0.0)?;
         assert!((forward - 0.5).abs() < 1e-12);

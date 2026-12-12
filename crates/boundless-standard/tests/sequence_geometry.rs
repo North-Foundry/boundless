@@ -167,3 +167,45 @@ fn corners_reversals_and_invalid_geometry() -> Result<(), Box<dyn std::error::Er
     ));
     Ok(())
 }
+
+/**
+ * Do not overflow a finite feed or round a joint above its limiting axis.
+ */
+#[test]
+fn physical_speed_caps_survive_round_trips() -> Result<(), Box<dyn std::error::Error>> {
+    let axes = AxisSpace::builder()
+        .linear("slide")
+        .linear("cross")
+        .build()?;
+    let limit = AxisKinematicLimit::default()
+        .with_acceleration(10.0)?
+        .with_deceleration(10.0)?;
+    let limits = AxisKinematicLimits::new(axes.clone(), [limit; 2])?;
+    let start = axes.position([0.0, 0.0])?;
+    let request = MotionBlock::new(
+        LinearPath::new(start.clone(), axes.position([3.0, 0.0])?)?,
+        FeedRate::millimeters_per_second(Scalar::MAX)?,
+    );
+    let planner = MotionPlanner::new();
+    planner.plan_sequence(
+        &[request],
+        &limits,
+        &TrapezoidalProfileGenerator,
+        &boundless_standard::ExactStopLookAhead,
+    )?;
+    let limits = AxisKinematicLimits::new(axes.clone(), [limit.with_velocity(0.33)?, limit])?;
+    let joint = axes.position([3.0, 4.0])?;
+    let plan = planner.plan_sequence(
+        &[
+            block(&start, &joint),
+            block(&joint, &axes.position([6.0, 8.0])?),
+        ],
+        &limits,
+        &TrapezoidalProfileGenerator,
+        &ForwardBackwardLookAhead,
+    )?;
+    let sample = plan.sample_at(plan.end_times()[0])?;
+    let speed = sample.commanded_velocity().unwrap().axis_velocities()[0].unwrap();
+    assert!(speed <= 0.33 && speed > 0.32999999999999);
+    Ok(())
+}

@@ -54,12 +54,9 @@ pub(super) fn continuous(
 
                 let left_ratio = left_displacement / left_length;
                 let right_ratio = right_displacement / right_length;
-                if left_ratio == 0.0 || right_ratio == 0.0 {
-                    // A nonzero displacement must not become indistinguishable
-                    // from a stationary component through division underflow.
-                    return false;
-                }
-                if !left_ratio.is_finite() || !right_ratio.is_finite() {
+                // Subnormal ratios have already lost relative precision
+                // and can round two different tangents to the same value.
+                if !left_ratio.is_normal() || !right_ratio.is_normal() {
                     return false;
                 }
 
@@ -129,6 +126,9 @@ mod tests {
         let left = path([0.0, 0.0], [tiny, 2.0]);
         let right = path([tiny, 2.0], [tiny * 2.0, 4.0]);
         assert!(!continuous(&left, 2.0, &right, 2.0));
+        let left = path([0.0, 0.0], [tiny, 1.0]);
+        let right = path([tiny, 1.0], [tiny * 5.0, 4.0]);
+        assert!(!continuous(&left, 1.0, &right, 3.0));
     }
 
     /**

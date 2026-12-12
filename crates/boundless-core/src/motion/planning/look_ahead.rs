@@ -12,8 +12,21 @@ pub trait MotionLaw: MotionProfileGenerator {
     fn name(&self) -> &str;
 
     /**
-     * Maximum reachable exit speed, capped by the velocity limit. Return
-     * UnsupportedConstraint if monotone, single-pass propagation is invalid.
+     * Normalized boundary speed domain for monotone propagation. Clip
+     * both ends before applying either directional bound. A law can still
+     * generate explicitly selected pairs outside this conservative domain.
+     */
+    fn propagation_limit(&self, constraints: &ProgressConstraints) -> Result<Scalar, ProfileError> {
+        constraints
+            .max_velocity()
+            .ok_or(ProfileError::InsufficientConstraint {
+                parameter: "max_velocity",
+            })
+    }
+
+    /**
+     * Conservative reachable exit bound within the propagation domain.
+     * Return UnsupportedConstraint if single-pass propagation is invalid.
      */
     fn reachable_exit(
         &self,
@@ -22,7 +35,7 @@ pub trait MotionLaw: MotionProfileGenerator {
     ) -> Result<Scalar, ProfileError>;
 
     /**
-     * Maximum entry speed allowing the given exit, with the same contract.
+     * Conservative entry bound for the given exit, with the same contract.
      */
     fn reachable_entry(
         &self,
@@ -86,6 +99,13 @@ impl PlanningSegment {
     }
 
     /**
+     * Return the common physical entry and exit limit for propagation.
+     */
+    pub fn propagation_limit(&self, law: &dyn MotionLaw) -> Result<Scalar, PlanningError> {
+        self.physical(law.propagation_limit(&self.constraints)?)
+    }
+
+    /**
      * Propagate a physical exit speed backward under the selected law.
      */
     pub fn reachable_entry(
@@ -115,10 +135,24 @@ impl PlanningSegment {
     }
 
     /**
-     * Convert a law result to physical speed without overflow or underflow.
+     * Convert an upper bound conservatively. If multiplication overflows,
+     * every representable physical speed is below the mathematical cap.
+     * Round down when division back to progress would exceed the bound.
      */
     pub(super) fn physical(&self, speed: Scalar) -> Result<Scalar, PlanningError> {
-        check_conversion(speed, speed * self.length())
+        if !speed.is_finite() || speed < 0.0 {
+            return Err(ProfileError::NumericalFailure {
+                operation: "invalid normalized velocity bound",
+            }
+            .into());
+        }
+        let physical = (speed * self.length()).min(Scalar::MAX);
+        let bound = if physical / self.length() > speed {
+            physical.next_down()
+        } else {
+            physical
+        };
+        check_conversion(speed, bound)
     }
 }
 

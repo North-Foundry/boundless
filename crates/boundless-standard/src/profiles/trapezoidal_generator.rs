@@ -1,9 +1,6 @@
 use boundless_sdk::*;
 
-use super::{
-    TrapezoidalVelocityProfile,
-    trapezoidal_velocity::{conservative_duration, validate_boundary},
-};
+use super::{TrapezoidalVelocityProfile, trapezoidal_velocity::validate_boundary};
 
 /// Builds trapezoidal or triangular profiles from normalized constraints.
 ///
@@ -37,29 +34,37 @@ impl MotionLaw for TrapezoidalProfileGenerator {
     }
 
     /**
-     * Return the maximum exit speed after one unit of acceleration distance.
+     * Restrict both junctions to the monotone nanosecond-grid envelope.
+     */
+    fn propagation_limit(&self, constraints: &ProgressConstraints) -> Result<Scalar, ProfileError> {
+        let (cap, acceleration, deceleration) = validate_constraints(constraints)?;
+        Ok(grid_limit(acceleration, deceleration, cap))
+    }
+
+    /**
+     * Bound the exit speed after one unit of acceleration distance.
      */
     fn reachable_exit(
         &self,
         constraints: &ProgressConstraints,
         entry: Scalar,
     ) -> Result<Scalar, ProfileError> {
-        let (velocity, acceleration, _) = validate_constraints(constraints)?;
+        let (velocity, acceleration, deceleration) = validate_constraints(constraints)?;
         validate_boundary("entry", entry, velocity)?;
-        reachable_speed(entry, acceleration, velocity)
+        reachable_speed(entry, acceleration, deceleration, velocity)
     }
 
     /**
-     * Return the maximum entry speed before one unit of deceleration distance.
+     * Bound the entry speed before one unit of deceleration distance.
      */
     fn reachable_entry(
         &self,
         constraints: &ProgressConstraints,
         exit: Scalar,
     ) -> Result<Scalar, ProfileError> {
-        let (velocity, _, deceleration) = validate_constraints(constraints)?;
+        let (velocity, acceleration, deceleration) = validate_constraints(constraints)?;
         validate_boundary("exit", exit, velocity)?;
-        reachable_speed(exit, deceleration, velocity)
+        reachable_speed(exit, deceleration, acceleration, velocity)
     }
 
     /**
@@ -83,24 +88,53 @@ impl MotionLaw for TrapezoidalProfileGenerator {
 }
 
 /**
- * Bound a saturated ramp on the nanosecond time grid. A pure ramp from
- * speed s to v needs T = 2/(s+v) seconds for unit travel. At ceil(T), the
- * distance of a delayed ramp to w is s*ceil(T) + (w-s)^2/(2a). Limiting
- * this area to one reserves time for rounding without dilating either end.
- * The same construction runs in reverse for braking.
+ * Conservative monotone envelope on the nanosecond grid. For the faster
+ * endpoint v, reserve 2*v³*quantum/a of unit travel for a delayed ramp.
+ * Near equal speeds a dip must also fit, hence v³ <= h/(8*quantum), where
+ * h is the reciprocal sum of the two reciprocal slope limits. The second
+ * cap keeps the squared envelope nondecreasing (1 - 6*v*quantum >= 0).
+ * See planning.md for the two area bounds.
  */
-fn reachable_speed(known: Scalar, limit: Scalar, cap: Scalar) -> Result<Scalar, ProfileError> {
-    let increment = 2.0_f64.sqrt() * limit.sqrt();
-    let continuous = known.hypot(increment);
-    if known == 0.0 || known >= cap || continuous == known {
-        return Ok(continuous.min(cap));
+fn grid_limit(limit: Scalar, opposite: Scalar, cap: Scalar) -> Scalar {
+    let smaller = limit.min(opposite);
+    let ratio = smaller / limit.max(opposite);
+    let grid_cap = cap.min(1.0 / (6.0 * QUANTUM));
+    // Divide in this order to avoid overflowing h/quantum at extreme slopes.
+    let denominator = 8.0 * QUANTUM * (1.0 + ratio);
+    if grid_cap.powi(3) * denominator <= smaller {
+        grid_cap
+    } else {
+        (smaller / denominator).cbrt()
     }
-    let raw = known.midpoint(continuous).recip();
-    let (duration, _) = conservative_duration(raw)?;
-    let available = (-known).mul_add(duration.as_secs_f64(), 1.0).max(0.0);
-    let bound = (known + increment * available.sqrt()).min(continuous);
-    // Leave room for physical-to-normalized round trips in both passes.
-    Ok((bound * (1.0 - 8.0 * Scalar::EPSILON)).max(known).min(cap))
+}
+
+const QUANTUM: Scalar = 1.0e-9;
+
+/**
+ * Bound the opposite speed only when the given fixed boundary belongs
+ * to the propagation domain. A larger fixed boundary needs direct fitting.
+ */
+fn reachable_speed(
+    known: Scalar,
+    limit: Scalar,
+    opposite: Scalar,
+    cap: Scalar,
+) -> Result<Scalar, ProfileError> {
+    let grid_cap = grid_limit(limit, opposite, cap);
+    if known > grid_cap && known.to_bits() - grid_cap.to_bits() > 8 {
+        return Err(ProfileError::UnsupportedConstraint {
+            parameter: "boundary outside propagation domain",
+        });
+    }
+    if known >= grid_cap {
+        return Ok(grid_cap);
+    }
+    let increment = 2.0_f64.sqrt() * limit.sqrt();
+    let upper = known.hypot(increment).min(grid_cap);
+    let reserve = 2.0 * QUANTUM * upper.powi(3) / limit;
+    Ok(known
+        .hypot(increment * (1.0 - reserve).sqrt())
+        .min(grid_cap))
 }
 
 /**
@@ -159,10 +193,10 @@ mod tests {
         ] {
             let ideal = (9.0_f64 + 2.0 * limit).sqrt();
             assert!(speed <= ideal + 4.0 * Scalar::EPSILON);
+            assert!(speed >= ideal - 1e-6);
             let ramp_distance = (speed - 3.0).powi(2) / (2.0 * limit);
-            let rounded = (2.0e9 / (3.0 + ideal)).ceil() / 1.0e9;
-            let area = ramp_distance + 3.0 * rounded;
-            assert!(area <= 1.0 && 1.0 - area <= 32.0 * Scalar::EPSILON);
+            let delay = (1.0 - ramp_distance) * (1.0 / 3.0 - 1.0 / speed);
+            assert!(delay >= 1e-9);
         }
         assert_eq!(law.reachable_exit(&constraints, 10.0).unwrap(), 10.0);
     }

@@ -78,7 +78,6 @@ impl TrapezoidalVelocityProfile {
         Ok(Self {
             total_duration: duration,
             boundaries: Some((entry, exit)),
-            total_seconds: seconds,
             time_scale: 1.0,
             acceleration_time: phases.first,
             cruise_time: phases.cruise,
@@ -87,7 +86,8 @@ impl TrapezoidalVelocityProfile {
             deceleration,
             cruise_velocity: velocity,
             acceleration_distance: entry.midpoint(velocity) * phases.first,
-            deceleration_distance: velocity.midpoint(exit) * phases.last,
+            braking_start_progress: velocity
+                .mul_add(phases.cruise, entry.midpoint(velocity) * phases.first),
             cruise_distance: velocity * phases.cruise,
         })
     }
@@ -146,7 +146,7 @@ impl TrapezoidalVelocityProfile {
         } else if last > 0.0 && (self.cruise_time == 0.0 || remaining <= last) {
             let local = (last - remaining).max(0.0);
             let velocity = ramp_velocity(plateau, exit, local, remaining.min(last), last);
-            let last_start = plateau.mul_add(self.cruise_time, self.acceleration_distance);
+            let last_start = self.braking_start_progress;
             let previous_slope = if self.cruise_time > 0.0 {
                 0.0
             } else {
@@ -189,10 +189,20 @@ impl RampLimits {
      * Return the duration of a ramp at the applicable signed slope limit.
      */
     fn ramp_time(&self, start: Scalar, end: Scalar) -> Scalar {
-        if end >= start {
-            (end - start) / self.acceleration
+        if end == start {
+            return 0.0;
+        }
+        let limit = if end > start {
+            self.acceleration
         } else {
-            (start - end) / self.deceleration
+            self.deceleration
+        };
+        let raw = (end - start).abs() / limit;
+        // A nonzero ramp must never collapse to a zero-time velocity jump.
+        if raw.is_subnormal() || raw == 0.0 {
+            raw.next_up()
+        } else {
+            raw
         }
     }
 
@@ -238,6 +248,17 @@ impl RampLimits {
             let last_start = velocity.mul_add(phases.cruise, first_distance);
             velocity.midpoint(exit).mul_add(phases.last, last_start)
         };
+        // An excursion rounded outward by a single bit can consume more
+        // than the entire duration. Move inside the ramp-time envelope
+        // before selecting an otherwise exact area at that endpoint.
+        let exceeds_time =
+            |speed| self.ramp_time(entry, speed) + self.ramp_time(speed, exit) > seconds;
+        if upper > entry.max(exit) && exceeds_time(upper) {
+            upper = upper.next_down();
+        }
+        if lower < entry.min(exit) && exceeds_time(lower) {
+            lower = lower.next_up();
+        }
         let lower_phases = phases_at(lower);
         let upper_phases = phases_at(upper);
         let lower_distance = distance_at(lower, lower_phases);

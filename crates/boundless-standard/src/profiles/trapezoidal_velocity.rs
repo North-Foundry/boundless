@@ -18,7 +18,6 @@ const MAX_DURATION_NANOS_EXCLUSIVE: Scalar = 18_446_744_073_709_551_616.0;
 pub struct TrapezoidalVelocityProfile {
     total_duration: Duration,
     boundaries: Option<(Scalar, Scalar)>,
-    total_seconds: Scalar,
     time_scale: Scalar,
     acceleration_time: Scalar,
     cruise_time: Scalar,
@@ -27,7 +26,7 @@ pub struct TrapezoidalVelocityProfile {
     deceleration: Scalar,
     cruise_velocity: Scalar,
     acceleration_distance: Scalar,
-    deceleration_distance: Scalar,
+    braking_start_progress: Scalar,
     cruise_distance: Scalar,
 }
 
@@ -136,7 +135,6 @@ impl TrapezoidalVelocityProfile {
         Ok(Self {
             total_duration,
             boundaries: None,
-            total_seconds,
             time_scale,
             acceleration_time,
             cruise_time,
@@ -145,7 +143,12 @@ impl TrapezoidalVelocityProfile {
             deceleration: max_deceleration,
             cruise_velocity: velocity,
             acceleration_distance,
-            deceleration_distance,
+            braking_start_progress: if cruise_time > 0.0 {
+                (1.0 - deceleration_distance).max(acceleration_distance)
+            } else {
+                acceleration_distance
+            }
+            .min(Scalar::next_down(1.0)),
             cruise_distance,
         })
     }
@@ -194,9 +197,15 @@ impl MotionProfile for TrapezoidalVelocityProfile {
 
         let time = elapsed.as_secs_f64() / self.time_scale;
         let cruise_end = self.acceleration_time + self.cruise_time;
+
+        // Use the same progress bound on both sides of each join so that
+        // independently rounded phase integrals cannot step backward.
+        let interior_limit = Scalar::next_down(1.0);
+        let acceleration_end_progress = self.acceleration_distance.min(interior_limit);
+        let braking_start_progress = self.braking_start_progress;
         if time == self.acceleration_time {
             return Ok(ProfileSample::new(
-                self.acceleration_distance,
+                acceleration_end_progress,
                 Some(self.cruise_velocity * inverse_scale),
                 Some(if self.cruise_time > 0.0 {
                     0.0
@@ -208,7 +217,7 @@ impl MotionProfile for TrapezoidalVelocityProfile {
         }
         if self.cruise_time > 0.0 && time == cruise_end {
             return Ok(ProfileSample::new(
-                1.0 - self.deceleration_distance,
+                braking_start_progress,
                 Some(self.cruise_velocity * inverse_scale),
                 Some(-self.deceleration * acceleration_scale),
                 None,
@@ -216,7 +225,7 @@ impl MotionProfile for TrapezoidalVelocityProfile {
         }
 
         let sample = if time < self.acceleration_time {
-            let progress = 0.5 * self.acceleration * time * time;
+            let progress = (0.5 * self.acceleration * time * time).min(acceleration_end_progress);
             ProfileSample::new(
                 progress,
                 Some(self.acceleration * time),
@@ -225,16 +234,15 @@ impl MotionProfile for TrapezoidalVelocityProfile {
             )
         } else if time < cruise_end {
             let local = time - self.acceleration_time;
-            let progress = self.acceleration_distance + self.cruise_velocity * local;
+            let progress = (acceleration_end_progress + self.cruise_velocity * local)
+                .min(braking_start_progress);
             ProfileSample::new(progress, Some(self.cruise_velocity), Some(0.0), Some(0.0))
         } else {
-            let remaining = (self.total_seconds - time).max(0.0);
-            let progress = (1.0 - 0.5 * self.deceleration * remaining * remaining).min(1.0);
-            let progress = if progress < 1.0 {
-                progress
-            } else {
-                Scalar::next_down(1.0)
-            };
+            // Subtract before converting to seconds to retain the final ticks.
+            let remaining = ((self.total_duration - elapsed).as_secs_f64() / self.time_scale)
+                .min(self.deceleration_time);
+            let progress = (1.0 - 0.5 * self.deceleration * remaining * remaining)
+                .clamp(braking_start_progress, interior_limit);
             ProfileSample::new(
                 progress,
                 Some(self.deceleration * remaining),
@@ -310,7 +318,7 @@ impl TrapezoidalVelocityProfile {
  * scale that keeps the evaluated profile aligned with it. Values that cannot
  * be represented by the existing u64-nanosecond range are rejected.
  */
-pub(super) fn conservative_duration(seconds: Scalar) -> Result<(Duration, Scalar), ProfileError> {
+fn conservative_duration(seconds: Scalar) -> Result<(Duration, Scalar), ProfileError> {
     let mut duration = represent_duration(seconds)?;
     for _ in 0..4 {
         let effective = duration.as_secs_f64();

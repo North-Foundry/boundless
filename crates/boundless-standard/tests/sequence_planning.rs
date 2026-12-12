@@ -199,16 +199,11 @@ fn short_blocks_propagate_limits_from_both_ends() -> Result<(), Box<dyn std::err
     let short_chain = blocks(&axes, &[1.0; 4], &[100.0; 4])?;
     let short_plan = plan(&short_chain, &limits, &ForwardBackwardLookAhead)?;
     let speeds = short_plan.boundary_velocities();
-    let represented_time =
-        (2.0 / (20.0 + 800.0_f64.sqrt()) * 1_000_000_000.0).ceil() / 1_000_000_000.0;
-    let quantized_middle_speed = 20.0 + (400.0 * (1.0 - 20.0 * represented_time)).sqrt();
-
-    assert_eq!(speeds[0], 0.0);
-    assert_eq!(speeds[4], 0.0);
-    assert!((speeds[1] - 20.0).abs() <= 1.0e-10);
-    assert!((speeds[2] - quantized_middle_speed).abs() <= 1.0e-9);
-    assert!(speeds[2] <= 800.0_f64.sqrt());
-    assert!((speeds[3] - 20.0).abs() <= 1.0e-10);
+    // The continuous envelope is sqrt(2*a*distance). Leave room for
+    // conservative grid fitting while checking both propagation directions.
+    for (speed, ideal) in speeds.iter().zip([0.0, 20.0, 800.0_f64.sqrt(), 20.0, 0.0]) {
+        assert!(*speed <= ideal && *speed >= ideal * (1.0 - 1e-6));
+    }
 
     let braking_chain = blocks(&axes, &[100.0, 1.0, 1.0, 1.0], &[100.0, 100.0, 100.0, 10.0])?;
     let braking_plan = plan(&braking_chain, &limits, &ForwardBackwardLookAhead)?;

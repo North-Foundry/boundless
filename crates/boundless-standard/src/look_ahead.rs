@@ -25,7 +25,7 @@ pub struct ForwardBackwardLookAhead;
 
 impl LookAheadStrategy for ForwardBackwardLookAhead {
     /**
-     * Compute the fastest capped speeds consistent with each segment's
+     * Compute conservative speeds consistent with each segment's
      * backward entry and forward exit reachability.
      */
     fn plan(
@@ -37,9 +37,11 @@ impl LookAheadStrategy for ForwardBackwardLookAhead {
         validate_inputs(segments, caps)?;
 
         let mut speeds = caps.to_vec();
-        let final_boundary = speeds.len() - 1;
-        speeds[0] = 0.0;
-        speeds[final_boundary] = 0.0;
+        for (index, segment) in segments.iter().enumerate() {
+            let limit = segment.propagation_limit(law)?;
+            speeds[index] = speeds[index].min(limit);
+            speeds[index + 1] = speeds[index + 1].min(limit);
+        }
 
         for segment_index in (0..segments.len()).rev() {
             let reachable =

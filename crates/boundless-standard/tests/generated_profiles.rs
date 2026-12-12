@@ -60,7 +60,7 @@ fn check_profile(velocity: Scalar, acceleration: Scalar, deceleration: Scalar) {
             sample.progress()
         );
         assert!(
-            sample.progress() >= previous - 1e-12,
+            sample.progress() >= previous,
             "V={velocity} A={acceleration} B={deceleration} duration={duration:?} time={time:?} regressed from {previous} to {}",
             sample.progress()
         );
@@ -183,6 +183,43 @@ fn extreme_parameter_combinations_are_structured() {
             "V={velocity} A={acceleration} B={deceleration} returned {error:?}"
         );
     }
+}
+
+/**
+ * Keep the final braking velocity proportional to the remaining nanoseconds.
+ */
+#[test]
+fn long_profile_retains_velocity_until_the_final_nanosecond() {
+    let profile = TrapezoidalVelocityProfile::new(1e-9, 1e-18, 1e-18).unwrap();
+    let endpoint = profile.sample(profile.duration()).unwrap();
+    let step = Duration::from_nanos(1);
+    let before_endpoint = profile.sample(profile.duration() - step).unwrap();
+    let expected_velocity = -endpoint.acceleration().unwrap() * step.as_secs_f64();
+    let actual_velocity = before_endpoint.velocity().unwrap();
+    assert!(
+        (actual_velocity / expected_velocity - 1.0).abs() <= 4.0 * Scalar::EPSILON,
+        "velocity one nanosecond before completion: {actual_velocity:e}, expected {expected_velocity:e}"
+    );
+    assert_eq!(before_endpoint.acceleration(), endpoint.acceleration());
+    assert_eq!(endpoint.velocity(), Some(0.0));
+}
+
+/**
+ * Keep progress ordered where a short final ramp follows a very long cruise.
+ */
+#[test]
+fn long_cruise_joins_short_braking_without_regressing() {
+    let profile = TrapezoidalVelocityProfile::new(1e-8, 0.02, 1.0).unwrap();
+    let endpoint = profile.duration();
+    let mut previous = 0.0;
+    for nanos in (1..=64).rev() {
+        let elapsed = endpoint - Duration::from_nanos(nanos);
+        let progress = profile.sample(elapsed).unwrap().progress();
+        assert!(progress >= previous, "progress regressed at {elapsed:?}");
+        previous = progress;
+    }
+    assert!(previous < 1.0);
+    assert_eq!(profile.sample(endpoint).unwrap().progress(), 1.0);
 }
 
 /**
