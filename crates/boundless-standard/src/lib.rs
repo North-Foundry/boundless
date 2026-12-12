@@ -3,12 +3,14 @@
 
 pub mod look_ahead;
 pub mod metrics;
+pub mod path_strategy;
 pub mod primitives;
 pub mod profiles;
 pub mod validation;
 
 pub use look_ahead::{ExactStopLookAhead, ForwardBackwardLookAhead};
 pub use metrics::EuclideanMetric;
+pub use path_strategy::{CircularBlendingStrategy, ExactPathStrategy};
 pub use primitives::{Dwell, LinearMovement, LinearMovementBuilder, TimedMovementPrimitive};
 pub use profiles::{
     ConstantVelocityProfile, TrapezoidalProfileGenerator, TrapezoidalVelocityProfile,
