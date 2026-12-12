@@ -217,28 +217,7 @@ fn trimmed_arm(
         return None;
     }
 
-    let mut dominant_axis = None;
-    let mut dominant_component: Scalar = 0.0;
-    for (axis, (&begin, &end)) in original_start
-        .as_slice()
-        .iter()
-        .zip(original_end.as_slice())
-        .enumerate()
-    {
-        let component = end - begin;
-        if !component.is_finite() {
-            return None;
-        }
-        if component.abs() > dominant_component.abs() {
-            dominant_axis = Some(axis);
-            dominant_component = component;
-        }
-    }
-    let axis = dominant_axis?;
-    if dominant_component == 0.0 {
-        return None;
-    }
-
+    let (axis, dominant_component) = resolved_component(original_start, original_end)?;
     let residual_component = target.as_slice()[axis] - start.as_slice()[axis];
     let scale = residual_component / dominant_component;
     if !scale.is_finite() || !(0.0..1.0).contains(&scale) || scale == 0.0 {
@@ -304,7 +283,36 @@ fn trimmed_arm(
 }
 
 /**
- * Recover progress using the largest displacement. Check the full residual
+ * Maximize the displacement relative to the endpoint magnitudes. Subtracting
+ * large translated coordinates can lose more significant bits than a smaller
+ * component near the origin. Subnormal spacing is constant below MIN_POSITIVE.
+ */
+fn resolved_component(start: &Position, end: &Position) -> Option<(usize, Scalar)> {
+    let mut resolution = 0.0;
+    let mut dominant_axis = None;
+    let mut dominant_component: Scalar = 0.0;
+    for (axis, (&begin, &end)) in start.as_slice().iter().zip(end.as_slice()).enumerate() {
+        let component = end - begin;
+        if !component.is_finite() {
+            return None;
+        }
+        if component == 0.0 {
+            continue;
+        }
+        let relative_span = component.abs() / begin.abs().max(end.abs()).max(Scalar::MIN_POSITIVE);
+        if relative_span > resolution
+            || (relative_span == resolution && component.abs() > dominant_component.abs())
+        {
+            resolution = relative_span;
+            dominant_axis = Some(axis);
+            dominant_component = component;
+        }
+    }
+    Some((dominant_axis?, dominant_component))
+}
+
+/**
+ * Recover progress using the best resolved displacement. Check the full residual
  * vector against both the declared bound and a coordinate roundoff allowance.
  */
 fn interior(start: &Position, end: &Position, point: &Position, bound: Scalar) -> bool {
@@ -316,13 +324,10 @@ fn interior(start: &Position, end: &Position, point: &Position, bound: Scalar) -
         .iter()
         .zip(end.as_slice())
         .zip(point.as_slice());
-    let Some(((&a, &b), &p)) = components
-        .clone()
-        .max_by(|((a, b), _), ((c, d), _)| (*b - *a).abs().total_cmp(&(*d - *c).abs()))
-    else {
+    let Some((axis, displacement)) = resolved_component(start, end) else {
         return false;
     };
-    let t = (p - a) / (b - a);
+    let t = (point.as_slice()[axis] - start.as_slice()[axis]) / displacement;
     if !(t > 0.0 && t < 1.0) {
         return false;
     }
