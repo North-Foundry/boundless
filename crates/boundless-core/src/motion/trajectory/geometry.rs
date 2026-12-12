@@ -2,7 +2,7 @@ use crate::{AxisSpace, PathLength, PathMetric, Position};
 
 use super::{TrajectoryBuilder, TrajectorySegment};
 
-/// A checked, ordered sequence of linearly parameterized path segments.
+/// A checked, ordered sequence of distance-parameterized path segments.
 pub struct Trajectory {
     pub(super) segments: Vec<TrajectorySegment>,
     pub(super) length: PathLength,

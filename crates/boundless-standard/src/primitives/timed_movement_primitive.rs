@@ -34,11 +34,7 @@ impl<'movement> TimedMovementPrimitive<'movement> {
         executor: &mut MotionExecutor<'movement>,
         plan: &'movement MotionPlan,
     ) -> Result<Vec<PrimitiveId>, ExecutionError> {
-        executor.enqueue_group(
-            plan.movements()
-                .iter()
-                .map(|movement| Self::borrowed(movement)),
-        )
+        executor.enqueue_group(plan.movements().iter().map(Self::borrowed))
     }
 
     /**

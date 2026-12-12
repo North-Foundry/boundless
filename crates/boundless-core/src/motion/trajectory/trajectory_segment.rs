@@ -1,10 +1,10 @@
 use boundless_math::Scalar;
 
-use crate::{LinearPath, PathLength, Position};
+use crate::{Geometry, PathLength, Position};
 
-/// A linear segment with measured length and cumulative distance interval.
+/// A geometric segment with measured length and cumulative distance interval.
 pub struct TrajectorySegment {
-    pub(super) path: LinearPath,
+    pub(super) path: Geometry,
     pub(super) length: PathLength,
     pub(super) cumulative_start: Scalar,
     pub(super) cumulative_end: Scalar,
@@ -12,9 +12,9 @@ pub struct TrajectorySegment {
 
 impl TrajectorySegment {
     /**
-     * Borrow the segment's linear geometric path.
+     * Borrow the segment's geometric path.
      */
-    pub fn path(&self) -> &LinearPath {
+    pub fn path(&self) -> &Geometry {
         &self.path
     }
 

@@ -1,4 +1,4 @@
-use crate::{CursorError, LinearPath, PathLength, PathMetric};
+use crate::{CursorError, Geometry, PathLength, PathMetric};
 
 use super::{Trajectory, TrajectorySegment};
 
@@ -20,10 +20,11 @@ impl<'metric> TrajectoryBuilder<'metric> {
     }
 
     /**
-     * Measure and append one linear path after checking compatibility and
-     * exact positional continuity. A rejected path leaves the builder intact.
+     * Measure and append one path after checking compatibility and exact
+     * positional continuity. A rejected path leaves the builder intact.
      */
-    pub fn push(&mut self, path: LinearPath) -> Result<&mut Self, CursorError> {
+    pub fn push(&mut self, path: impl Into<Geometry>) -> Result<&mut Self, CursorError> {
+        let path = path.into();
         let (start, target) = path.endpoints();
         let previous = self.segments.last();
         if let Some(previous) = previous {
@@ -39,8 +40,12 @@ impl<'metric> TrajectoryBuilder<'metric> {
             }
         }
 
-        let length = self.metric.linear_length(start, target)?;
-        if start == target && length.value() != 0.0 {
+        let length = if let Some(curve) = path.curve() {
+            self.metric.curve_length(curve)?
+        } else {
+            self.metric.linear_length(start, target)?
+        };
+        if path.linear().is_some() && start == target && length.value() != 0.0 {
             return Err(CursorError::InvalidStationaryLength);
         }
         if length.value() == 0.0 {

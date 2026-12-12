@@ -96,7 +96,7 @@ impl TimedMovement {
      * Retain planner metadata while composing a generated temporal profile.
      */
     pub(super) fn from_plan_with_profile(
-        path: LinearPath,
+        path: impl Path + 'static,
         profile: Box<dyn MotionProfile>,
         timing: MotionTiming,
         path_length: Option<PathLength>,
@@ -135,11 +135,13 @@ impl TimedMovement {
         let start = axis_space.position(output.as_slice())?;
         sample_checked(path.as_ref(), 1.0, &mut output)?;
         let target = axis_space.position(output)?;
-        let path_length = path_length.or_else(|| {
-            path.has_linear_progress()
-                .then(|| euclidean_linear_length(&start, &target).ok())
-                .flatten()
-        });
+        let path_length = path_length
+            .or_else(|| path.arc_length_path().map(|curve| curve.length()))
+            .or_else(|| {
+                path.has_linear_progress()
+                    .then(|| euclidean_linear_length(&start, &target).ok())
+                    .flatten()
+            });
         let commanded_velocity = (path.has_linear_progress() && profile.has_uniform_progress())
             .then(|| CommandedVelocity::linear(&start, &target, duration, path_length.as_ref()));
         Ok(Self {
@@ -244,9 +246,9 @@ impl TimedMovement {
     }
 
     /**
-     * Derive instantaneous commanded per-axis velocities for affine geometry.
-     * Return unavailable diagnostics for nonlinear paths or profiles without a
-     * normalized velocity derivative.
+     * Derive instantaneous physical axis velocities for affine or certified
+     * arc-length geometry. Sampling-only nonlinear paths and profiles without
+     * a normalized velocity derivative leave the diagnostic unavailable.
      */
     pub fn commanded_velocity_at(
         &self,
@@ -254,6 +256,44 @@ impl TimedMovement {
     ) -> Result<Option<CommandedVelocity>, MotionError> {
         let sample = self.profile_sample_at(elapsed)?;
         self.velocity_from_profile_sample(&sample)
+    }
+
+    /**
+     * Return physical axis accelerations using the geometric and temporal
+     * chain rule. If a required profile derivative is unavailable, return None.
+     */
+    pub fn axis_acceleration_at(
+        &self,
+        elapsed: Duration,
+    ) -> Result<Option<Vec<Scalar>>, MotionError> {
+        let sample = self.profile_sample_at(elapsed)?;
+        let Some(progress_velocity) = sample.velocity() else {
+            return Ok(None);
+        };
+        let Some(progress_acceleration) = sample.acceleration() else {
+            return Ok(None);
+        };
+        let mut axes = Vec::with_capacity(self.axis_space().dimension());
+        for axis in 0..self.axis_space().dimension() {
+            let (first, second) = if let Some(curve) = self.path.arc_length_path() {
+                let derivatives = curve.derivatives(sample.progress(), axis)?;
+                (derivatives.first, derivatives.second)
+            } else if self.path.has_linear_progress() {
+                (
+                    self.target.as_slice()[axis] - self.start.as_slice()[axis],
+                    0.0,
+                )
+            } else {
+                return Ok(None);
+            };
+            let acceleration =
+                second * progress_velocity * progress_velocity + first * progress_acceleration;
+            if !acceleration.is_finite() {
+                return Ok(None);
+            }
+            axes.push(acceleration);
+        }
+        Ok(Some(axes))
     }
 
     /**
@@ -293,14 +333,31 @@ impl TimedMovement {
     }
 
     /**
-     * Derive affine velocity diagnostics from an already obtained sample.
+     * Derive physical velocity diagnostics from an already obtained sample.
      */
     fn velocity_from_profile_sample(
         &self,
         sample: &ProfileSample,
     ) -> Result<Option<CommandedVelocity>, MotionError> {
         if !self.path.has_linear_progress() {
-            return Ok(None);
+            let Some(curve) = self.path.arc_length_path() else {
+                return Ok(None);
+            };
+            let Some(velocity) = sample.velocity() else {
+                return Ok(None);
+            };
+            let axes: Vec<Option<Scalar>> = (0..self.axis_space().dimension())
+                .map(|axis| {
+                    curve
+                        .derivatives(sample.progress(), axis)
+                        .map(|derivatives| scale_diagnostic(derivatives.first, velocity))
+                })
+                .collect::<Result<_, _>>()?;
+            let path = self.path_length.as_ref().and_then(|length| {
+                affine_velocity(0.0, length.value(), velocity)
+                    .and_then(|value| PathVelocity::new(value, length.unit().clone()).ok())
+            });
+            return Ok(Some(CommandedVelocity::new(axes, path)?));
         }
         let Some(velocity) = sample.velocity() else {
             return Ok(None);
@@ -361,4 +418,16 @@ impl TimedMovement {
         let sample = self.profile_sample_at(elapsed)?;
         self.position_from_profile_sample(&sample)
     }
+}
+
+/**
+ * Scale a curve derivative without exposing non-finite or nonzero underflowed
+ * velocity values as physical diagnostics.
+ */
+fn scale_diagnostic(derivative: Scalar, scale: Scalar) -> Option<Scalar> {
+    if derivative == 0.0 || scale == 0.0 {
+        return Some(0.0);
+    }
+    let value = derivative * scale;
+    (value.is_finite() && value != 0.0).then_some(value)
 }
