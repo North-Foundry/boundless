@@ -4,12 +4,14 @@ use crate::{ExecutionError, MotionPrimitive, PrimitiveId};
 
 pub(super) struct QueuedPrimitive<'execution> {
     pub(super) identifier: PrimitiveId,
+    pub(super) group_id: Option<PrimitiveId>,
     pub(super) primitive: Box<dyn MotionPrimitive + 'execution>,
 }
 
 pub(super) struct PrimitiveQueue<'execution> {
     next_id: Option<u64>,
     pending: VecDeque<QueuedPrimitive<'execution>>,
+    protected_group: Option<PrimitiveId>,
 }
 
 impl<'execution> PrimitiveQueue<'execution> {
@@ -20,6 +22,7 @@ impl<'execution> PrimitiveQueue<'execution> {
         Self {
             next_id: Some(0),
             pending: VecDeque::new(),
+            protected_group: None,
         }
     }
 
@@ -37,16 +40,53 @@ impl<'execution> PrimitiveQueue<'execution> {
         self.next_id = value.checked_add(1);
         self.pending.push_back(QueuedPrimitive {
             identifier,
+            group_id: None,
             primitive,
         });
         Ok(identifier)
     }
 
     /**
+     * Atomically append a finite group and return its assigned primitive identities.
+     */
+    pub(super) fn push_group(
+        &mut self,
+        primitives: Vec<Box<dyn MotionPrimitive + 'execution>>,
+    ) -> Result<Vec<PrimitiveId>, ExecutionError> {
+        let mut next_id = self.next_id;
+        let mut identifiers = Vec::with_capacity(primitives.len());
+        for _ in &primitives {
+            let value = next_id.ok_or(ExecutionError::PrimitiveIdentifiersExhausted)?;
+            identifiers.push(PrimitiveId::new(value));
+            next_id = value.checked_add(1);
+        }
+
+        let group_id = identifiers.first().copied();
+        self.pending
+            .extend(primitives.into_iter().zip(identifiers.iter().copied()).map(
+                |(primitive, identifier)| QueuedPrimitive {
+                    identifier,
+                    group_id,
+                    primitive,
+                },
+            ));
+        self.next_id = next_id;
+        Ok(identifiers)
+    }
+
+    /**
      * Remove the oldest pending primitive for activation.
      */
     pub(super) fn pop(&mut self) -> Option<QueuedPrimitive<'execution>> {
-        self.pending.pop_front()
+        let queued = self.pending.pop_front()?;
+        if let Some(group_id) = queued.group_id {
+            self.protected_group = self
+                .pending
+                .front()
+                .filter(|pending| pending.group_id == Some(group_id))
+                .map(|_| group_id);
+        }
+        Some(queued)
     }
 
     /**
@@ -59,7 +99,25 @@ impl<'execution> PrimitiveQueue<'execution> {
     /**
      * Discard pending primitives without affecting the active primitive or identifier counter.
      */
-    pub(super) fn clear(&mut self) {
+    pub(super) fn clear_pending(&mut self) {
+        if let Some(group_id) = self.protected_group {
+            while self
+                .pending
+                .back()
+                .is_some_and(|queued| queued.group_id != Some(group_id))
+            {
+                self.pending.pop_back();
+            }
+        } else {
+            self.pending.clear();
+        }
+    }
+
+    /**
+     * Discard every pending primitive and remove any protected-group state.
+     */
+    pub(super) fn clear_all(&mut self) {
         self.pending.clear();
+        self.protected_group = None;
     }
 }

@@ -78,10 +78,27 @@ impl<'execution> MotionExecutor<'execution> {
     }
 
     /**
-     * Discard pending behaviors without affecting the active primitive.
+     * Atomically append a finite group of primitives and return their execution identities.
+     * Once the first member activates, clear_pending retains every queued continuation.
+     */
+    pub fn enqueue_group<I, P>(&mut self, primitives: I) -> Result<Vec<PrimitiveId>, ExecutionError>
+    where
+        I: IntoIterator<Item = P>,
+        P: MotionPrimitive + 'execution,
+    {
+        self.queue.push_group(
+            primitives
+                .into_iter()
+                .map(|primitive| Box::new(primitive) as Box<dyn MotionPrimitive + 'execution>)
+                .collect(),
+        )
+    }
+
+    /**
+     * Discard waiting behaviors, retaining any queued continuation of a started group.
      */
     pub fn clear_pending(&mut self) {
-        self.queue.clear();
+        self.queue.clear_pending();
     }
 
     /**
@@ -138,7 +155,7 @@ impl<'execution> MotionExecutor<'execution> {
                 .primitive
                 .abort(&ExecutionContext::new(&self.position, self.execution_time));
         }
-        self.queue.clear();
+        self.queue.clear_all();
         self.fault = None;
         self.state = ExecutionState::Idle;
         Ok(())

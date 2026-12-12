@@ -108,6 +108,45 @@ fn exact_boundary_defers_activation_and_leftover_crosses_one_boundary()
 }
 
 /**
+ * Retain a started plan's continuation when pending work is cleared at an
+ * exact tick boundary, and preserve the identities returned by enqueue_plan.
+ */
+#[test]
+fn clear_pending_preserves_started_plan_across_exact_boundary()
+-> Result<(), Box<dyn std::error::Error>> {
+    let (axes, plan) = reference_plan()?;
+    let mut executor = MotionExecutor::new(axes.position([0.0])?)?;
+    let identifiers = TimedMovementPrimitive::enqueue_plan(&mut executor, &plan)?;
+    assert_eq!(identifiers.len(), plan.movements().len());
+    executor.start()?;
+
+    let first = executor.tick(plan.end_times()[0])?;
+    assert!(matches!(
+        first.events()[0],
+        ExecutionEvent::PrimitiveStarted { primitive_id, .. } if primitive_id == identifiers[0]
+    ));
+    assert_eq!(first.snapshot().pending_count(), 2);
+
+    executor.enqueue(TimedMovementPrimitive::borrowed(&plan.movements()[0]))?;
+    assert_eq!(executor.snapshot().pending_count(), 3);
+    executor.clear_pending();
+    assert_eq!(executor.snapshot().pending_count(), 2);
+
+    let next = executor.tick(Duration::from_nanos(1))?;
+    assert!(matches!(
+        next.events().first(),
+        Some(ExecutionEvent::PrimitiveStarted { primitive_id, .. }) if *primitive_id == identifiers[1]
+    ));
+    assert_eq!(next.snapshot().pending_count(), 1);
+    assert_eq!(
+        next.snapshot().execution_time(),
+        plan.end_times()[0] + Duration::from_nanos(1)
+    );
+
+    Ok(())
+}
+
+/**
  * Cross two planned movements in one tick and verify exact leftover time and
  * ordered lifecycle events for the active third movement.
  */
@@ -176,6 +215,8 @@ fn pause_and_resume_preserve_borrowed_movement_progress() -> Result<(), Box<dyn 
         &position_before_pause
     );
     assert_eq!(paused.snapshot().execution_time(), time_before_pause);
+    executor.clear_pending();
+    assert_eq!(executor.snapshot().pending_count(), 2);
 
     executor.resume()?;
     let resumed = executor.tick(Duration::from_millis(100))?;
@@ -237,7 +278,7 @@ fn validation_failure_keeps_prior_movement_committed() -> Result<(), Box<dyn std
         .initial_position(axes.position([0.0])?)
         .validator(PositionLimitValidator::new(coordinate_limits))
         .build()?;
-    TimedMovementPrimitive::enqueue_plan(&mut executor, &plan)?;
+    let identifiers = TimedMovementPrimitive::enqueue_plan(&mut executor, &plan)?;
     executor.start()?;
     let budget = plan.end_times()[0] + Duration::from_secs(1);
 
@@ -259,8 +300,11 @@ fn validation_failure_keeps_prior_movement_committed() -> Result<(), Box<dyn std
     );
     assert!(matches!(
         step.events().last(),
-        Some(ExecutionEvent::PrimitiveFaulted { .. })
+        Some(ExecutionEvent::PrimitiveFaulted { primitive_id, .. }) if *primitive_id == identifiers[1]
     ));
+    executor.clear_pending();
+    assert_eq!(executor.snapshot().pending_count(), 1);
+    assert_eq!(identifiers.len(), 3);
 
     Ok(())
 }

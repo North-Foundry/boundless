@@ -27,16 +27,18 @@ impl Movement<'_> {
 
 impl<'movement> TimedMovementPrimitive<'movement> {
     /**
-     * Enqueue every movement from a plan in order while borrowing the plan.
+     * Atomically enqueue every movement from a plan in order while borrowing the plan.
+     * Return the assigned identities in movement order for event correlation.
      */
     pub fn enqueue_plan(
         executor: &mut MotionExecutor<'movement>,
         plan: &'movement MotionPlan,
-    ) -> Result<(), ExecutionError> {
-        for movement in plan.movements() {
-            executor.enqueue(Self::borrowed(movement))?;
-        }
-        Ok(())
+    ) -> Result<Vec<PrimitiveId>, ExecutionError> {
+        executor.enqueue_group(
+            plan.movements()
+                .iter()
+                .map(|movement| Self::borrowed(movement)),
+        )
     }
 
     /**
