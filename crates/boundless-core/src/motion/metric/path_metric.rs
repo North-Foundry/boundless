@@ -7,6 +7,16 @@ use crate::{AxisError, Position};
 /// Measures straight-line geometry using an explicit coordinate-space policy.
 pub trait PathMetric {
     /**
+     * Measure an affine path, including a restricted line. Endpoint-based
+     * metrics retain their policy by default. Override when the metric must
+     * use the local displacement that drives interpolation.
+     */
+    fn affine_length(&self, line: &crate::LinearPath) -> Result<PathLength, MetricError> {
+        let (start, target) = line.endpoints();
+        self.linear_length(start, target)
+    }
+
+    /**
      * Opt into measurement of a curve whose progress remains proportional
      * to distance under this metric. Endpoint displacement is insufficient.
      */

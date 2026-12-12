@@ -1,7 +1,12 @@
+use boundless_math::Scalar;
+
 use crate::{
     AxisKind, AxisKinematicLimits, AxisUnit, FeedRate, Geometry, LinearPath,
-    MotionProfileGenerator, MotionTiming, PathLength, PathMetric, Position, ProgressConstraints,
-    TimedMovement, euclidean_linear_length, motion::kinematics::project_curve_endpoints,
+    MotionProfileGenerator, MotionTiming, Path, PathLength, PathMetric, Position,
+    ProgressConstraints, TimedMovement, euclidean_linear_length,
+    motion::kinematics::{
+        conservative_quotient, project_curve_endpoints, project_linear_displacements,
+    },
     project_linear_constraints,
 };
 
@@ -101,9 +106,10 @@ impl MotionPlanner {
         limits: &AxisKinematicLimits,
     ) -> Result<(PathLength, ProgressConstraints), PlanningError> {
         let (start, target) = path.endpoints();
+        let local_displacement = path.local_displacement();
         let length = match &self.metric {
-            Some(metric) => metric.linear_length(start, target)?,
-            None => euclidean_linear_length(start, target)?,
+            Some(metric) => metric.affine_length(path)?,
+            None => path.euclidean_length()?,
         };
         if length.unit() != &feed.unit().coordinate_unit() {
             return Err(PlanningError::IncompatibleFeedUnit {
@@ -111,11 +117,20 @@ impl MotionPlanner {
                 length: length.unit().clone(),
             });
         }
-        if length.value() == 0.0 || start.as_slice() == target.as_slice() {
+        if length.value() == 0.0
+            || local_displacement.is_none() && start.as_slice() == target.as_slice()
+        {
             return Err(PlanningError::ZeroLength);
         }
 
-        let projected = project_linear_constraints(start, target, limits)?;
+        let projected = if let Some(displacement) = local_displacement {
+            if !path.axis_space().is_compatible(limits.axis_space()) {
+                return Err(crate::KinematicError::IncompatibleAxisSpace.into());
+            }
+            project_linear_displacements(displacement, limits)?
+        } else {
+            project_linear_constraints(start, target, limits)?
+        };
         let constraints = feed_constraints(length.value(), feed, projected)?;
         Ok((length, constraints))
     }
@@ -175,13 +190,13 @@ fn feed_constraints(
     feed: FeedRate,
     projected: ProgressConstraints,
 ) -> Result<ProgressConstraints, PlanningError> {
-    let requested = feed.per_second() / length;
-    if !requested.is_finite() || requested <= 0.0 {
+    let raw_requested = feed.per_second() / length;
+    let Some(requested) = conservative_quotient(feed.per_second(), length) else {
         return Err(PlanningError::InvalidNormalizedConstraint {
             parameter: "velocity",
-            value: requested,
+            value: raw_requested,
         });
-    }
+    };
     let velocity = projected
         .max_velocity()
         .map_or(requested, |axis| axis.min(requested));

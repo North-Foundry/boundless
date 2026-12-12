@@ -9,6 +9,18 @@ pub fn euclidean_linear_length(
     start: &Position,
     target: &Position,
 ) -> Result<PathLength, MetricError> {
+    measure_affine(start, target, None)
+}
+
+/**
+ * Measure the displacement used by interpolation, including a restricted
+ * interval whose endpoint subtraction would lose direction information.
+ */
+pub(in crate::motion) fn measure_affine(
+    start: &Position,
+    target: &Position,
+    local: Option<&[boundless_math::Scalar]>,
+) -> Result<PathLength, MetricError> {
     let space = start.axis_space();
     if !space.is_compatible(target.axis_space()) {
         return Err(MetricError::IncompatibleAxisSpace);
@@ -26,5 +38,9 @@ pub fn euclidean_linear_length(
     {
         return Err(MetricError::UnsupportedAxisSpace);
     }
-    PathLength::new(start.point().distance_to(target.point())?, unit.clone())
+    let length = match local {
+        None => start.point().distance_to(target.point())?,
+        Some(delta) => boundless_math::stable_norm(delta),
+    };
+    PathLength::new(length, unit.clone())
 }

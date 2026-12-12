@@ -19,19 +19,49 @@ pub fn project_linear_constraints(
         return Err(KinematicError::IncompatibleAxisSpace);
     }
 
+    project_displacements(
+        start
+            .as_slice()
+            .iter()
+            .zip(target.as_slice())
+            .map(|(&start, &target)| target - start),
+        limits,
+    )
+}
+
+/**
+ * Project limits using already measured affine coordinate displacements.
+ * The slice must follow the axis order declared by the limits.
+ */
+pub(crate) fn project_linear_displacements(
+    displacements: &[Scalar],
+    limits: &AxisKinematicLimits,
+) -> Result<ProgressConstraints, KinematicError> {
+    if displacements.len() != limits.axis_space().dimension() {
+        return Err(KinematicError::DimensionMismatch {
+            expected: limits.axis_space().dimension(),
+            actual: displacements.len(),
+        });
+    }
+
+    project_displacements(displacements.iter().copied(), limits)
+}
+
+/**
+ * Apply the shared per-axis minima to an ordered affine displacement stream.
+ */
+fn project_displacements(
+    displacements: impl IntoIterator<Item = Scalar>,
+    limits: &AxisKinematicLimits,
+) -> Result<ProgressConstraints, KinematicError> {
     let mut velocity: Option<Scalar> = None;
     let mut acceleration: Option<Scalar> = None;
     let mut deceleration: Option<Scalar> = None;
     let mut jerk: Option<Scalar> = None;
     let mut moving = false;
-    for (axis_index, ((&start_value, &target_value), limit)) in start
-        .as_slice()
-        .iter()
-        .zip(target.as_slice())
-        .zip(limits.as_slice())
-        .enumerate()
+    for (axis_index, (displacement, limit)) in
+        displacements.into_iter().zip(limits.as_slice()).enumerate()
     {
-        let displacement = target_value - start_value;
         if !displacement.is_finite() {
             return Err(KinematicError::NumericalFailure {
                 operation: "axis displacement",
@@ -51,13 +81,12 @@ pub fn project_linear_constraints(
             let Some(configured) = configured else {
                 continue;
             };
-            let value = configured / magnitude;
-            if !value.is_finite() || value <= 0.0 {
-                return Err(KinematicError::UnrepresentableConstraint {
+            let value = conservative_quotient(configured, magnitude).ok_or(
+                KinematicError::UnrepresentableConstraint {
                     axis_index,
                     parameter,
-                });
-            }
+                },
+            )?;
             let current = projected
                 .as_ref()
                 .map_or(value, |&current| current.min(value));
@@ -69,4 +98,21 @@ pub fn project_linear_constraints(
         return Err(KinematicError::ZeroLength);
     }
     ProgressConstraints::new(velocity, acceleration, deceleration, jerk)
+}
+
+/**
+ * Divide positive finite values and step down only when the rounded quotient
+ * produces a represented product above its numerator.
+ */
+pub(crate) fn conservative_quotient(numerator: Scalar, denominator: Scalar) -> Option<Scalar> {
+    let quotient = numerator / denominator;
+    if !quotient.is_finite() || quotient <= 0.0 {
+        return None;
+    }
+    let conservative = if quotient * denominator > numerator {
+        quotient.next_down()
+    } else {
+        quotient
+    };
+    (conservative.is_finite() && conservative > 0.0).then_some(conservative)
 }

@@ -79,6 +79,9 @@ fn endpoint_tangent(
  */
 fn endpoint_derivative(geometry: &Geometry, axis: usize, at_start: bool) -> Option<Scalar> {
     if let Some(line) = geometry.linear() {
+        if let Some(displacement) = line.local_displacement() {
+            return displacement.get(axis).copied();
+        }
         let (start, target) = line.endpoints();
         Some(target.as_slice()[axis] - start.as_slice()[axis])
     } else {

@@ -27,7 +27,7 @@ impl MotionBlock {
 
     /**
      * Resolve an external path that guarantees affine progress. Its endpoints
-     * fully determine the geometry used for projection and execution.
+     * and any validated local displacement determine the affine geometry.
      */
     pub fn from_path(path: &dyn Path, feed: FeedRate) -> Result<Self, PlanningError> {
         if !path.has_linear_progress() {
@@ -38,10 +38,13 @@ impl MotionBlock {
             sample_checked(path, progress, &mut values)?;
             Ok(path.axis_space().position(values)?)
         };
-        Ok(Self::new(
-            LinearPath::new(endpoint(0.0)?, endpoint(1.0)?)?,
-            feed,
-        ))
+        let start = endpoint(0.0)?;
+        let target = endpoint(1.0)?;
+        let line = match path.local_displacement() {
+            Some(delta) => LinearPath::with_local_displacement(start, target, delta.to_vec())?,
+            None => LinearPath::new(start, target)?,
+        };
+        Ok(Self::new(line, feed))
     }
 
     /**

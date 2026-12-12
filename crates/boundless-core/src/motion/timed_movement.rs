@@ -3,7 +3,7 @@ use std::time::Duration;
 use boundless_math::Scalar;
 
 use super::{
-    commanded_velocity::{affine_velocity, uniform_affine_velocity},
+    commanded_velocity::affine_velocity,
     path::sample_checked,
     profile::{
         MotionProfile, ProfileError, ProfileSample, UniformProfile, validate_profile_sample,
@@ -11,7 +11,7 @@ use super::{
 };
 use crate::{
     AxisSpace, CommandedVelocity, LinearPath, MotionError, MotionTiming, Path, PathLength,
-    PathVelocity, Position, TimedMovementSample, euclidean_linear_length, validate_path_sample,
+    PathVelocity, Position, TimedMovementSample, validate_path_sample,
 };
 
 /// A geometric path composed with an owned temporal motion profile.
@@ -135,15 +135,18 @@ impl TimedMovement {
         let start = axis_space.position(output.as_slice())?;
         sample_checked(path.as_ref(), 1.0, &mut output)?;
         let target = axis_space.position(output)?;
+        let local = checked_displacement(path.as_ref())?;
         let path_length = path_length
             .or_else(|| path.arc_length_path().map(|curve| curve.length()))
             .or_else(|| {
                 path.has_linear_progress()
-                    .then(|| euclidean_linear_length(&start, &target).ok())
+                    .then(|| super::metric::measure_affine(&start, &target, local).ok())
                     .flatten()
             });
         let commanded_velocity = (path.has_linear_progress() && profile.has_uniform_progress())
-            .then(|| CommandedVelocity::linear(&start, &target, duration, path_length.as_ref()));
+            .then(|| {
+                CommandedVelocity::linear(&start, &target, local, duration, path_length.as_ref())
+            });
         Ok(Self {
             path,
             profile,
@@ -273,6 +276,7 @@ impl TimedMovement {
         let Some(progress_acceleration) = sample.acceleration() else {
             return Ok(None);
         };
+        let local = checked_displacement(self.path.as_ref())?;
         let mut axes = Vec::with_capacity(self.axis_space().dimension());
         for axis in 0..self.axis_space().dimension() {
             let (first, second) = if let Some(curve) = self.path.arc_length_path() {
@@ -280,7 +284,10 @@ impl TimedMovement {
                 (derivatives.first, derivatives.second)
             } else if self.path.has_linear_progress() {
                 (
-                    self.target.as_slice()[axis] - self.start.as_slice()[axis],
+                    local.map_or_else(
+                        || self.target.as_slice()[axis] - self.start.as_slice()[axis],
+                        |v| v[axis],
+                    ),
                     0.0,
                 )
             } else {
@@ -362,27 +369,19 @@ impl TimedMovement {
         let Some(velocity) = sample.velocity() else {
             return Ok(None);
         };
+        let local = checked_displacement(self.path.as_ref())?;
         if self.profile.has_uniform_progress() {
-            let seconds = self.duration().as_secs_f64();
-            let axes: Vec<Option<Scalar>> = self
-                .start
-                .as_slice()
-                .iter()
-                .zip(self.target.as_slice())
-                .map(|(&start, &target)| uniform_affine_velocity(start, target, seconds))
-                .collect();
-            let path = self.path_length.as_ref().and_then(|length| {
-                uniform_affine_velocity(0.0, length.value(), seconds)
-                    .and_then(|value| PathVelocity::new(value, length.unit().clone()).ok())
-            });
-            return Ok(Some(CommandedVelocity::new(axes, path)?));
+            return Ok(self.commanded_velocity.clone());
         }
-        let axes: Vec<Option<Scalar>> = self
-            .start
-            .as_slice()
-            .iter()
-            .zip(self.target.as_slice())
-            .map(|(&start, &target)| affine_velocity(start, target, velocity))
+        let axes: Vec<Option<Scalar>> = (0..self.axis_space().dimension())
+            .map(|axis| match local {
+                Some(displacement) => affine_velocity(0.0, displacement[axis], velocity),
+                None => affine_velocity(
+                    self.start.as_slice()[axis],
+                    self.target.as_slice()[axis],
+                    velocity,
+                ),
+            })
             .collect();
         let path = self.path_length.as_ref().and_then(|length| {
             affine_velocity(0.0, length.value(), velocity)
@@ -418,6 +417,27 @@ impl TimedMovement {
         let sample = self.profile_sample_at(elapsed)?;
         self.position_from_profile_sample(&sample)
     }
+}
+
+/**
+ * Check every borrowed extension slice before indexing, even if a custom
+ * implementation changes its answer after planning.
+ */
+fn checked_displacement(path: &dyn Path) -> Result<Option<&[Scalar]>, MotionError> {
+    let Some(values) = path.local_displacement() else {
+        return Ok(None);
+    };
+    let expected = path.axis_space().dimension();
+    if values.len() != expected {
+        return Err(MotionError::OutputDimension {
+            expected,
+            actual: values.len(),
+        });
+    }
+    if let Some(index) = values.iter().position(|v| !v.is_finite()) {
+        return Err(MotionError::NonFiniteCoordinate { index });
+    }
+    Ok(Some(values))
 }
 
 /**

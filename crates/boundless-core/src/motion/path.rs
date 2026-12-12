@@ -25,6 +25,16 @@ pub trait Path {
     }
 
     /**
+     * Borrow an authoritative affine displacement when endpoint subtraction
+     * does not preserve the path's direction. Return a fixed, finite slice
+     * in axis order only for affine paths. It must drive interior samples
+     * and agree with the endpoints up to coordinate rounding.
+     */
+    fn local_displacement(&self) -> Option<&[Scalar]> {
+        None
+    }
+
+    /**
      * Write every coordinate in axis-space order for finite progress in [0, 1].
      * Reject invalid progress, an incorrect slice length, or a non-finite result.
      * Return the exact start and target coordinates at progress zero and one.

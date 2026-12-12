@@ -6,6 +6,13 @@ pub struct EuclideanMetric;
 
 impl PathMetric for EuclideanMetric {
     /**
+     * Use the same local displacement as the default planner.
+     */
+    fn affine_length(&self, line: &boundless_sdk::LinearPath) -> Result<PathLength, MetricError> {
+        line.euclidean_length()
+    }
+
+    /**
      * Accept constant-speed Cartesian curves in millimeter spaces.
      */
     fn curve_length(

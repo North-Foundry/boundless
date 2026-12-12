@@ -43,7 +43,8 @@ impl<'metric> TrajectoryBuilder<'metric> {
         let length = if let Some(curve) = path.curve() {
             self.metric.curve_length(curve)?
         } else {
-            self.metric.linear_length(start, target)?
+            self.metric
+                .affine_length(path.linear().expect("non-curve geometry is affine"))?
         };
         if path.linear().is_some() && start == target && length.value() != 0.0 {
             return Err(CursorError::InvalidStationaryLength);

@@ -71,6 +71,7 @@ impl CommandedVelocity {
     pub(super) fn linear(
         start: &Position,
         target: &Position,
+        local: Option<&[Scalar]>,
         duration: Duration,
         path_length: Option<&PathLength>,
     ) -> Self {
@@ -79,7 +80,11 @@ impl CommandedVelocity {
             .as_slice()
             .iter()
             .zip(target.as_slice())
-            .map(|(&start, &target)| uniform_affine_velocity(start, target, seconds))
+            .enumerate()
+            .map(|(axis, (&start, &target))| match local {
+                Some(delta) => uniform_affine_velocity(0.0, delta[axis], seconds),
+                None => uniform_affine_velocity(start, target, seconds),
+            })
             .collect();
         let path = path_length.and_then(|length| {
             uniform_affine_velocity(0.0, length.value(), seconds).map(|value| PathVelocity {

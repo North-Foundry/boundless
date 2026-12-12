@@ -102,7 +102,15 @@ impl PathPlanner {
                         {
                             return Err(PlanningError::InvalidTransition { index });
                         }
-                        trim(&mut current, &mut next, &geometry, index, deviation_bound)?;
+                        trim(
+                            &mut current,
+                            &mut next,
+                            &geometry,
+                            &blocks[index].path,
+                            &blocks[index + 1].path,
+                            index,
+                            deviation_bound,
+                        )?;
                         let feed = if current.feed.per_second() <= next.feed.per_second() {
                             current.feed
                         } else {
@@ -159,6 +167,8 @@ fn trim(
     left: &mut MotionBlock,
     right: &mut MotionBlock,
     transition: &Geometry,
+    original_left: &Geometry,
+    original_right: &Geometry,
     index: usize,
     bound: Scalar,
 ) -> Result<(), PlanningError> {
@@ -174,9 +184,123 @@ fn trim(
     {
         return Err(PlanningError::InvalidTransition { index });
     }
-    left.path = LinearPath::new(a.clone(), entry.clone())?.into();
-    right.path = LinearPath::new(exit.clone(), c.clone())?.into();
+    let (left_start, left_end) = original_left.endpoints();
+    let (right_start, right_end) = original_right.endpoints();
+    let left_line = trimmed_arm(left_start, left_end, a, entry, bound)
+        .ok_or(PlanningError::InvalidTransition { index })?;
+    let right_line = trimmed_arm(right_start, right_end, exit, c, bound)
+        .ok_or(PlanningError::InvalidTransition { index })?;
+    left.path = left_line.into();
+    right.path = right_line.into();
     Ok(())
+}
+
+/**
+ * Retain an original affine direction on a shortened arm, scaled to the
+ * represented residual ratio and checked against its exact attachment.
+ */
+fn trimmed_arm(
+    original_start: &Position,
+    original_end: &Position,
+    start: &Position,
+    target: &Position,
+    geometric_bound: Scalar,
+) -> Option<LinearPath> {
+    if !original_start
+        .axis_space()
+        .is_compatible(original_end.axis_space())
+        || !original_start
+            .axis_space()
+            .is_compatible(start.axis_space())
+        || !start.axis_space().is_compatible(target.axis_space())
+    {
+        return None;
+    }
+
+    let mut dominant_axis = None;
+    let mut dominant_component: Scalar = 0.0;
+    for (axis, (&begin, &end)) in original_start
+        .as_slice()
+        .iter()
+        .zip(original_end.as_slice())
+        .enumerate()
+    {
+        let component = end - begin;
+        if !component.is_finite() {
+            return None;
+        }
+        if component.abs() > dominant_component.abs() {
+            dominant_axis = Some(axis);
+            dominant_component = component;
+        }
+    }
+    let axis = dominant_axis?;
+    if dominant_component == 0.0 {
+        return None;
+    }
+
+    let residual_component = target.as_slice()[axis] - start.as_slice()[axis];
+    let scale = residual_component / dominant_component;
+    if !scale.is_finite() || !(0.0..1.0).contains(&scale) || scale == 0.0 {
+        return None;
+    }
+
+    // Most axis-aligned trims are exact. Allocate a local displacement
+    // only if subtracting the stored endpoints actually changed direction.
+    let mut exact = true;
+    let mut endpoint_residual = 0.0_f64;
+
+    for axis in 0..start.as_slice().len() {
+        let original_component = original_end.as_slice()[axis] - original_start.as_slice()[axis];
+        let actual_component = target.as_slice()[axis] - start.as_slice()[axis];
+        let local_component = original_component * scale;
+        if !actual_component.is_finite()
+            || !local_component.is_finite()
+            || (original_component == 0.0) != (actual_component == 0.0)
+            || (original_component != 0.0
+                && (actual_component == 0.0
+                    || actual_component.is_sign_negative()
+                        != original_component.is_sign_negative()
+                    || local_component == 0.0
+                    || local_component.is_sign_negative() != original_component.is_sign_negative()))
+        {
+            return None;
+        }
+        let attachment = local_component.mul_add(1.0, start.as_slice()[axis]);
+        if !attachment.is_finite() {
+            return None;
+        }
+        let error = attachment - target.as_slice()[axis];
+        let coordinate_scale = start.as_slice()[axis]
+            .abs()
+            .max(target.as_slice()[axis].abs())
+            .max(local_component.abs());
+        // Two represented attachments, a difference, a ratio, scaling and
+        // final addition each round once. Reserve two extra units for the
+        // dominant-axis conversion, independently of the geometric bound.
+        let coordinate_roundoff =
+            (8.0 * Scalar::EPSILON * coordinate_scale).max(Scalar::from_bits(1));
+        if !error.is_finite() || error.abs() > coordinate_roundoff {
+            return None;
+        }
+        endpoint_residual = endpoint_residual.hypot(error);
+
+        exact &= local_component == actual_component;
+    }
+    if endpoint_residual > geometric_bound {
+        return None;
+    }
+    if exact {
+        LinearPath::new(start.clone(), target.clone()).ok()
+    } else {
+        let displacement = original_start
+            .as_slice()
+            .iter()
+            .zip(original_end.as_slice())
+            .map(|(&begin, &end)| (end - begin) * scale)
+            .collect();
+        LinearPath::with_local_displacement(start.clone(), target.clone(), displacement).ok()
+    }
 }
 
 /**

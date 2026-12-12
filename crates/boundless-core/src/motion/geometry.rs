@@ -136,6 +136,13 @@ impl Path for Geometry {
     }
 
     /**
+     * Preserve an authoritative local affine displacement on trimmed lines.
+     */
+    fn local_displacement(&self) -> Option<&[Scalar]> {
+        self.linear()?.local_displacement()
+    }
+
+    /**
      * Expose derivative information to timed interpolation.
      */
     fn arc_length_path(&self) -> Option<&dyn ArcLengthPath> {
