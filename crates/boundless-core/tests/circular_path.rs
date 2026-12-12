@@ -187,3 +187,41 @@ fn fillet_rejects_unstable_or_unsupported_geometry() {
         Err(PlanningError::UnsupportedGeometry)
     ));
 }
+
+/**
+ * A single projection lost orthogonality at vertex 1 of a 10,000-sided
+ * regular polygon. Equal chords give an independent exact half-angle formula.
+ */
+#[test]
+fn shallow_regular_polygon_fillet_retains_its_plane() {
+    let axes = AxisSpace::builder()
+        .linear("X")
+        .linear("Y")
+        .build()
+        .unwrap();
+    for count in [1_000, 10_000, 100_000] {
+        let turn = std::f64::consts::TAU / count as f64;
+        let point = |index: usize| {
+            let angle = index as f64 * turn;
+            axes.position([100.0 * angle.cos(), 100.0 * angle.sin()])
+                .unwrap()
+        };
+        for vertex in [1, 18, count / 8, count / 3] {
+            let cap = 200.0 / count as f64;
+            let arc = CircularPath::fillet(
+                &point(vertex - 1),
+                &point(vertex),
+                &point(vertex + 1),
+                0.01,
+                cap,
+            )
+            .unwrap();
+            assert!(arc.deviation_bound() <= 0.01);
+            assert!(arc.trim() <= cap);
+            // Chord subtraction loses O(eps/turn) in direction, hence
+            // O(eps/turn²) relative to a small change in direction.
+            let expected = cap / (0.5 * turn).tan();
+            assert!((arc.radius() / expected - 1.0).abs() <= 32.0 * f64::EPSILON / turn.powi(2));
+        }
+    }
+}

@@ -67,7 +67,16 @@ impl CircularPath {
         let incoming = scale(&incoming_delta, 1.0 / incoming_length)?;
         let outgoing = scale(&outgoing_delta, 1.0 / outgoing_length)?;
         let cosine = checked_dot(&incoming, &outgoing)?.clamp(-1.0, 1.0);
-        let normal_component = subtract_scaled(&outgoing, &incoming, cosine)?;
+        let mut normal_component = subtract_scaled(&outgoing, &incoming, cosine)?;
+        // The first projection leaves O(epsilon) parallel leakage. Normalizing
+        // immediately would amplify it by 1/sin(angle) on shallow CAM turns.
+        // Reproject while the component is still unscaled. This second pass
+        // reduces the leakage to O(epsilon * sin(angle)) without relaxing
+        // the orthogonality or reconstructed-tangent checks below.
+        let leakage = checked_dot(&normal_component, &incoming)?;
+        for (coordinate, &direction) in normal_component.iter_mut().zip(&incoming) {
+            *coordinate = (-direction).mul_add(leakage, *coordinate);
+        }
         let sine = stable_norm(&normal_component);
         if !sine.is_finite() || sine <= 32.0 * Scalar::EPSILON.sqrt() {
             return Err(PlanningError::UnsupportedGeometry);
@@ -423,7 +432,7 @@ fn subtract_scaled(
         .iter()
         .zip(direction)
         .map(|(&component, &direction)| {
-            let result = component - direction * factor;
+            let result = (-direction).mul_add(factor, component);
             result
                 .is_finite()
                 .then_some(result)
