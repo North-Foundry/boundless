@@ -121,3 +121,57 @@ impl<'execution> PrimitiveQueue<'execution> {
         self.protected_group = None;
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use crate::{ExecutionContext, MotionPrimitive, PrimitiveError, PrimitiveResult};
+
+    use super::PrimitiveQueue;
+
+    struct Noop;
+
+    impl MotionPrimitive for Noop {
+        fn name(&self) -> &str {
+            "queue test noop"
+        }
+
+        fn tick(
+            &mut self,
+            _context: &mut ExecutionContext<'_>,
+            _available_time: Duration,
+        ) -> Result<PrimitiveResult, PrimitiveError> {
+            Ok(PrimitiveResult::completed(Duration::ZERO))
+        }
+    }
+
+    /**
+     * Exhaust the final representable identity and ensure failed group
+     * reservation leaves both the pending queue and identifier counter intact.
+     */
+    #[test]
+    fn identifier_exhaustion_keeps_group_enqueue_atomic() {
+        let mut queue = PrimitiveQueue::new();
+        queue.next_id = Some(u64::MAX);
+        let failure = queue.push_group(vec![Box::new(Noop), Box::new(Noop)]);
+        assert!(matches!(
+            failure,
+            Err(crate::ExecutionError::PrimitiveIdentifiersExhausted)
+        ));
+        assert_eq!(queue.len(), 0);
+
+        let last = queue.push(Box::new(Noop)).unwrap();
+        assert_eq!(last.value(), u64::MAX);
+        assert!(matches!(
+            queue.push(Box::new(Noop)),
+            Err(crate::ExecutionError::PrimitiveIdentifiersExhausted)
+        ));
+        queue.clear_pending();
+        assert_eq!(queue.len(), 0);
+        assert!(matches!(
+            queue.push_group(vec![Box::new(Noop)]),
+            Err(crate::ExecutionError::PrimitiveIdentifiersExhausted)
+        ));
+    }
+}
