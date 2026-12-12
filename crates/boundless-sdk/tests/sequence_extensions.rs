@@ -343,3 +343,6 @@ fn hermite_law_rejects_unsupported_and_unreachable_requests() {
 
 #[path = "sequence/curves.rs"]
 mod curves;
+
+#[path = "sequence/consolidation.rs"]
+mod consolidation;
