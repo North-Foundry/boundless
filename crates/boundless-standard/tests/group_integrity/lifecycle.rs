@@ -163,3 +163,52 @@ fn repeated_pause_resume_and_reset_preserve_group_identity_contract() -> TestRes
     assert_eq!(next.value(), identifiers.last().unwrap().value() + 1);
     Ok(())
 }
+
+/**
+ * Pause on either exact join and inside the arc. Pending suffix protection
+ * must outlive the completed primitive even when the next is still inactive.
+ */
+#[test]
+fn paused_curve_and_boundary_clears_preserve_exact_remaining_time() -> TestResult {
+    let (axes, plan) = curved_plan()?;
+    for (time, inside, pending) in [
+        (plan.end_times()[0], false, 2),
+        (
+            plan.end_times()[0] + plan.movements()[1].duration() / 2,
+            true,
+            1,
+        ),
+        (plan.end_times()[1], false, 1),
+    ] {
+        let (mut executor, ids) = curved_executor(&axes, &plan)?;
+        executor.start()?;
+        let step = executor.tick(time)?;
+        assert_eq!(step.snapshot().active_primitive(), inside.then_some(ids[1]));
+        executor.pause()?;
+        executor.enqueue(Dwell::new(Duration::from_secs(1))?)?;
+        executor.clear_pending();
+        assert_eq!(executor.pending_count(), pending);
+        let frozen = executor.tick(Duration::MAX)?;
+        assert_eq!(frozen.snapshot().execution_time(), time);
+        assert_eq!(
+            frozen.snapshot().active_primitive(),
+            step.snapshot().active_primitive()
+        );
+        assert_eq!(
+            frozen.snapshot().commanded_position(),
+            step.snapshot().commanded_position()
+        );
+        executor.resume()?;
+        let end = executor.tick(plan.duration() - time)?;
+        assert_eq!(end.snapshot().state(), ExecutionState::Completed);
+        assert_eq!(
+            end.snapshot().commanded_position(),
+            plan.movements()[2].target()
+        );
+        executor.reset()?;
+        executor.reset()?;
+        assert_eq!(executor.state(), ExecutionState::Idle);
+        assert_eq!(executor.snapshot().execution_time(), plan.duration());
+    }
+    Ok(())
+}

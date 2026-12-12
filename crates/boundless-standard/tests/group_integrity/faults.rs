@@ -140,3 +140,40 @@ fn geometry_sampling_fault_inside_group_keeps_diagnostic_and_continuation() -> T
     assert!(executor.fault().is_none());
     Ok(())
 }
+
+/**
+ * A validator rejecting the final line must preserve both completed
+ * primitives and their logical time in the partial step.
+ */
+#[test]
+fn rejection_after_two_committed_movements_keeps_both_events() -> TestResult {
+    let (axes, plan) = curved_plan()?;
+    let limits = AxisLimits::builder(axes.clone())
+        .axis("Y", AxisLimit::new(None, Some(50.0))?)
+        .build()?;
+    let mut executor = MotionExecutor::builder()
+        .initial_position(axes.position([0.0, 0.0])?)
+        .validator(PositionLimitValidator::new(limits))
+        .build()?;
+    let ids = TimedMovementPrimitive::enqueue_plan(&mut executor, &plan)?;
+    executor.start()?;
+    let failure = executor.tick(plan.duration()).unwrap_err();
+    let partial = failure.step().unwrap();
+    let completed: Vec<_> = partial
+        .events()
+        .iter()
+        .filter_map(|event| match event {
+            ExecutionEvent::PrimitiveCompleted { primitive_id, .. } => Some(*primitive_id),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(completed, ids[..2]);
+    assert_eq!(failure.fault().unwrap().primitive_id, Some(ids[2]));
+    assert_eq!(partial.consumed_time(), plan.end_times()[1]);
+    assert_eq!(partial.remaining_time(), plan.movements()[2].duration());
+    assert_eq!(
+        partial.snapshot().commanded_position(),
+        plan.movements()[1].target()
+    );
+    Ok(())
+}
