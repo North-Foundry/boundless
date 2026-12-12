@@ -16,13 +16,6 @@ pub enum PlanningError {
     Disconnected { index: usize },
     #[error("block {index} has incompatible path length units")]
     IncompatibleUnits { index: usize },
-    #[error("block {index}, axis {axis} requires {required}, selected {selected}")]
-    IncompatibleLaw {
-        index: usize,
-        axis: usize,
-        required: String,
-        selected: String,
-    },
     #[error("expected {expected} boundary speeds, received {actual}")]
     BoundaryCount { expected: usize, actual: usize },
     #[error("invalid or infeasible velocity at boundary {index}")]

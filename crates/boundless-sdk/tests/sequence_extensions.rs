@@ -77,13 +77,6 @@ impl MotionProfileGenerator for HermiteLaw {
 
 impl MotionLaw for HermiteLaw {
     /**
-     * Return the stable identifier used by axis-law compatibility checks.
-     */
-    fn name(&self) -> &str {
-        "external-cubic-hermite"
-    }
-
-    /**
      * Limit provisional speeds before either pass queries this cubic law.
      */
     fn propagation_limit(&self, constraints: &ProgressConstraints) -> Result<Scalar, ProfileError> {

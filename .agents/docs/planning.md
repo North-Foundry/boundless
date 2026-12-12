@@ -25,11 +25,7 @@ The default Euclidean metric rejects mixed units.
 Each moving axis follows `q = start + delta * u`. The same profile determines
 every coordinate, including negative travel. The existing
 [normalized projection](motion.md) independently minimizes each derivative
-bound over moving axes. A stationary axis contributes neither a limit nor a
-law restriction. Use `require_axis_law` on a block for each required axis
-identifier and law name. A moving axis requiring a different law returns
-`IncompatibleLaw`. Applications must use distinct stable names for distinct
-law configurations. The standard identifier is `trapezoidal`.
+bound over moving axes. A stationary axis contributes no limit. All axes share the single motion law supplied to the planner.
 
 For measured length L and physical boundary speed v, the normalized speed
 is v/L. Axis velocity is delta times this derivative. At each joint the

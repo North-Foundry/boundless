@@ -7,11 +7,6 @@ use boundless_math::Scalar;
 /// configured derivative limit, including transitions at shared boundaries.
 pub trait MotionLaw: MotionProfileGenerator {
     /**
-     * Stable application-level law identifier for axis compatibility checks.
-     */
-    fn name(&self) -> &str;
-
-    /**
      * Normalized boundary speed domain for monotone propagation. Clip
      * both ends before applying either directional bound. A law can still
      * generate explicitly selected pairs outside this conservative domain.

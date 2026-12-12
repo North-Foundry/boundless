@@ -7,7 +7,6 @@ pub struct MotionBlock {
     pub(super) path: LinearPath,
     pub(super) feed: FeedRate,
     pub(super) stop: bool,
-    pub(super) axis_laws: Vec<(usize, String)>,
 }
 
 impl MotionBlock {
@@ -19,7 +18,6 @@ impl MotionBlock {
             path,
             feed,
             stop: false,
-            axis_laws: Vec::new(),
         }
     }
 
@@ -48,23 +46,5 @@ impl MotionBlock {
     pub fn stop_after(mut self) -> Self {
         self.stop = true;
         self
-    }
-
-    /**
-     * Require the selected coordinated law to match this identifier if the
-     * named axis moves. Repeated requirements are cumulative.
-     */
-    pub fn require_axis_law(
-        mut self,
-        axis: &str,
-        law: impl Into<String>,
-    ) -> Result<Self, PlanningError> {
-        let id = self
-            .path
-            .axis_space()
-            .axis_id(axis)
-            .map_err(MotionError::from)?;
-        self.axis_laws.push((id.index(), law.into()));
-        Ok(self)
     }
 }

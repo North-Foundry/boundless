@@ -59,10 +59,7 @@ fn shared_progress_respects_each_moving_axis() -> Result<(), Box<dyn std::error:
     let start = axes.position([0.0, 0.0, 0.0, 7.0])?;
     let joint = axes.position([100.0, -50.0, 200.0, 7.0])?;
     let end = axes.position([150.0, -75.0, 300.0, 7.0])?;
-    let blocks = [
-        block(&start, &joint).require_axis_law("idle", "other")?,
-        block(&joint, &end).require_axis_law("table", "trapezoidal")?,
-    ];
+    let blocks = [block(&start, &joint), block(&joint, &end)];
     let law = &TrapezoidalProfileGenerator;
     let strategy = &ForwardBackwardLookAhead;
     assert!(matches!(
@@ -111,11 +108,6 @@ fn shared_progress_respects_each_moving_axis() -> Result<(), Box<dyn std::error:
             &[Some(20.0), Some(-10.0), Some(40.0), Some(0.0)]
         );
     }
-    let incompatible = block(&start, &joint).require_axis_law("table", "external")?;
-    assert!(matches!(
-        planner.plan_sequence(&[incompatible], &limits, law, strategy),
-        Err(PlanningError::IncompatibleLaw { axis: 2, .. })
-    ));
     Ok(())
 }
 

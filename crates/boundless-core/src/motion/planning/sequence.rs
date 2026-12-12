@@ -27,7 +27,7 @@ impl MotionPlanner {
         let mut segments: Vec<PlanningSegment> = Vec::with_capacity(blocks.len());
         let mut caps = vec![0.0; blocks.len() + 1];
         for (index, block) in blocks.iter().enumerate() {
-            let (start, target) = block.path.endpoints();
+            let (start, _) = block.path.endpoints();
             if index > 0 {
                 let previous = blocks[index - 1].path.endpoints().1;
                 if !previous.axis_space().is_compatible(start.axis_space()) {
@@ -43,16 +43,6 @@ impl MotionPlanner {
                 .is_some_and(|first| first.path_length().unit() != length.unit())
             {
                 return Err(PlanningError::IncompatibleUnits { index });
-            }
-            for (axis, required) in &block.axis_laws {
-                if start.as_slice()[*axis] != target.as_slice()[*axis] && required != law.name() {
-                    return Err(PlanningError::IncompatibleLaw {
-                        index,
-                        axis: *axis,
-                        required: required.clone(),
-                        selected: law.name().to_owned(),
-                    });
-                }
             }
             let segment = PlanningSegment {
                 length,

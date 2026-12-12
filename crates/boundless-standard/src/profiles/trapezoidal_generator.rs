@@ -27,13 +27,6 @@ impl MotionProfileGenerator for TrapezoidalProfileGenerator {
 
 impl MotionLaw for TrapezoidalProfileGenerator {
     /**
-     * Return the stable identifier used by axis-law requirements.
-     */
-    fn name(&self) -> &str {
-        "trapezoidal"
-    }
-
-    /**
      * Restrict both junctions to the monotone nanosecond-grid envelope.
      */
     fn propagation_limit(&self, constraints: &ProgressConstraints) -> Result<Scalar, ProfileError> {
