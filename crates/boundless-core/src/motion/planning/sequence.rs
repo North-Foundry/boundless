@@ -59,7 +59,10 @@ impl MotionPlanner {
         law: &dyn MotionLaw,
         strategy: &dyn LookAheadStrategy,
     ) -> Result<(MotionPlan, PlanningDiagnostics), PlanningError> {
-        let mut report = PlanningDiagnostics::default();
+        let mut report = PlanningDiagnostics {
+            segments: Vec::with_capacity(blocks.len()),
+            boundaries: Vec::with_capacity(blocks.len() + 1),
+        };
         let fragment = self.plan_batch(
             blocks,
             limits,

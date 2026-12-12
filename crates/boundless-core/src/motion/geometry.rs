@@ -67,7 +67,7 @@ impl Geometry {
      */
     pub(super) fn into_path(self) -> Box<dyn Path> {
         match self.0 {
-            Representation::Line(line) => Box::new(line),
+            Representation::Line(line) => line.into_path(),
             Representation::Curve(..) => Box::new(self),
         }
     }
