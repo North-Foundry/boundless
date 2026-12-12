@@ -96,3 +96,24 @@ Pre-release API evolution must not be constrained by historical benchmark
 convenience; compatibility adapters belong inside the benchmark infrastructure,
 never in production.
 
+
+## Ownership and memory scaling
+
+A geometric plan retains the programmed blocks, effective segments, source
+indices and corner decisions. This allows retrospective inspection after
+trimming. Clones share immutable curve data and local displacement slices.
+Ordinary executable lines retain only the two endpoints. Timed movements own
+their path and profile, while a motion plan also keeps cumulative times,
+boundary speeds and sources. Opt-in diagnostic vectors are sized from the
+known segment count and returned separately. A caller can release the
+geometric plan or report after use. Simulation sample history belongs to
+the trace and is independent of the executor queue.
+
+For N blocks in D axes, one local replacement per corner produces at most
+2N−1 segments. Standard local geometry and preparation cost O(ND) with
+linear storage at fixed D. A constant-time reachability query gives O(N)
+propagation. External callbacks need their own bounds. Group insertion
+allocates queue storage and primitive identities. Tick cost includes proposals,
+validation, snapshots and events for each crossed primitive. Group protection
+does not bound transitions per tick. The executor has no hardware deadline or
+allocation-free guarantee. Keep work on the planning side where possible.

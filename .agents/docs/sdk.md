@@ -56,6 +56,16 @@ and total duration. Sequence plans start and end at rest, and each movement
 retains its programmed feed and geometry. See [batch planning](planning.md)
 and the [external cubic example](../../crates/boundless-sdk/tests/sequence_extensions.rs).
 
+For explicit velocity-only endpoints use
+`plan_sequence_with_boundaries`; it returns a `MotionFragment` that supports
+sampling and metadata inspection. Only a fragment with exactly zero velocity
+at both ends converts to an executable `MotionPlan`. Endpoint acceleration
+requests are currently unsupported. The optional
+`plan_sequence_with_diagnostics` and `plan_geometry_with_diagnostics` APIs
+return planning-time cap, junction-classification and look-ahead reduction
+observations; see [batch planning](planning.md) for what external strategies
+can report.
+
 Use `TimedMovement::sample_at(elapsed)` to obtain a coherent
 `TimedMovementSample` with position, profile sample, progress, and optional
 commanded velocity from one profile evaluation. The standard timed-movement
@@ -71,6 +81,10 @@ For [contour planning](path-planning.md), pass a `PathStrategy` to
 `PathPlanner::plan`, then pass its result to `MotionPlanner::plan_geometry`.
 The [complete example](../../crates/boundless-standard/examples/contour.rs)
 uses `CircularBlendingStrategy`. Custom curves implement `ArcLengthPath`.
+The SDK exposes `Path::local_displacement` for affine extensions that need to
+preserve a local direction despite rounded absolute endpoints. If implemented,
+that slice must be finite, immutable, ordered like the axis space, drive the
+same interior geometry, and agree with stored endpoints within rounding.
 The SDK prelude exposes the contracts and `CircularPath`. Supply a single
 `MotionLaw` for all axes. Existing laws should remove their former `name`
 method and callers should remove `require_axis_law` calls.

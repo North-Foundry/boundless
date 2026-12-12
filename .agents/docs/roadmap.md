@@ -54,4 +54,15 @@ stops, symmetric tolerance bounds on Cartesian circular fillets, derivative-base
 projection, protected execution groups and source mapping. External strategies
 and arc-length curves use SDK contracts. A textual dialect remains future work.
 
+Motion consolidation also preserves authoritative local affine directions on
+trimmed arms when rounded endpoints lose that direction, applies conservative
+linear and nonlinear limit projection, and classifies tangent junctions
+without an absolute tolerance floor. Finite sequence planning supports
+velocity-only open boundaries through non-executable `MotionFragment` values;
+execution plans remain closed at rest. Optional planning diagnostics report
+segment feed/constraint caps, tangent classification, selected boundary speeds,
+and look-ahead reductions. Linear-arm trimming is the only built-in geometric
+trim representation; arbitrary curve trimming and jerk-limited planning
+remain unsupported.
+
 Deferred temporal work includes S-curve and jerk-limited profile generation, bounded-window look-ahead, dynamic feed override, online replanning, constrained fixed-duration planning, arbitrary-parameter curve projection, and independent runtime kinematic validation compatible with arbitrary custom primitives. Deferred mechanical work includes motion-executor integration, closed-chain execution and general hard-constraint solving, dedicated gantry/CoreXY/robot/hexapod models, and dynamic plugin loading. Deferred mathematical work includes a measured review of the default solver, broader column-scaling experiments, and larger-matrix performance work if industrial workloads require it. Curvature-continuous blending, explicit mixed-unit metric policies, PLC and process integration, hardware drivers, real-time execution and visualization remain out of scope. Dedicated performance hardware, persistent historical artifact services, and automated GitHub performance baselines remain future infrastructure work.

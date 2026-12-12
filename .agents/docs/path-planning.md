@@ -28,6 +28,17 @@ A degenerate turn, incompatible geometry or insufficient precision leaves a
 diagnostic and the original corner. Normal tangent checks then govern speed.
 A custom policy can additionally force a stop.
 
+The built-in trimmer currently replaces endpoints only on linear arms; it does
+not trim an incoming or outgoing curve. Trimmed lines retain the original
+affine direction as an axis-ordered local displacement when endpoint
+subtraction would change that direction. Their endpoint coordinates remain
+the exact represented attachment points, while interior samples and
+derivatives use the retained displacement. Construction rejects a retained
+direction if its reconstructed endpoint disagrees beyond the documented
+coordinate-rounding allowance. Ordinary lines continue to derive direction
+from their endpoints. This local displacement is immutable and shared across
+geometry clones; it is not a promise of exact-real arithmetic.
+
 `GeometricPlan::programmed` retains original endpoints, feeds and modes.
 `segments` exposes the effective paths and feeds. Its `sources` array maps
 each movement to a zero-based block or an ordered pair of adjacent indices.
@@ -104,6 +115,18 @@ A chord length is insufficient. Trajectory sampling uses the same geometry.
 
 ## Physical projection
 
+The built-in curve projector trusts the extension's whole-interval derivative
+bounds after checking finiteness, nonnegativity, and agreement with endpoint
+derivatives. It does not independently certify arbitrary user bounds. Curve
+jerk limits are rejected when any moving curved axis has a configured finite
+jerk limit; no jerk guarantee is provided by the trapezoidal law. The
+projection does not search for a globally time-optimal profile. Limits use
+axis coordinate units declared by `AxisSpace`, while normalized derivatives
+are per unitless path progress. Binary64 arithmetic and external metric/bound
+implementations limit certification. Ill-conditioned or unrepresentable
+geometry is rejected or falls back to the original exact corner; no global
+coordinate-scale guarantee is claimed.
+
 For each axis take global bounds M1 and M2 on absolute first and second
 geometric derivatives. For a circle the in-plane amplitude on axis i is
 hypot(dᵢ,nᵢ), so multiplying by L and Lθ bounds the two derivatives.
@@ -135,3 +158,18 @@ Reject P0, conflicting modes and unsupported Q. In contrast, the
 allows unrestricted blending and describes Q-based CAM simplification.
 Its [trajectory concepts](https://linuxcnc.org/docs/html/user/user-concepts.html)
 also illustrate how short segments and acceleration limit attainable feed.
+
+## Conditioning of trimmed arms
+
+Both interior validation and retained direction recovery choose the moving
+component with the largest displacement relative to its endpoint magnitudes.
+The denominator has a minimum of the smallest normal binary64 number to
+account for fixed subnormal spacing. The full vector still has to pass the
+attachment and deviation checks. Each retained displacement must reconstruct
+its target within eight machine epsilons times the largest magnitude of that
+coordinate's endpoints and displacement, with a one-subnormal-unit floor.
+A stationary component must remain stationary and moving components must keep
+their sign. Sampling the exact target can differ by roundoff from extrapolating
+the interior affine expression. The translated regression covers 0, 1,000,
+100,000 and 1,000,000 mm origins. No universal coordinate range follows from
+these examples. Local resolution must be adequate for the requested trims.

@@ -38,6 +38,17 @@ Exercise the [contour scenarios](path-planning.md) with
 `cargo run -p boundless-sim --example contour_comparison`. Compare the
 analytical radius and derivative bounds as well as sampled motion.
 
+For the contour consolidation, retain deterministic oblique and translated
+trim cases that compare represented endpoint attachments, local derivatives,
+physical junction velocities and the analytical blend deviation bound. Include
+the typed equivalent of the reported `(0,0) → (100,100) → (101,100.1)`
+candidate at authorized tolerance `0.01`; assert only behavior demonstrated
+by the test's actual feed and limits. Exercise diagnostic conditions and
+look-ahead reduction flags with both the standard observing strategy and an
+external strategy using the default no-observation implementation. For
+execution groups, cover clear/abort at activation and boundary transitions,
+including faults, and verify exact logical-time and primitive-ID accounting.
+
 ## Verification commands
 
 CI must run on Linux, Windows and macOS, compile examples, and use the locked dependency graph. Required workspace checks:
@@ -73,3 +84,28 @@ cargo run -p boundless-cli -- simulate linear --axes X,Y,Z --from 0,0,0 --to 10,
 ```
 
 Verify the initial sample at `0 ns` is `X0 Y0 Z0` and the final sample at `2000000000 ns` is `X10 Y20 Z30`. The trace must contain exactly `2001` samples. Run and inspect the feed, mixed timing, rotary, sequential movement, custom path and multidimensional axis examples. Verify zero interior velocity during the stationary segment, angular rotary units, and empty velocity fields on the custom path. Confirm the custom path uses the SDK geometry contract and production interpolator, and verify arbitrary-axis interpolation with the multidimensional example.
+
+## Deterministic CAM coverage
+
+Run both sizes of the connected contour suite with
+
+```bash
+cargo test --release -p boundless-standard --test cam_stress -- --include-ignored --nocapture --test-threads=1
+```
+
+The standard run covers compact circles, planar and spatial spirals, raster
+reversals, an XYZ surface and alternating short moves. The ignored case
+exercises closed polylines of 1,000, 10,000 and 100,000 blocks. Closure is
+positional. A finite batch still starts and ends at rest. The reference is
+the programmed polyline. Each reported row requires successful planning.
+Invalid configurations fail the test and appear in the error output.
+
+Nine uniformly spaced progress samples on each effective segment measure
+distance to its source block or adjacent pair. The corner-to-midpoint column
+checks the reverse direction for symmetric circular fillets. Nine time samples
+per movement check available physical derivatives in mm/s and mm/s². These
+observations supplement the analytical bounds. Source order, closed endpoints,
+mandatory stops, and traversal through generated arcs are checked separately.
+Protected counts include every corner denied geometric modification. Mandatory
+stops may overlap this count. Incompatible tangents at unmodified corners
+can legitimately force rest. Elapsed planning time is informational only.

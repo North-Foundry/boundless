@@ -576,3 +576,31 @@ cargo run --release -p boundless-benchmark -- run testing/benchmarks/motion_sequ
 Use the same worker, parameters and machine for comparisons. Single smoke
 runs show scaling and exercise correctness checks. They do not establish
 tail latency or hard real-time guarantees.
+
+## Consolidation workloads
+
+Use schema 1 definitions with workload version 1. Run a directory of local
+definitions with `cargo run --release -p boundless-benchmark -- run DIR --worktree --no-save --json`.
+Rebuild at each revision so the worker and checkout agree. Check each JSON
+checkpoint and measurement status before comparing results.
+
+| Workload ID | Representative parameters | Measured operation |
+| --- | --- | --- |
+| planning.affine_construction | axis_count = 5 | Build an affine path from prepared endpoints |
+| planning.affine_projection | axis_count = 5 | Project axis limits |
+| consolidation.junction_preparation | axis_count = 3, segment_count = 100, mode = "stop" or "continuous" | Prepare through cap calculation, then validate the expected empty strategy result |
+| planning.lookahead_only | axis_count = 5, segment_count = 100 | Forward/backward propagation on prepared inputs |
+| planning.sequence_diagnostics | axis_count = 3, segment_count = 100, diagnostics = true or false | Build and drop a plan with optional reports |
+| execution.queue_insertion | count = 100 | Enqueue a prepared group on a fresh executor |
+| execution.sample_diagnostics | axis_count = 6 | Evaluate position, velocity and acceleration |
+| execution.group_boundary | none | A 2 ns tick completes one active group and starts the next |
+| execution.multi_transition_tick | none | A 10 ns tick completes six primitives |
+
+The paired junction cases include shared front-end work and sentinel handling.
+Compare them on the same straight chain. The difference includes branching
+and cap handling as well as tangent evaluation. No profile is generated.
+Prepared tick fixtures consume an initial 1 ns before timing and retain steps
+for subsequent event verification. These tiny logical budgets isolate
+transitions and do not simulate a target controller cycle. Limit prepared
+pools to 4,096 operations and queue fixtures to 65,536 primitives in total.
+Use batch size 1 for latency and separate allocation measurements.

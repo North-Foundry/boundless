@@ -21,6 +21,14 @@ reset still aborts and discards all work. Identifiers are assigned in queue orde
 monotonic across reset. The executor and its validators share a lifetime with
 borrowed primitives, so extensions need not be `'static`, `Send`, or `Sync`.
 
+`TimedMovementPrimitive::enqueue_plan` queues the movements of a closed
+`MotionPlan` as one protected execution group. Clearing other pending work
+cannot split that group's remaining suffix after it starts. A
+`MotionFragment` with nonzero endpoint velocity cannot be converted to
+`MotionPlan` and has no API exposing its movements for this enqueue path.
+Group protection preserves queue integrity; it does not itself verify that
+two separately planned fragments have matching physical states.
+
 ## Lifecycle
 
 The states are `Idle`, `Running`, `Paused`, `Completed`, and `Faulted`.

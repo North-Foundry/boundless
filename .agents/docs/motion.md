@@ -4,6 +4,16 @@ Geometry answers where motion happens. `Path` consumes finite geometric progress
 
 `LinearPath` validates that both absolute endpoints belong to compatible axis spaces. It evaluates each component from those endpoints using the same progress across all axes. Stationary components and zero-length paths are valid. Endpoint samples preserve the stored coordinates exactly.
 
+For planner-trimmed affine arms, `Path::local_displacement` may expose the
+authoritative axis-ordered local displacement used for interior samples,
+derivatives and physical-limit projection. Its finite components must
+reconstruct the stored endpoint within the implementation's coordinate
+rounding check. Endpoints themselves remain the exact stored positions. This
+optional contract is for affine geometry whose subtraction loses direction;
+custom implementations returning it must keep sampling, derivative and
+projection semantics consistent. It does not change ordinary `LinearPath`
+construction or authorize coordinate snapping.
+
 ## Temporal profiles
 
 A `MotionProfile` answers how normalized progress evolves over time. It owns a positive finite `Duration` and samples an explicit elapsed time in [zero, duration]:
@@ -155,6 +165,15 @@ acceleration, deceleration, and jerk constraint, and must return a structured
 unsupported or infeasible error when it cannot. Successful generation does not
 independently verify the produced motion.
 
+One `MotionLaw` and one shared normalized progress are used for a coordinated
+batch; axes cannot select separate temporal laws. The standard
+`ForwardBackwardLookAhead` assumes the supplied law supports its monotone,
+single-pass reachability queries. Custom laws and strategies remain trusted
+Rust extensions: successful generation does not establish physical-limit
+compliance. Finite jerk is not silently discarded: the standard trapezoidal
+generator rejects it, and curved projection rejects configured jerk on moving
+curved axes.
+
 Kinematic limits are planning inputs. Planning constraints are not a runtime
 kinematic validator and do not constrain arbitrary custom primitives that
 choose another progression algorithm. Centralized proposal validation and
@@ -193,3 +212,16 @@ multi-segment trajectories are covered by [cursors.md](cursors.md) and
 [trajectories.md](trajectories.md). Mandatory motion checks and custom
 validators are documented in [validation.md](validation.md), with structured
 fault semantics in [diagnostics.md](diagnostics.md).
+
+## Rounding of affine limits
+
+For each moving axis a fused product residual checks the represented
+quotient against the configured physical bound. Tiny budgets are scaled by
+an exact power of two to retain the residual sign. A positive residual moves
+the normalized cap down one representable value. Programmed feed uses its
+represented speed round trip and steps down when the rounded product exceeds
+the request. The two checks have different purposes. A physical axis bound
+can reduce a nominally equal junction speed by one representable step.
+Concrete profile phase fits and endpoint conversions still carry binary64
+roundoff. The trapezoidal boundary fit allows 16 machine epsilons of relative
+slope error. No exact-real or interval certificate is implied.

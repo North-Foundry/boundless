@@ -42,10 +42,17 @@ the tangent comparison and final products. Neither check has an absolute floor.
 ## Selection and validation
 
 The planner forms N+1 physical caps in common path units per second.
-Interior caps use both adjacent feeds and projected speed limits. Both
-batch ends are fixed at rest. `ExactStopLookAhead` selects zero everywhere.
+Interior caps use both adjacent feeds and projected speed limits.
+`plan_sequence` fixes both batch ends at rest. The explicit
+`plan_sequence_with_boundaries` variant accepts finite nonnegative physical
+path velocities and returns a `MotionFragment`; specified endpoint
+accelerations are rejected because the current planning contract is
+velocity-only. `MotionFragment` can be sampled and inspected but exposes no
+timed movements for execution. `into_closed` succeeds only when both endpoint
+velocities are exactly zero. Thus an open continuation is not independently
+executable as a closed plan. `ExactStopLookAhead` selects zero everywhere.
 `ForwardBackwardLookAhead` propagates admissible entry speeds backward
-from the terminal stop and admissible exit speeds forward from rest.
+from the terminal state and admissible exit speeds forward from the initial state.
 The two passes cost O(N) for a constant-time law. Preparation costs O(ND)
 for D axes, excluding application metric and extension costs.
 
@@ -76,6 +83,28 @@ The law remains responsible for all interior bounds and derivative consistency.
 The [SDK test](../../crates/boundless-sdk/tests/sequence_extensions.rs) supplies
 a separate cubic law and strategy. Geometry, metric, projection and profile
 errors retain their structured causes.
+
+`plan_sequence_with_diagnostics` returns the closed plan and observations from
+that same planning pass. Each segment record contains requested feed in
+physical units per second, its effective physical speed cap, and the normalized
+velocity/acceleration/deceleration/jerk constraints passed to the law. Each
+boundary records its pre-propagation condition (`Endpoint`, `MandatoryStop`,
+`IncompatibleTangents`, `UnrepresentableTangent`, or `Continuous`), physical
+cap and selected speed. Reduction flags identify strict reductions reported
+by the strategy as law-domain, backward-braking, or forward-acceleration
+decisions. `plan_geometry_with_diagnostics` also preserves source attribution.
+The ordinary `plan_sequence` and `plan_geometry` APIs do not construct or
+return this report. For external strategies, the default observer delegates
+to `plan`; their internal reason flags remain false unless they implement the
+observer contract. Diagnostics are planning observations, not proof that an
+external law or metric honors its claims.
+
+Tangent tests use signed one-sided geometric derivatives and scale-relative
+binary64 allowances with no absolute floor. A missing or non-finite tangent
+is classified as unrepresentable and forces a stop; opposite signs,
+zero/nonzero disagreement, or components outside the stated rounding
+allowance are incompatible and also force a stop. The tolerances allow
+representation error only and are not user geometry tolerances.
 
 ## Nanosecond timing
 
