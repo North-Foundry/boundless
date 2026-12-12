@@ -108,3 +108,17 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 ```
+
+## Tick partitioning
+
+For deterministic time-driven movements with the same accepted proposals
+and no intervening queue or lifecycle changes, splitting the available
+logical time preserves the final commanded position, active identity,
+executor state, consumed logical time, and ordered start and completion
+identities with their logical timestamps. Compare cumulative consumption
+and any unspent budget. At an exact boundary a subsequent tick can activate
+the successor without consuming time. Compare equivalent activation points
+and exclude extra zero-budget calls. Intermediate samples, per-tick event
+batches and validator call counts can differ. This property does not extend
+to feedback-dependent primitives or validators whose decisions depend on
+which intermediate proposals they see.
