@@ -72,7 +72,18 @@ as described below and rejects finite jerk. A law without monotone
 single-pass reachability can return an unsupported error and use a tailored
 strategy. A future jerk-limited law must implement compatible transitions and
 actual profiles, including junction derivatives. This velocity-only API does
-not prescribe nonzero acceleration boundaries.
+not prescribe acceleration boundaries. An omitted acceleration is
+unconstrained. Even an explicit zero requires a capability the current law
+does not offer. This applies to both sequence and geometry fragments.
+
+A future acceleration-aware law needs generation and reachability over
+pairs of speed and acceleration, with a matching strategy. Scalar speed
+intervals alone cannot express that feasible set. At a join compare the
+one-sided physical vectors `q′ u′` and `q″ (u′)² + q′ u″` on both sides.
+At nonzero speed even identical tangential acceleration can leave a normal
+acceleration jump at a line/arc junction. At rest the curvature term vanishes
+but the tangential terms can still differ. The current trapezoidal contract
+permits acceleration jumps and makes no finite jerk promise.
 
 A strategy must return exactly N+1 finite nonnegative speeds within the caps.
 Generation checks feasibility of the selected pair. The planner validates
