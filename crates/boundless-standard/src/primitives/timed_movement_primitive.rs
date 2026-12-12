@@ -27,6 +27,19 @@ impl Movement<'_> {
 
 impl<'movement> TimedMovementPrimitive<'movement> {
     /**
+     * Enqueue every movement from a plan in order while borrowing the plan.
+     */
+    pub fn enqueue_plan(
+        executor: &mut MotionExecutor<'movement>,
+        plan: &'movement MotionPlan,
+    ) -> Result<(), ExecutionError> {
+        for movement in plan.movements() {
+            executor.enqueue(Self::borrowed(movement))?;
+        }
+        Ok(())
+    }
+
+    /**
      * Borrow an existing movement for the lifetime of a simulation or sequence.
      */
     pub fn borrowed(movement: &'movement TimedMovement) -> Self {
