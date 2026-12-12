@@ -38,8 +38,8 @@ pub use metric::{MetricError, PathLength, PathMetric, euclidean_linear_length};
 pub use path::{Path, validate_path_sample};
 pub use planning::{
     BlendFallback, CornerAction, CornerDiagnostic, GeometricPlan, LookAheadStrategy, MotionBlock,
-    MotionLaw, MotionPlan, MotionPlanner, PathControl, PathPlanner, PathStrategy, PathTolerance,
-    PlanningError, PlanningSegment, SegmentSource,
+    MotionBoundary, MotionFragment, MotionLaw, MotionPlan, MotionPlanner, PathControl, PathPlanner,
+    PathStrategy, PathTolerance, PlanningError, PlanningSegment, SegmentSource,
 };
 pub use primitive::{
     MotionPrimitive, PrimitiveError, PrimitiveId, PrimitiveResult, PrimitiveStatus,

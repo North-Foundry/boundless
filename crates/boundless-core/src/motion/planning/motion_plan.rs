@@ -5,7 +5,8 @@ use boundless_math::Scalar;
 use crate::{AxisKinematicLimits, MotionError, TimedMovement, TimedMovementSample};
 
 use super::{
-    GeometricPlan, LookAheadStrategy, MotionLaw, MotionPlanner, PlanningError, SegmentSource,
+    GeometricPlan, LookAheadStrategy, MotionBoundary, MotionLaw, MotionPlanner, PlanningError,
+    SegmentSource,
 };
 
 impl MotionPlanner {
@@ -22,6 +23,32 @@ impl MotionPlanner {
         let mut plan = self.plan_sequence(geometry.segments(), limits, law, strategy)?;
         plan.sources = Some(geometry.sources().to_vec());
         Ok(plan)
+    }
+
+    /**
+     * Plan geometry with explicit velocity-only physical endpoint states.
+     * The result remains a planning fragment until `into_closed` verifies that
+     * both endpoint velocities are exactly zero.
+     */
+    pub fn plan_geometry_with_boundaries(
+        &self,
+        geometry: &GeometricPlan,
+        limits: &AxisKinematicLimits,
+        law: &dyn MotionLaw,
+        strategy: &dyn LookAheadStrategy,
+        initial: MotionBoundary,
+        terminal: MotionBoundary,
+    ) -> Result<MotionFragment, PlanningError> {
+        let mut fragment = self.plan_sequence_with_boundaries(
+            geometry.segments(),
+            limits,
+            law,
+            strategy,
+            initial,
+            terminal,
+        )?;
+        fragment.plan.sources = Some(geometry.sources().to_vec());
+        Ok(fragment)
     }
 }
 
@@ -129,6 +156,79 @@ impl MotionPlan {
             self.end_times[movement_index - 1]
         };
         movement.sample_at(elapsed - start_time)
+    }
+}
+
+/// A planned finite sequence whose endpoint velocities may be open.
+///
+/// It deliberately exposes sampling and planning metadata without exposing
+/// timed movements for execution. Convert a rest-to-rest fragment to a
+/// `MotionPlan` with `into_closed` before passing it to execution APIs.
+pub struct MotionFragment {
+    pub(super) plan: MotionPlan,
+    pub(super) initial: MotionBoundary,
+    pub(super) terminal: MotionBoundary,
+}
+
+impl MotionFragment {
+    /**
+     * Borrow the planned physical boundary velocities, including both ends.
+     */
+    pub fn boundary_velocities(&self) -> &[Scalar] {
+        self.plan.boundary_velocities()
+    }
+
+    /**
+     * Return the checked sum of movement durations.
+     */
+    pub fn duration(&self) -> Duration {
+        self.plan.duration()
+    }
+
+    /**
+     * Borrow cumulative movement end times from fragment start.
+     */
+    pub fn end_times(&self) -> &[Duration] {
+        self.plan.end_times()
+    }
+
+    /**
+     * Resolve an effective movement index to its programmed source.
+     */
+    pub fn source(&self, index: usize) -> Option<SegmentSource> {
+        self.plan.source(index)
+    }
+
+    /**
+     * Sample the planned movement active at elapsed fragment time.
+     */
+    pub fn sample_at(&self, elapsed: Duration) -> Result<TimedMovementSample, MotionError> {
+        self.plan.sample_at(elapsed)
+    }
+
+    /**
+     * Read the requested initial and terminal velocity-only states.
+     */
+    pub fn boundaries(&self) -> (MotionBoundary, MotionBoundary) {
+        (self.initial, self.terminal)
+    }
+
+    /**
+     * Convert this fragment to an executable plan only when both endpoint
+     * velocities are exactly zero.
+     */
+    pub fn into_closed(self) -> Result<MotionPlan, PlanningError> {
+        if self.initial.velocity != 0.0 {
+            return Err(PlanningError::OpenBoundary {
+                endpoint: "initial",
+            });
+        }
+        if self.terminal.velocity != 0.0 {
+            return Err(PlanningError::OpenBoundary {
+                endpoint: "terminal",
+            });
+        }
+        Ok(self.plan)
     }
 }
 

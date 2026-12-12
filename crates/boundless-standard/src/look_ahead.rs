@@ -59,7 +59,7 @@ impl LookAheadStrategy for ForwardBackwardLookAhead {
 }
 
 /**
- * Check sequence size, cap validity, and mandatory zero-speed endpoints.
+ * Check sequence size and finite nonnegative physical boundary caps.
  */
 fn validate_inputs(segments: &[PlanningSegment], caps: &[Scalar]) -> Result<(), PlanningError> {
     if segments.is_empty() {
@@ -73,7 +73,7 @@ fn validate_inputs(segments: &[PlanningSegment], caps: &[Scalar]) -> Result<(), 
         });
     }
     for (index, &cap) in caps.iter().enumerate() {
-        if !cap.is_finite() || cap < 0.0 || ((index == 0 || index + 1 == expected) && cap != 0.0) {
+        if !cap.is_finite() || cap < 0.0 {
             return Err(PlanningError::InvalidBoundary { index });
         }
     }

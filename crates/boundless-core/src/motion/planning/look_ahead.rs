@@ -54,7 +54,8 @@ pub trait MotionLaw: MotionProfileGenerator {
 pub trait LookAheadStrategy {
     /**
      * Return N+1 nonnegative speeds in path units per second bounded by
-     * caps. A zero cap is a mandatory stop, including both batch ends.
+     * caps. A zero cap is a mandatory stop; nonzero endpoint caps represent
+     * required boundary speeds that the planner verifies without clipping.
      */
     fn plan(
         &self,

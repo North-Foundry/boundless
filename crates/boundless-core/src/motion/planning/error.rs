@@ -24,6 +24,52 @@ pub enum PlanningError {
     BoundaryCount { expected: usize, actual: usize },
     #[error("invalid or infeasible velocity at boundary {index}")]
     InvalidBoundary { index: usize },
+    #[error("{endpoint} boundary velocity {value} must be finite and nonnegative")]
+    InvalidBoundaryVelocity {
+        /// Boundary label (`initial` or `terminal`).
+        endpoint: &'static str,
+        /// Rejected physical path velocity.
+        value: Scalar,
+    },
+    #[error(
+        "{endpoint} boundary acceleration {value} is unsupported by this velocity-only motion law"
+    )]
+    UnsupportedBoundaryAcceleration {
+        /// Boundary label (`initial` or `terminal`).
+        endpoint: &'static str,
+        /// Requested physical path acceleration.
+        value: Scalar,
+    },
+    #[error("{endpoint} boundary acceleration {value} must be finite")]
+    InvalidBoundaryAcceleration {
+        /// Boundary label (`initial` or `terminal`).
+        endpoint: &'static str,
+        /// Rejected physical path acceleration.
+        value: Scalar,
+    },
+    #[error("{endpoint} boundary velocity {velocity} exceeds the feasible cap {cap}")]
+    BoundaryExceedsCap {
+        /// Boundary label (`initial` or `terminal`).
+        endpoint: &'static str,
+        /// Requested physical path velocity.
+        velocity: Scalar,
+        /// Maximum physical path velocity.
+        cap: Scalar,
+    },
+    #[error("{endpoint} boundary velocity {velocity} is unreachable over the available path")]
+    UnreachableBoundary {
+        /// Boundary label (`initial` or `terminal`).
+        endpoint: &'static str,
+        /// Requested physical path velocity.
+        velocity: Scalar,
+    },
+    #[error(
+        "an open motion fragment cannot be converted to a closed plan: {endpoint} velocity is nonzero"
+    )]
+    OpenBoundary {
+        /// Open boundary label (`initial` or `terminal`).
+        endpoint: &'static str,
+    },
     #[error(transparent)]
     Feed(#[from] FeedRateError),
     #[error(transparent)]

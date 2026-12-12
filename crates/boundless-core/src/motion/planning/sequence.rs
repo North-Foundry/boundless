@@ -3,8 +3,8 @@ use std::time::Duration;
 use boundless_math::{Scalar, Tolerance};
 
 use super::{
-    LookAheadStrategy, MotionBlock, MotionLaw, MotionPlan, MotionPlanner, PlanningError,
-    PlanningSegment, junction,
+    LookAheadStrategy, MotionBlock, MotionBoundary, MotionFragment, MotionLaw, MotionPlan,
+    MotionPlanner, PlanningError, PlanningSegment, junction,
 };
 use crate::{MotionError, MotionTiming, TimedMovement};
 
@@ -20,9 +20,36 @@ impl MotionPlanner {
         law: &dyn MotionLaw,
         strategy: &dyn LookAheadStrategy,
     ) -> Result<MotionPlan, PlanningError> {
+        self.plan_sequence_with_boundaries(
+            blocks,
+            limits,
+            law,
+            strategy,
+            MotionBoundary::velocity(0.0),
+            MotionBoundary::velocity(0.0),
+        )?
+        .into_closed()
+    }
+
+    /**
+     * Plan a finite sequence with exact physical initial and terminal path
+     * velocities. The returned fragment is planning-only unless both ends
+     * are at rest and it is converted with `into_closed`.
+     */
+    pub fn plan_sequence_with_boundaries(
+        &self,
+        blocks: &[MotionBlock],
+        limits: &crate::AxisKinematicLimits,
+        law: &dyn MotionLaw,
+        strategy: &dyn LookAheadStrategy,
+        initial: MotionBoundary,
+        terminal: MotionBoundary,
+    ) -> Result<MotionFragment, PlanningError> {
         if blocks.is_empty() {
             return Err(PlanningError::EmptySequence);
         }
+        validate_boundary(initial, "initial")?;
+        validate_boundary(terminal, "terminal")?;
         let mut segments: Vec<PlanningSegment> = Vec::with_capacity(blocks.len());
         let mut caps = vec![0.0; blocks.len() + 1];
         for (index, block) in blocks.iter().enumerate() {
@@ -54,6 +81,9 @@ impl MotionPlanner {
                         .expect("feed always supplies a velocity"),
                 )?
                 .min(block.feed.per_second());
+            if index == 0 {
+                caps[0] = speed;
+            }
             if index > 0 {
                 let previous = &blocks[index - 1];
                 caps[index] = if !previous.requires_stop()
@@ -68,12 +98,27 @@ impl MotionPlanner {
                     0.0
                 };
             }
-            caps[index + 1] = speed;
+            caps[index + 1] = if block.requires_stop() { 0.0 } else { speed };
             segments.push(segment);
         }
-        caps[blocks.len()] = 0.0;
+        check_boundary_cap(initial, caps[0], "initial")?;
+        check_boundary_cap(terminal, caps[blocks.len()], "terminal")?;
+        caps[0] = initial.velocity;
+        caps[blocks.len()] = terminal.velocity;
         let speeds = strategy.plan(&segments, &caps, law)?;
         validate_boundaries(&speeds, &caps)?;
+        if speeds[0] != initial.velocity {
+            return Err(PlanningError::UnreachableBoundary {
+                endpoint: "initial",
+                velocity: initial.velocity,
+            });
+        }
+        if speeds[blocks.len()] != terminal.velocity {
+            return Err(PlanningError::UnreachableBoundary {
+                endpoint: "terminal",
+                velocity: terminal.velocity,
+            });
+        }
         let mut movements = Vec::with_capacity(blocks.len());
         let mut previous_exit = 0.0;
         for (index, (block, segment)) in blocks.iter().zip(segments).enumerate() {
@@ -103,8 +148,59 @@ impl MotionPlanner {
             previous_exit = actual_exit;
             movements.push(movement);
         }
-        MotionPlan::assemble(movements, speeds)
+        let plan = MotionPlan::assemble(movements, speeds)?;
+        Ok(MotionFragment {
+            plan,
+            initial,
+            terminal,
+        })
     }
+}
+
+/**
+ * Validate finite physical boundary values and reject unsupported acceleration.
+ */
+fn validate_boundary(
+    boundary: MotionBoundary,
+    endpoint: &'static str,
+) -> Result<(), PlanningError> {
+    if !boundary.velocity.is_finite() || boundary.velocity < 0.0 {
+        return Err(PlanningError::InvalidBoundaryVelocity {
+            endpoint,
+            value: boundary.velocity,
+        });
+    }
+    if let Some(acceleration) = boundary.acceleration {
+        if !acceleration.is_finite() {
+            return Err(PlanningError::InvalidBoundaryAcceleration {
+                endpoint,
+                value: acceleration,
+            });
+        }
+        return Err(PlanningError::UnsupportedBoundaryAcceleration {
+            endpoint,
+            value: acceleration,
+        });
+    }
+    Ok(())
+}
+
+/**
+ * Reject a requested endpoint velocity above the feed and projected physical cap.
+ */
+fn check_boundary_cap(
+    boundary: MotionBoundary,
+    cap: Scalar,
+    endpoint: &'static str,
+) -> Result<(), PlanningError> {
+    if boundary.velocity > cap {
+        return Err(PlanningError::BoundaryExceedsCap {
+            endpoint,
+            velocity: boundary.velocity,
+            cap,
+        });
+    }
+    Ok(())
 }
 
 /**
@@ -129,7 +225,12 @@ fn validate_endpoints(
             .velocity()
             .ok_or(PlanningError::InvalidBoundary { index: boundary })?;
         velocities[boundary - index] = velocity;
-        if (velocity == 0.0) != (expected == 0.0) || !tolerance.matches(velocity * length, expected)
+        let physical_velocity = velocity * length;
+        if !velocity.is_finite()
+            || velocity < 0.0
+            || !physical_velocity.is_finite()
+            || (velocity == 0.0) != (expected == 0.0)
+            || !tolerance.matches(physical_velocity, expected)
         {
             return Err(PlanningError::InvalidBoundary { index: boundary });
         }

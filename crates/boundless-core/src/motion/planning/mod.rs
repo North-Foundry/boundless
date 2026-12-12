@@ -1,3 +1,4 @@
+mod boundary;
 pub(super) mod duration;
 mod error;
 mod junction;
@@ -9,10 +10,11 @@ mod path_control;
 mod path_planner;
 mod sequence;
 
+pub use boundary::MotionBoundary;
 pub use error::PlanningError;
 pub use look_ahead::{LookAheadStrategy, MotionLaw, PlanningSegment};
 pub use motion_block::MotionBlock;
-pub use motion_plan::MotionPlan;
+pub use motion_plan::{MotionFragment, MotionPlan};
 pub use motion_planner::MotionPlanner;
 pub use path_control::{
     BlendFallback, CornerAction, CornerDiagnostic, PathControl, PathStrategy, PathTolerance,
