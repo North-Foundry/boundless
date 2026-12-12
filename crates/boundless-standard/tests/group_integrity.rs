@@ -13,10 +13,16 @@ struct FailsBetweenEndpoints {
 }
 
 impl Path for FailsBetweenEndpoints {
+    /**
+     * Return the single coordinate space used by the fault fixture.
+     */
     fn axis_space(&self) -> &AxisSpace {
         &self.axes
     }
 
+    /**
+     * Accept exact endpoints and fail interior execution samples.
+     */
     fn sample(&self, progress: Scalar, output: &mut [Scalar]) -> Result<(), MotionError> {
         if progress == 0.0 {
             output[0] = 0.0;

@@ -117,6 +117,9 @@ fn report_distinguishes_stop_causes_from_geometric_blending() -> TestResult {
 struct OpaqueForwardBackward;
 
 impl LookAheadStrategy for OpaqueForwardBackward {
+    /**
+     * Delegate speed selection without publishing internal reductions.
+     */
     fn plan(
         &self,
         segments: &[PlanningSegment],
@@ -173,6 +176,9 @@ fn external_strategy_reports_selections_without_pass_claims() -> TestResult {
 struct NarrowDomainLaw;
 
 impl MotionProfileGenerator for NarrowDomainLaw {
+    /**
+     * Use standard rest-to-rest generation for this test law.
+     */
     fn generate(
         &self,
         constraints: &ProgressConstraints,
@@ -182,6 +188,9 @@ impl MotionProfileGenerator for NarrowDomainLaw {
 }
 
 impl MotionLaw for NarrowDomainLaw {
+    /**
+     * Restrict propagation to at most 0.25 units of progress per second.
+     */
     fn propagation_limit(&self, constraints: &ProgressConstraints) -> Result<Scalar, ProfileError> {
         let maximum = constraints
             .max_velocity()
@@ -191,6 +200,9 @@ impl MotionLaw for NarrowDomainLaw {
         Ok(maximum.min(0.25))
     }
 
+    /**
+     * Use the standard forward reachability calculation.
+     */
     fn reachable_exit(
         &self,
         constraints: &ProgressConstraints,
@@ -199,6 +211,9 @@ impl MotionLaw for NarrowDomainLaw {
         TrapezoidalProfileGenerator.reachable_exit(constraints, entry)
     }
 
+    /**
+     * Use the standard reverse reachability calculation.
+     */
     fn reachable_entry(
         &self,
         constraints: &ProgressConstraints,
@@ -207,6 +222,9 @@ impl MotionLaw for NarrowDomainLaw {
         TrapezoidalProfileGenerator.reachable_entry(constraints, exit)
     }
 
+    /**
+     * Fit the standard profile between the requested normalized speeds.
+     */
     fn generate_between(
         &self,
         constraints: &ProgressConstraints,

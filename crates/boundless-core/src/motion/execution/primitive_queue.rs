@@ -133,10 +133,16 @@ mod tests {
     struct Noop;
 
     impl MotionPrimitive for Noop {
+        /**
+         * Identify the inert primitive used for ID reservation.
+         */
         fn name(&self) -> &str {
             "queue test noop"
         }
 
+        /**
+         * Complete without consuming logical time.
+         */
         fn tick(
             &mut self,
             _context: &mut ExecutionContext<'_>,
