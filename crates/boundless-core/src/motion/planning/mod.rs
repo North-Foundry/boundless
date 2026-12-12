@@ -1,3 +1,8 @@
+mod diagnostics;
+pub use diagnostics::{
+    BoundaryDiagnostic, JunctionCondition, PlanningDiagnostics, SegmentDiagnostic,
+    VelocityReduction,
+};
 mod boundary;
 pub(super) mod duration;
 mod error;

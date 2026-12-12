@@ -53,6 +53,21 @@ pub trait MotionLaw: MotionProfileGenerator {
 /// A finite batch strategy chooses one physical velocity per junction.
 pub trait LookAheadStrategy {
     /**
+     * Optionally report each strict reduction during selection. The return
+     * value must match plan for identical inputs. The default makes no
+     * claims about how the strategy obtained its speeds.
+     */
+    fn plan_with_observer(
+        &self,
+        segments: &[PlanningSegment],
+        caps: &[Scalar],
+        law: &dyn MotionLaw,
+        _observe: &mut dyn FnMut(usize, super::VelocityReduction),
+    ) -> Result<Vec<Scalar>, PlanningError> {
+        self.plan(segments, caps, law)
+    }
+
+    /**
      * Return N+1 nonnegative speeds in path units per second bounded by
      * caps. A zero cap is a mandatory stop; nonzero endpoint caps represent
      * required boundary speeds that the planner verifies without clipping.

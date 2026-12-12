@@ -1,5 +1,6 @@
 //! Standard look-ahead strategies and feed-programmed sequence planning.
 
+use boundless_sdk::VelocityReduction;
 use boundless_sdk::{LookAheadStrategy, MotionLaw, PlanningError, PlanningSegment, Scalar};
 
 /// Assign a full stop to every boundary in a sequence.
@@ -34,28 +35,68 @@ impl LookAheadStrategy for ForwardBackwardLookAhead {
         caps: &[Scalar],
         law: &dyn MotionLaw,
     ) -> Result<Vec<Scalar>, PlanningError> {
-        validate_inputs(segments, caps)?;
-
-        let mut speeds = caps.to_vec();
-        for (index, segment) in segments.iter().enumerate() {
-            let limit = segment.propagation_limit(law)?;
-            speeds[index] = speeds[index].min(limit);
-            speeds[index + 1] = speeds[index + 1].min(limit);
-        }
-
-        for segment_index in (0..segments.len()).rev() {
-            let reachable =
-                segments[segment_index].reachable_entry(law, speeds[segment_index + 1])?;
-            speeds[segment_index] = speeds[segment_index].min(reachable);
-        }
-
-        for segment_index in 0..segments.len() {
-            let reachable = segments[segment_index].reachable_exit(law, speeds[segment_index])?;
-            speeds[segment_index + 1] = speeds[segment_index + 1].min(reachable);
-        }
-
-        Ok(speeds)
+        propagate(segments, caps, law, |_, _| {})
     }
+
+    /**
+     * Emit only reductions actually applied by a pass.
+     */
+    fn plan_with_observer(
+        &self,
+        segments: &[PlanningSegment],
+        caps: &[Scalar],
+        law: &dyn MotionLaw,
+        observe: &mut dyn FnMut(usize, VelocityReduction),
+    ) -> Result<Vec<Scalar>, PlanningError> {
+        propagate(segments, caps, law, observe)
+    }
+}
+
+/**
+ * Share selection logic. A no-op observer compiles away on the default path.
+ */
+fn propagate(
+    segments: &[PlanningSegment],
+    caps: &[Scalar],
+    law: &dyn MotionLaw,
+    mut observe: impl FnMut(usize, VelocityReduction),
+) -> Result<Vec<Scalar>, PlanningError> {
+    validate_inputs(segments, caps)?;
+
+    let mut speeds = caps.to_vec();
+    let mut reduce = |speeds: &mut [Scalar], index: usize, limit: Scalar, reason| {
+        if limit < speeds[index] {
+            speeds[index] = limit;
+            observe(index, reason);
+        }
+    };
+    for (index, segment) in segments.iter().enumerate() {
+        let limit = segment.propagation_limit(law)?;
+        reduce(&mut speeds, index, limit, VelocityReduction::LawDomain);
+        reduce(&mut speeds, index + 1, limit, VelocityReduction::LawDomain);
+    }
+
+    for segment_index in (0..segments.len()).rev() {
+        let reachable = segments[segment_index].reachable_entry(law, speeds[segment_index + 1])?;
+        reduce(
+            &mut speeds,
+            segment_index,
+            reachable,
+            VelocityReduction::BackwardBraking,
+        );
+    }
+
+    for segment_index in 0..segments.len() {
+        let reachable = segments[segment_index].reachable_exit(law, speeds[segment_index])?;
+        reduce(
+            &mut speeds,
+            segment_index + 1,
+            reachable,
+            VelocityReduction::ForwardAcceleration,
+        );
+    }
+
+    Ok(speeds)
 }
 
 /**

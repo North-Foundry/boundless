@@ -1,3 +1,4 @@
+use super::JunctionCondition;
 use boundless_math::{Scalar, Tolerance};
 
 use crate::{Geometry, Path};
@@ -8,22 +9,36 @@ use crate::{Geometry, Path};
  * Connectivity, compatible axis spaces, and positive metric lengths are
  * caller preconditions. A false result conservatively requires a stop.
  */
+#[cfg(test)]
 pub(super) fn continuous(
     left: &Geometry,
     left_length: Scalar,
     right: &Geometry,
     right_length: Scalar,
 ) -> bool {
+    assess(left, left_length, right, right_length) == JunctionCondition::Continuous
+}
+
+/**
+ * Distinguish an unavailable or unrepresentable tangent from two finite
+ * directions that disagree. No direction is inferred from sampled points.
+ */
+pub(super) fn assess(
+    left: &Geometry,
+    left_length: Scalar,
+    right: &Geometry,
+    right_length: Scalar,
+) -> JunctionCondition {
     if !left_length.is_finite()
         || !right_length.is_finite()
         || left_length <= 0.0
         || right_length <= 0.0
     {
-        return false;
+        return JunctionCondition::UnrepresentableTangent;
     }
     let dimension = left.axis_space().dimension();
     if dimension != right.axis_space().dimension() {
-        return false;
+        return JunctionCondition::UnrepresentableTangent;
     }
 
     // Only allow component differences attributable to derivative and length
@@ -36,28 +51,21 @@ pub(super) fn continuous(
         16.0
     };
     let tolerance = Tolerance::new(0.0, ulps * Scalar::EPSILON).expect("constant tolerance");
-    (0..dimension).all(|axis| {
-        match (
+    for axis in 0..dimension {
+        let (Some(a), Some(b)) = (
             endpoint_tangent(left, left_length, axis, false),
             endpoint_tangent(right, right_length, axis, true),
-        ) {
-            (Some(left), Some(right)) => {
-                if left == 0.0 || right == 0.0 {
-                    left == right
-                } else if !left.is_finite()
-                    || !right.is_finite()
-                    || !left.is_normal()
-                    || !right.is_normal()
-                    || left.is_sign_negative() != right.is_sign_negative()
-                {
-                    false
-                } else {
-                    tolerance.matches(left, right)
-                }
-            }
-            _ => false,
+        ) else {
+            return JunctionCondition::UnrepresentableTangent;
+        };
+        if (a == 0.0) != (b == 0.0)
+            || (a != 0.0
+                && (a.is_sign_negative() != b.is_sign_negative() || !tolerance.matches(a, b)))
+        {
+            return JunctionCondition::IncompatibleTangents;
         }
-    })
+    }
+    JunctionCondition::Continuous
 }
 
 /**

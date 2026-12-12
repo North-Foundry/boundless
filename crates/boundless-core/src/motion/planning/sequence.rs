@@ -1,3 +1,4 @@
+use super::{JunctionCondition, PlanningDiagnostics};
 use std::time::Duration;
 
 use boundless_math::{Scalar, Tolerance};
@@ -45,6 +46,44 @@ impl MotionPlanner {
         initial: MotionBoundary,
         terminal: MotionBoundary,
     ) -> Result<MotionFragment, PlanningError> {
+        self.plan_batch(blocks, limits, law, strategy, [initial, terminal], None)
+    }
+
+    /**
+     * Collect local caps and strategy decisions while planning a closed batch.
+     */
+    pub fn plan_sequence_with_diagnostics(
+        &self,
+        blocks: &[MotionBlock],
+        limits: &crate::AxisKinematicLimits,
+        law: &dyn MotionLaw,
+        strategy: &dyn LookAheadStrategy,
+    ) -> Result<(MotionPlan, PlanningDiagnostics), PlanningError> {
+        let mut report = PlanningDiagnostics::default();
+        let fragment = self.plan_batch(
+            blocks,
+            limits,
+            law,
+            strategy,
+            [MotionBoundary::default(); 2],
+            Some(&mut report),
+        )?;
+        Ok((fragment.into_closed()?, report))
+    }
+
+    /**
+     * Share a single set of cap, propagation and realized velocity checks
+     * between closed, open and observed requests.
+     */
+    fn plan_batch(
+        &self,
+        blocks: &[MotionBlock],
+        limits: &crate::AxisKinematicLimits,
+        law: &dyn MotionLaw,
+        strategy: &dyn LookAheadStrategy,
+        [initial, terminal]: [MotionBoundary; 2],
+        mut diagnostics: Option<&mut PlanningDiagnostics>,
+    ) -> Result<MotionFragment, PlanningError> {
         if blocks.is_empty() {
             return Err(PlanningError::EmptySequence);
         }
@@ -81,22 +120,28 @@ impl MotionPlanner {
                         .expect("feed always supplies a velocity"),
                 )?
                 .min(block.feed.per_second());
-            if index == 0 {
+            let condition = if index == 0 {
                 caps[0] = speed;
-            }
+                JunctionCondition::Endpoint
+            } else if blocks[index - 1].requires_stop() {
+                JunctionCondition::MandatoryStop
+            } else {
+                junction::assess(
+                    &blocks[index - 1].path,
+                    segments[index - 1].length(),
+                    &block.path,
+                    segment.length(),
+                )
+            };
             if index > 0 {
-                let previous = &blocks[index - 1];
-                caps[index] = if !previous.requires_stop()
-                    && junction::continuous(
-                        &previous.path,
-                        segments[index - 1].length(),
-                        &block.path,
-                        segment.length(),
-                    ) {
+                caps[index] = if condition == JunctionCondition::Continuous {
                     speed.min(caps[index])
                 } else {
                     0.0
                 };
+            }
+            if let Some(report) = diagnostics.as_deref_mut() {
+                report.record_segment(block, &segment, speed, condition);
             }
             caps[index + 1] = if block.requires_stop() { 0.0 } else { speed };
             segments.push(segment);
@@ -105,7 +150,10 @@ impl MotionPlanner {
         check_boundary_cap(terminal, caps[blocks.len()], "terminal")?;
         caps[0] = initial.velocity;
         caps[blocks.len()] = terminal.velocity;
-        let speeds = strategy.plan(&segments, &caps, law)?;
+        let speeds = match diagnostics {
+            Some(report) => report.select(strategy, &segments, &caps, law)?,
+            None => strategy.plan(&segments, &caps, law)?,
+        };
         validate_boundaries(&speeds, &caps)?;
         if speeds[0] != initial.velocity {
             return Err(PlanningError::UnreachableBoundary {

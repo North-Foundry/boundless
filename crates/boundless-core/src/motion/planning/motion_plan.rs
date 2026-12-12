@@ -21,7 +21,7 @@ impl MotionPlanner {
         strategy: &dyn LookAheadStrategy,
     ) -> Result<MotionPlan, PlanningError> {
         let mut plan = self.plan_sequence(geometry.segments(), limits, law, strategy)?;
-        plan.sources = Some(geometry.sources().to_vec());
+        plan.set_sources(geometry.sources());
         Ok(plan)
     }
 
@@ -47,7 +47,7 @@ impl MotionPlanner {
             initial,
             terminal,
         )?;
-        fragment.plan.sources = Some(geometry.sources().to_vec());
+        fragment.plan.set_sources(geometry.sources());
         Ok(fragment)
     }
 }
@@ -61,6 +61,13 @@ pub struct MotionPlan {
 }
 
 impl MotionPlan {
+    /**
+     * Attach previously validated geometric attribution to the timed batch.
+     */
+    pub(super) fn set_sources(&mut self, sources: &[SegmentSource]) {
+        self.sources = Some(sources.to_vec());
+    }
+
     /**
      * Resolve an execution movement index to its original programmed block(s).
      */

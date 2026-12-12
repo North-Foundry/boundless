@@ -37,9 +37,11 @@ pub use linear_path::LinearPath;
 pub use metric::{MetricError, PathLength, PathMetric, euclidean_linear_length};
 pub use path::{Path, validate_path_sample};
 pub use planning::{
-    BlendFallback, CornerAction, CornerDiagnostic, GeometricPlan, LookAheadStrategy, MotionBlock,
-    MotionBoundary, MotionFragment, MotionLaw, MotionPlan, MotionPlanner, PathControl, PathPlanner,
-    PathStrategy, PathTolerance, PlanningError, PlanningSegment, SegmentSource,
+    BlendFallback, BoundaryDiagnostic, CornerAction, CornerDiagnostic, GeometricPlan,
+    JunctionCondition, LookAheadStrategy, MotionBlock, MotionBoundary, MotionFragment, MotionLaw,
+    MotionPlan, MotionPlanner, PathControl, PathPlanner, PathStrategy, PathTolerance,
+    PlanningDiagnostics, PlanningError, PlanningSegment, SegmentDiagnostic, SegmentSource,
+    VelocityReduction,
 };
 pub use primitive::{
     MotionPrimitive, PrimitiveError, PrimitiveId, PrimitiveResult, PrimitiveStatus,
