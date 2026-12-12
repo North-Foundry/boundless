@@ -81,7 +81,7 @@ fn project_displacements(
             let Some(configured) = configured else {
                 continue;
             };
-            let value = conservative_quotient(configured, magnitude).ok_or(
+            let value = physical_quotient(configured, magnitude).ok_or(
                 KinematicError::UnrepresentableConstraint {
                     axis_index,
                     parameter,
@@ -115,4 +115,26 @@ pub(crate) fn conservative_quotient(numerator: Scalar, denominator: Scalar) -> O
         quotient
     };
     (conservative.is_finite() && conservative > 0.0).then_some(conservative)
+}
+
+/**
+ * Physical axis bounds also cover a positive exact residual that disappears
+ * when the product rounds back to the configured value. A binary64 product
+ * has at most 106 significant bits. For tiny budgets scale both terms by
+ * 2^128 so even the low product bits survive the fused subtraction. Scaling
+ * the smaller factor cannot overflow here because the product is tiny.
+ */
+fn physical_quotient(limit: Scalar, magnitude: Scalar) -> Option<Scalar> {
+    let q = limit / magnitude;
+    if !q.is_finite() || q <= 0.0 {
+        return None;
+    }
+    let residual = if limit < Scalar::MIN_POSITIVE / (Scalar::EPSILON * Scalar::EPSILON) {
+        const SCALE: Scalar = Scalar::from_bits((1023 + 128) << 52);
+        (q.min(magnitude) * SCALE).mul_add(q.max(magnitude), -(limit * SCALE))
+    } else {
+        q.mul_add(magnitude, -limit)
+    };
+    let bound = if residual > 0.0 { q.next_down() } else { q };
+    (bound > 0.0).then_some(bound)
 }

@@ -68,7 +68,9 @@ fn shared_progress_respects_each_moving_axis() -> Result<(), Box<dyn std::error:
     ));
     let planner = MotionPlanner::with_metric(SlideTravel);
     let plan = planner.plan_sequence(&blocks, &limits, law, strategy)?;
-    assert_eq!(plan.boundary_velocities(), &[0.0, 20.0, 0.0]);
+    // The nearest 0.2 is above 20/100. The physical cap steps down to survive normalization.
+    let cap = 20.0_f64.next_down();
+    assert_eq!(plan.boundary_velocities(), &[0.0, cap, 0.0]);
     // Travel at 20 with ramps of 20/50 and 20/25 seconds.
     assert!((plan.duration().as_secs_f64() - 8.1).abs() <= 2.1e-9);
     for movement in plan.movements() {
@@ -105,7 +107,7 @@ fn shared_progress_respects_each_moving_axis() -> Result<(), Box<dyn std::error:
                 .commanded_velocity_at(time)?
                 .unwrap()
                 .axis_velocities(),
-            &[Some(20.0), Some(-10.0), Some(40.0), Some(0.0)]
+            &[Some(cap), Some(-cap / 2.0), Some(cap * 2.0), Some(0.0)]
         );
     }
     Ok(())

@@ -135,3 +135,36 @@ fn exact_projection_and_feed_quotients_are_preserved_or_corrected() {
     assert_eq!(normalized, (physical_limit / displacement).next_down());
     assert!(normalized * displacement <= physical_limit);
 }
+
+/**
+ * An ordinary rounded product can hide an overshoot. Also check the tiny
+ * budget case where the unscaled fused residual rounds to zero.
+ */
+#[test]
+fn affine_bounds_cover_hidden_positive_residuals() {
+    let axes = AxisSpace::builder().linear("slide").build().unwrap();
+    for (limit, magnitude) in [
+        (
+            f64::from_bits(0x5079_e609_26af_939a),
+            f64::from_bits(0x5e5c_c998_9f2a_360a),
+        ),
+        (f64::from_bits(1), 0.1),
+    ] {
+        let limits = AxisKinematicLimits::new(
+            axes.clone(),
+            [AxisKinematicLimit::default()
+                .with_acceleration(limit)
+                .unwrap()],
+        )
+        .unwrap();
+        let q = limit / magnitude;
+        assert_eq!(q * magnitude, limit);
+        let caps = project_linear_constraints(
+            &axes.position([0.0]).unwrap(),
+            &axes.position([magnitude]).unwrap(),
+            &limits,
+        )
+        .unwrap();
+        assert_eq!(caps.max_acceleration(), Some(q.next_down()));
+    }
+}
