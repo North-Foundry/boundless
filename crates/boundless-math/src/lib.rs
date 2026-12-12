@@ -26,5 +26,5 @@ pub use quaternion::UnitQuaternion;
 pub use scalar::{Scalar, interpolate_component};
 pub use tolerance::Tolerance;
 pub use transform3::Transform3;
-pub use vector::Vector;
+pub use vector::{Vector, stable_norm};
 pub use vector3::Vector3;

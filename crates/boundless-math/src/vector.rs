@@ -1,6 +1,16 @@
 use crate::scalar::{finite_result, require_dimension, validate_components, zero_components};
 use crate::{MathError, Scalar, Tolerance};
 
+/**
+ * Compute a stable Euclidean norm for a finite component slice without
+ * allocating a temporary vector.
+ */
+pub fn stable_norm(components: &[Scalar]) -> Scalar {
+    components
+        .iter()
+        .fold(0.0, |norm, component| norm.hypot(*component))
+}
+
 /// A finite displacement or direction with a positive runtime dimension.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Vector(Vec<Scalar>);

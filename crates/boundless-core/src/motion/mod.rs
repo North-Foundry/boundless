@@ -53,3 +53,5 @@ pub use validation::{
     MotionSegmentRef, MotionValidator, ProposedMotion, ValidationContext, ValidationError,
     ValidationPipeline,
 };
+mod circular_path;
+pub use circular_path::CircularPath;

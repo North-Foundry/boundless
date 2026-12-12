@@ -28,3 +28,4 @@ pub use motion::{
     ValidationError, ValidationPipeline, euclidean_linear_length, project_linear_constraints,
     validate_path_sample, validate_profile_sample,
 };
+pub use motion::CircularPath;
