@@ -41,7 +41,8 @@ impl MotionBlock {
         let start = endpoint(0.0)?;
         let target = endpoint(1.0)?;
         let line = match path.local_displacement() {
-            Some(delta) => LinearPath::with_local_displacement(start, target, delta.to_vec())?,
+            Some(delta) => LinearPath::with_local_displacement(start, target, delta.to_vec())
+                .map_err(|_| PlanningError::UnsupportedGeometry)?,
             None => LinearPath::new(start, target)?,
         };
         Ok(Self::new(line, feed))
@@ -76,6 +77,13 @@ impl MotionBlock {
      */
     pub fn requires_stop(&self) -> bool {
         self.stop || self.control == PathControl::ExactStop
+    }
+
+    /**
+     * Inspect the explicit geometry barrier independently of a required stop.
+     */
+    pub fn is_protected_after(&self) -> bool {
+        self.protected
     }
 
     /**

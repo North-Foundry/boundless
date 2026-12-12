@@ -1,5 +1,3 @@
-use boundless_math::Scalar;
-
 use crate::{
     AxisKind, AxisKinematicLimits, AxisUnit, FeedRate, Geometry, LinearPath,
     MotionProfileGenerator, MotionTiming, Path, PathLength, PathMetric, Position,

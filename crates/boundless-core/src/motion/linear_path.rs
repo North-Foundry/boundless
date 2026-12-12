@@ -79,7 +79,13 @@ impl LinearPath {
             let attached = delta.mul_add(1.0, origin);
             let scale = origin.abs().max(endpoint.abs()).max(delta.abs());
             let rounding = (8.0 * Scalar::EPSILON * scale).max(Scalar::from_bits(1));
-            if !delta.is_finite() || !attached.is_finite() || (attached - endpoint).abs() > rounding
+            let represented = endpoint - origin;
+            if !delta.is_finite()
+                || !attached.is_finite()
+                || (attached - endpoint).abs() > rounding
+                || !represented.is_finite()
+                || (represented == 0.0) != (delta == 0.0)
+                || (delta != 0.0 && represented.is_sign_negative() != delta.is_sign_negative())
             {
                 return Err(MotionError::NonFiniteCoordinate { index });
             }
