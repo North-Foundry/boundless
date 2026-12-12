@@ -1,0 +1,17 @@
+schema = 1
+title = "Constrained linear planning baseline"
+description = "Measures plan_linear_constrained for one affine movement in a three-axis space."
+workload_id = "planning.motion_sequence"
+workload_version = 1
+
+[parameters]
+segment_count = 1
+axis_count = 3
+mode = "baseline"
+
+[measurement]
+warmup_operations = 0
+iterations = 1
+repetitions = 1
+batch_size = 1
+modes = ["latency", "allocations"]

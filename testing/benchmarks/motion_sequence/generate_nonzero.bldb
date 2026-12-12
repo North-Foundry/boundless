@@ -1,0 +1,12 @@
+schema = 1
+title = "Nonzero boundary profile generation"
+description = "Generates one trapezoidal profile with nonzero entry and exit speeds."
+workload_id = "planning.motion_sequence_generation"
+workload_version = 1
+
+[measurement]
+warmup_operations = 0
+iterations = 1
+repetitions = 1
+batch_size = 1
+modes = ["latency", "allocations"]

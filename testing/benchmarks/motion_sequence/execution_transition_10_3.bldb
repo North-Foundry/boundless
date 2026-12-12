@@ -1,0 +1,17 @@
+schema = 1
+title = "Planned transition execution: 10 segments, 3 axes"
+description = "Measures preactivated FIFO execution of a 10-segment forward/backward plan during transition motion."
+workload_id = "execution.motion_sequence"
+workload_version = 1
+
+[parameters]
+segment_count = 10
+axis_count = 3
+mode = "transition"
+
+[measurement]
+warmup_operations = 0
+iterations = 1
+repetitions = 1
+batch_size = 1
+modes = ["latency", "allocations"]

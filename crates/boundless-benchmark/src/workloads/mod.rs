@@ -11,6 +11,7 @@ mod kinematics_trajectory;
 mod least_squares;
 mod least_squares_setup;
 mod mathematics;
+mod motion_sequence;
 mod planning;
 mod profiles;
 mod simulation;
@@ -33,6 +34,7 @@ pub fn register_all(registry: &mut BenchmarkRegistry) -> Result<(), RegistryErro
     kinematics_trajectory::register(registry)?;
     profiles::register(registry)?;
     planning::register(registry)?;
+    motion_sequence::register(registry)?;
     execution::register(registry)?;
     simulation::register(registry)?;
     Ok(())

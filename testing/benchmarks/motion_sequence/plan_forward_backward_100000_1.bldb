@@ -1,0 +1,17 @@
+schema = 1
+title = "Forward Backward planning: 100000 segments, 1 axis"
+description = "Plans 100000 connected linear segments with the forward backward strategy."
+workload_id = "planning.motion_sequence"
+workload_version = 1
+
+[parameters]
+segment_count = 100000
+axis_count = 1
+mode = "forward_backward"
+
+[measurement]
+warmup_operations = 0
+iterations = 1
+repetitions = 1
+batch_size = 1
+modes = ["latency", "allocations"]
