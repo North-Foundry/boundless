@@ -1,13 +1,13 @@
 use crate::{
     AxisKind, AxisKinematicLimits, AxisUnit, FeedRate, Geometry, LinearPath,
     MotionProfileGenerator, MotionTiming, PathLength, PathMetric, Position, ProgressConstraints,
-    TimedMovement, euclidean_linear_length, project_linear_constraints,
-    project_nonlinear_constraints,
+    TimedMovement, euclidean_linear_length, motion::kinematics::project_curve_endpoints,
+    project_linear_constraints,
 };
 
 use super::{PlanningError, duration::feed_duration};
 
-/// Resolves linear motion programming into an executable timed movement.
+/// Resolves programmed geometry into executable timed movements.
 pub struct MotionPlanner {
     metric: Option<Box<dyn PathMetric>>,
 }
@@ -158,7 +158,9 @@ impl MotionPlanner {
             });
         }
 
-        let projected = project_nonlinear_constraints(curve, limits)?;
+        let (start, target) = geometry.endpoints();
+        let projected =
+            project_curve_endpoints(curve, limits, start.as_slice(), target.as_slice())?;
         let constraints = feed_constraints(length.value(), feed, projected)?;
         Ok((length, constraints))
     }

@@ -96,12 +96,12 @@ impl TimedMovement {
      * Retain planner metadata while composing a generated temporal profile.
      */
     pub(super) fn from_plan_with_profile(
-        path: impl Path + 'static,
+        path: impl Into<crate::Geometry>,
         profile: Box<dyn MotionProfile>,
         timing: MotionTiming,
         path_length: Option<PathLength>,
     ) -> Result<Self, MotionError> {
-        Self::assemble(Box::new(path), profile, timing, path_length)
+        Self::assemble(path.into().into_path(), profile, timing, path_length)
     }
 
     /**

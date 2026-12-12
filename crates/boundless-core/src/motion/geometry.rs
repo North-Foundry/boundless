@@ -62,6 +62,17 @@ impl From<LinearPath> for Geometry {
 
 impl Geometry {
     /**
+     * Preserve the compact line representation and direct sampling during
+     * execution. Curves keep the adapter exposing their differential contract.
+     */
+    pub(super) fn into_path(self) -> Box<dyn Path> {
+        match self.0 {
+            Representation::Line(line) => Box::new(line),
+            Representation::Curve(..) => Box::new(self),
+        }
+    }
+
+    /**
      * Capture both endpoints once and reject incomplete or invalid samples.
      */
     pub fn from_curve(path: impl ArcLengthPath + 'static) -> Result<Self, PlanningError> {

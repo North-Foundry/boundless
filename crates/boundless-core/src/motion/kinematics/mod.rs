@@ -11,5 +11,6 @@ pub use axis_kinematic_limit::AxisKinematicLimit;
 pub use axis_kinematic_limits::{AxisKinematicLimits, AxisKinematicLimitsBuilder};
 pub use kinematic_error::KinematicError;
 pub use linear_constraint_projection::project_linear_constraints;
+pub(super) use nonlinear::project_curve_endpoints;
 pub use nonlinear::project_nonlinear_constraints;
 pub use progress_constraints::ProgressConstraints;

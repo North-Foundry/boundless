@@ -14,6 +14,23 @@ pub fn project_nonlinear_constraints(
     path: &dyn ArcLengthPath,
     limits: &AxisKinematicLimits,
 ) -> Result<ProgressConstraints, PlanningError> {
+    let mut start = vec![0.0; path.axis_space().dimension()];
+    let mut target = vec![0.0; path.axis_space().dimension()];
+    sample_checked(path, 0.0, &mut start)?;
+    sample_checked(path, 1.0, &mut target)?;
+
+    project_curve_endpoints(path, limits, &start, &target)
+}
+
+/**
+ * Reuse the checked endpoint buffers when the planner already owns them.
+ */
+pub(in crate::motion) fn project_curve_endpoints(
+    path: &dyn ArcLengthPath,
+    limits: &AxisKinematicLimits,
+    start: &[Scalar],
+    target: &[Scalar],
+) -> Result<ProgressConstraints, PlanningError> {
     if !path.axis_space().is_compatible(limits.axis_space()) {
         return Err(crate::KinematicError::IncompatibleAxisSpace.into());
     }
@@ -21,11 +38,6 @@ pub fn project_nonlinear_constraints(
     let mut max_velocity: Option<Scalar> = None;
     let mut max_acceleration: Option<Scalar> = None;
     let mut max_deceleration: Option<Scalar> = None;
-    let mut start = vec![0.0; path.axis_space().dimension()];
-    let mut target = vec![0.0; path.axis_space().dimension()];
-    sample_checked(path, 0.0, &mut start)?;
-    sample_checked(path, 1.0, &mut target)?;
-
     for (axis, limit) in limits.as_slice().iter().enumerate() {
         let bounds = path.bounds(axis)?;
         if !bounds.first.is_finite()
