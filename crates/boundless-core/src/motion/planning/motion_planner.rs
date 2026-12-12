@@ -1,7 +1,8 @@
 use crate::{
-    AxisKinematicLimits, FeedRate, LinearPath, MotionProfileGenerator, MotionTiming, PathLength,
-    PathMetric, Position, ProgressConstraints, TimedMovement, euclidean_linear_length,
-    project_linear_constraints,
+    AxisKind, AxisKinematicLimits, AxisUnit, FeedRate, Geometry, LinearPath,
+    MotionProfileGenerator, MotionTiming, PathLength, PathMetric, Position, ProgressConstraints,
+    TimedMovement, euclidean_linear_length, project_linear_constraints,
+    project_nonlinear_constraints,
 };
 
 use super::{PlanningError, duration::feed_duration};
@@ -115,24 +116,79 @@ impl MotionPlanner {
         }
 
         let projected = project_linear_constraints(start, target, limits)?;
-        let requested = feed.per_second() / length.value();
-        if !requested.is_finite() || requested <= 0.0 {
-            return Err(PlanningError::InvalidNormalizedConstraint {
-                parameter: "velocity",
-                value: requested,
-            });
-        }
-        let velocity = projected
-            .max_velocity()
-            .map_or(requested, |axis| axis.min(requested));
-        let constraints = ProgressConstraints::new(
-            Some(velocity),
-            projected.max_acceleration(),
-            projected.max_deceleration(),
-            projected.max_jerk(),
-        )?;
+        let constraints = feed_constraints(length.value(), feed, projected)?;
         Ok((length, constraints))
     }
+
+    /**
+     * Measure and project one affine or certified nonlinear geometric segment.
+     */
+    pub(super) fn prepare_geometry(
+        &self,
+        geometry: &Geometry,
+        feed: FeedRate,
+        limits: &AxisKinematicLimits,
+    ) -> Result<(PathLength, ProgressConstraints), PlanningError> {
+        if let Some(linear) = geometry.linear() {
+            return self.prepare_linear(linear, feed, limits);
+        }
+        let curve = geometry.curve().ok_or(PlanningError::UnsupportedGeometry)?;
+        let length = match &self.metric {
+            Some(metric) => metric.curve_length(curve)?,
+            None => {
+                if curve.axis_space().axes().iter().any(|axis| {
+                    axis.kind() != AxisKind::Linear || axis.unit() != &AxisUnit::Millimeters
+                }) {
+                    return Err(crate::MetricError::UnsupportedAxisSpace.into());
+                }
+                let length = curve.length();
+                if length.unit() != &AxisUnit::Millimeters {
+                    return Err(crate::MetricError::UnsupportedAxisSpace.into());
+                }
+                length
+            }
+        };
+        if !length.value().is_finite() || length.value() <= 0.0 {
+            return Err(PlanningError::ZeroLength);
+        }
+        if length.unit() != &feed.unit().coordinate_unit() {
+            return Err(PlanningError::IncompatibleFeedUnit {
+                feed: feed.unit(),
+                length: length.unit().clone(),
+            });
+        }
+
+        let projected = project_nonlinear_constraints(curve, limits)?;
+        let constraints = feed_constraints(length.value(), feed, projected)?;
+        Ok((length, constraints))
+    }
+}
+
+/**
+ * Apply the requested feed as a normalized speed cap alongside projected
+ * physical limits, shared by affine and nonlinear geometry.
+ */
+fn feed_constraints(
+    length: boundless_math::Scalar,
+    feed: FeedRate,
+    projected: ProgressConstraints,
+) -> Result<ProgressConstraints, PlanningError> {
+    let requested = feed.per_second() / length;
+    if !requested.is_finite() || requested <= 0.0 {
+        return Err(PlanningError::InvalidNormalizedConstraint {
+            parameter: "velocity",
+            value: requested,
+        });
+    }
+    let velocity = projected
+        .max_velocity()
+        .map_or(requested, |axis| axis.min(requested));
+    Ok(ProgressConstraints::new(
+        Some(velocity),
+        projected.max_acceleration(),
+        projected.max_deceleration(),
+        projected.max_jerk(),
+    )?)
 }
 
 impl Default for MotionPlanner {

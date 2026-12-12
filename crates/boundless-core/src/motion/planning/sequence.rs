@@ -6,18 +6,17 @@ use super::{
     LookAheadStrategy, MotionBlock, MotionLaw, MotionPlan, MotionPlanner, PlanningError,
     PlanningSegment, junction,
 };
-use crate::{AxisKinematicLimits, MotionError, MotionTiming, TimedMovement};
+use crate::{MotionError, MotionTiming, TimedMovement};
 
 impl MotionPlanner {
     /**
      * Plan a finite, nonempty sequence starting and ending at rest. Every
-     * block keeps its programmed geometry, index and requested feed.
-     * The same metric, axis configuration and motion law apply throughout.
+     * block keeps its geometry, feed, stop requirement and ordering.
      */
     pub fn plan_sequence(
         &self,
         blocks: &[MotionBlock],
-        limits: &AxisKinematicLimits,
+        limits: &crate::AxisKinematicLimits,
         law: &dyn MotionLaw,
         strategy: &dyn LookAheadStrategy,
     ) -> Result<MotionPlan, PlanningError> {
@@ -37,7 +36,7 @@ impl MotionPlanner {
                     return Err(PlanningError::Disconnected { index });
                 }
             }
-            let (length, constraints) = self.prepare_linear(&block.path, block.feed, limits)?;
+            let (length, constraints) = self.prepare_geometry(&block.path, block.feed, limits)?;
             if segments
                 .first()
                 .is_some_and(|first| first.path_length().unit() != length.unit())
@@ -57,7 +56,7 @@ impl MotionPlanner {
                 .min(block.feed.per_second());
             if index > 0 {
                 let previous = &blocks[index - 1];
-                caps[index] = if !previous.stop
+                caps[index] = if !previous.requires_stop()
                     && junction::continuous(
                         &previous.path,
                         segments[index - 1].length(),
@@ -95,8 +94,7 @@ impl MotionPlanner {
 
 /**
  * Check one-sided derivatives against the authoritative physical junction
- * velocities. Division, construction and multiplication each round. A
- * relative-only budget keeps exact stops exact.
+ * velocities. Relative-only tolerance preserves exact stops.
  */
 fn validate_endpoints(
     movement: &TimedMovement,

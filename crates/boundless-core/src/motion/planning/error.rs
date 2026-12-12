@@ -10,8 +10,12 @@ use crate::{
 pub enum PlanningError {
     #[error("a motion sequence requires at least one block")]
     EmptySequence,
-    #[error("coordinated projection requires affine geometry")]
+    #[error("unsupported or uncertifiable path geometry")]
     UnsupportedGeometry,
+    #[error("path tolerance {0} must be finite and positive")]
+    InvalidTolerance(Scalar),
+    #[error("invalid geometric replacement at junction after block {index}")]
+    InvalidTransition { index: usize },
     #[error("block {index} does not start at the preceding target")]
     Disconnected { index: usize },
     #[error("block {index} has incompatible path length units")]

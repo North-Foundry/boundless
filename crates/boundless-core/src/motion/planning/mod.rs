@@ -5,6 +5,8 @@ mod look_ahead;
 mod motion_block;
 mod motion_plan;
 mod motion_planner;
+mod path_control;
+mod path_planner;
 mod sequence;
 
 pub use error::PlanningError;
@@ -12,3 +14,8 @@ pub use look_ahead::{LookAheadStrategy, MotionLaw, PlanningSegment};
 pub use motion_block::MotionBlock;
 pub use motion_plan::MotionPlan;
 pub use motion_planner::MotionPlanner;
+pub use path_control::{
+    BlendFallback, CornerAction, CornerDiagnostic, PathControl, PathStrategy, PathTolerance,
+    SegmentSource,
+};
+pub use path_planner::{GeometricPlan, PathPlanner};

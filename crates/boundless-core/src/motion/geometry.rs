@@ -116,18 +116,21 @@ impl Path for Geometry {
     fn axis_space(&self) -> &AxisSpace {
         self.endpoints().0.axis_space()
     }
+
     /**
      * Only the specialized line admits displacement-based projection.
      */
     fn has_linear_progress(&self) -> bool {
         self.linear().is_some()
     }
+
     /**
      * Expose derivative information to timed interpolation.
      */
     fn arc_length_path(&self) -> Option<&dyn ArcLengthPath> {
         self.curve()
     }
+
     /**
      * Evaluate the stored geometry directly into the caller's buffer.
      */

@@ -1,18 +1,17 @@
 use boundless_math::{Scalar, Tolerance};
 
-use crate::LinearPath;
+use crate::{Geometry, Path};
 
 /**
- * Determine whether adjacent linear paths have the same signed direction.
+ * Determine whether adjacent paths have compatible physical tangent vectors.
  *
  * Connectivity, compatible axis spaces, and positive metric lengths are
- * caller preconditions. Component ratios are compared directly so stationary
- * axes, reversals, corners, and incompatible progress scales remain distinct.
+ * caller preconditions. A false result conservatively requires a stop.
  */
 pub(super) fn continuous(
-    left: &LinearPath,
+    left: &Geometry,
     left_length: Scalar,
-    right: &LinearPath,
+    right: &Geometry,
     right_length: Scalar,
 ) -> bool {
     if !left_length.is_finite()
@@ -22,59 +21,80 @@ pub(super) fn continuous(
     {
         return false;
     }
+    let dimension = left.axis_space().dimension();
+    if dimension != right.axis_space().dimension() {
+        return false;
+    }
 
-    // Account for rounding in the length and ratio without an angular
-    // tolerance or an absolute floor that could hide small moving axes.
+    // Only allow component differences attributable to derivative and length
+    // rounding; an angular tolerance could admit a physically large jump.
     let tolerance = Tolerance::new(0.0, 2.0 * Scalar::EPSILON).expect("constant tolerance");
-    let (left_start, left_target) = left.endpoints();
-    let (right_start, right_target) = right.endpoints();
-    let left_start = left_start.as_slice();
-    let left_target = left_target.as_slice();
-    let right_start = right_start.as_slice();
-    let right_target = right_target.as_slice();
-
-    left_start
-        .iter()
-        .zip(left_target)
-        .zip(right_start.iter().zip(right_target))
-        .all(
-            |((&left_start, &left_target), (&right_start, &right_target))| {
-                let left_displacement = left_target - left_start;
-                let right_displacement = right_target - right_start;
-
-                if left_displacement == 0.0 || right_displacement == 0.0 {
-                    return left_displacement == 0.0 && right_displacement == 0.0;
-                }
-                if !left_displacement.is_finite()
-                    || !right_displacement.is_finite()
-                    || left_displacement.is_sign_negative() != right_displacement.is_sign_negative()
+    (0..dimension).all(|axis| {
+        match (
+            endpoint_tangent(left, left_length, axis, false),
+            endpoint_tangent(right, right_length, axis, true),
+        ) {
+            (Some(left), Some(right)) => {
+                if left == 0.0 || right == 0.0 {
+                    left == right
+                } else if !left.is_finite()
+                    || !right.is_finite()
+                    || !left.is_normal()
+                    || !right.is_normal()
+                    || left.is_sign_negative() != right.is_sign_negative()
                 {
-                    return false;
+                    false
+                } else {
+                    tolerance.matches(left, right)
                 }
+            }
+            _ => false,
+        }
+    })
+}
 
-                let left_ratio = left_displacement / left_length;
-                let right_ratio = right_displacement / right_length;
-                // Subnormal ratios have already lost relative precision
-                // and can round two different tangents to the same value.
-                if !left_ratio.is_normal() || !right_ratio.is_normal() {
-                    return false;
-                }
+/**
+ * Return the signed unit tangent at one endpoint using measured physical length.
+ */
+fn endpoint_tangent(
+    geometry: &Geometry,
+    length: Scalar,
+    axis: usize,
+    at_start: bool,
+) -> Option<Scalar> {
+    if let Some(linear) = geometry.linear() {
+        let (start, target) = linear.endpoints();
+        let displacement = target.as_slice()[axis] - start.as_slice()[axis];
+        let tangent = displacement / length;
+        if !displacement.is_finite()
+            || !tangent.is_finite()
+            || (displacement != 0.0 && tangent == 0.0)
+        {
+            return None;
+        }
+        return Some(tangent);
+    }
 
-                tolerance.matches(left_ratio, right_ratio)
-            },
-        )
+    let curve = geometry.curve()?;
+    let endpoint = if at_start { 0.0 } else { 1.0 };
+    let derivative = curve.derivatives(endpoint, axis).ok()?.first;
+    let tangent = derivative / length;
+    if !derivative.is_finite() || !tangent.is_finite() || (derivative != 0.0 && tangent == 0.0) {
+        return None;
+    }
+    Some(tangent)
 }
 
 #[cfg(test)]
 mod tests {
     use super::continuous;
-    use crate::{AxisSpace, LinearPath};
+    use crate::{AxisSpace, Geometry, LinearPath};
     use boundless_math::Scalar;
 
     /**
-     * Construct a two-axis linear path for junction tests.
+     * Construct a two-axis line for geometric junction tests.
      */
-    fn path(start: [Scalar; 2], target: [Scalar; 2]) -> LinearPath {
+    fn path(start: [Scalar; 2], target: [Scalar; 2]) -> Geometry {
         let space = AxisSpace::builder()
             .linear("X")
             .linear("Y")
@@ -85,6 +105,7 @@ mod tests {
             space.position(target).unwrap(),
         )
         .unwrap()
+        .into()
     }
 
     /**

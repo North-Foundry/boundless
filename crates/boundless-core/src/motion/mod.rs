@@ -1,3 +1,4 @@
+mod circular_path;
 mod commanded_velocity;
 mod cursor;
 mod diagnostics;
@@ -18,6 +19,7 @@ mod timing;
 mod trajectory;
 mod validation;
 
+pub use circular_path::CircularPath;
 pub use commanded_velocity::{CommandedVelocity, CommandedVelocityError, PathVelocity};
 pub use cursor::{CursorBoundary, CursorError, CursorStep, PathCursor};
 pub use diagnostics::{FaultCode, FaultDetails, FaultSource, MotionFault};
@@ -29,14 +31,15 @@ pub use execution::{
 pub use geometry::{ArcLengthPath, DerivativeBounds, Geometry, PathDerivatives};
 pub use kinematics::{
     AxisKinematicLimit, AxisKinematicLimits, AxisKinematicLimitsBuilder, KinematicError,
-    ProgressConstraints, project_linear_constraints,
+    ProgressConstraints, project_linear_constraints, project_nonlinear_constraints,
 };
 pub use linear_path::LinearPath;
 pub use metric::{MetricError, PathLength, PathMetric, euclidean_linear_length};
 pub use path::{Path, validate_path_sample};
 pub use planning::{
-    LookAheadStrategy, MotionBlock, MotionLaw, MotionPlan, MotionPlanner, PlanningError,
-    PlanningSegment,
+    BlendFallback, CornerAction, CornerDiagnostic, GeometricPlan, LookAheadStrategy, MotionBlock,
+    MotionLaw, MotionPlan, MotionPlanner, PathControl, PathPlanner, PathStrategy, PathTolerance,
+    PlanningError, PlanningSegment, SegmentSource,
 };
 pub use primitive::{
     MotionPrimitive, PrimitiveError, PrimitiveId, PrimitiveResult, PrimitiveStatus,
@@ -53,6 +56,3 @@ pub use validation::{
     MotionSegmentRef, MotionValidator, ProposedMotion, ValidationContext, ValidationError,
     ValidationPipeline,
 };
-mod circular_path;
-pub use circular_path::CircularPath;
-pub use kinematics::project_nonlinear_constraints;

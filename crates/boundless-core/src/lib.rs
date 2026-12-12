@@ -12,21 +12,21 @@ pub use axes::{
 
 mod motion;
 
-pub use motion::{ArcLengthPath, DerivativeBounds, Geometry, PathDerivatives};
 pub use motion::{
-    AxisKinematicLimit, AxisKinematicLimits, AxisKinematicLimitsBuilder, CommandedVelocity,
-    CommandedVelocityError, CursorBoundary, CursorError, CursorStep, ExecutionContext,
+    ArcLengthPath, AxisKinematicLimit, AxisKinematicLimits, AxisKinematicLimitsBuilder,
+    BlendFallback, CircularPath, CommandedVelocity, CommandedVelocityError, CornerAction,
+    CornerDiagnostic, CursorBoundary, CursorError, CursorStep, DerivativeBounds, ExecutionContext,
     ExecutionError, ExecutionEvent, ExecutionSnapshot, ExecutionState, ExecutionStep, FaultCode,
-    FaultDetails, FaultSource, FeedRate, FeedRateError, FeedUnit, KinematicError, LinearPath,
-    LookAheadStrategy, MetricError, MotionBlock, MotionDiagnostics, MotionError, MotionExecutor,
-    MotionExecutorBuilder, MotionFault, MotionLaw, MotionPlan, MotionPlanner, MotionPrimitive,
-    MotionProfile, MotionProfileGenerator, MotionSegmentRef, MotionTiming, MotionValidator, Path,
-    PathCursor, PathLength, PathMetric, PathVelocity, PlanningError, PlanningSegment,
-    PrimitiveError, PrimitiveId, PrimitiveResult, PrimitiveStatus, ProfileDerivative, ProfileError,
-    ProfileSample, ProgressConstraints, ProposedMotion, TimedMovement, TimedMovementSample,
-    Trajectory, TrajectoryBuilder, TrajectoryCursor, TrajectorySegment, ValidationContext,
-    ValidationError, ValidationPipeline, euclidean_linear_length, project_linear_constraints,
+    FaultDetails, FaultSource, FeedRate, FeedRateError, FeedUnit, GeometricPlan, Geometry,
+    KinematicError, LinearPath, LookAheadStrategy, MetricError, MotionBlock, MotionDiagnostics,
+    MotionError, MotionExecutor, MotionExecutorBuilder, MotionFault, MotionLaw, MotionPlan,
+    MotionPlanner, MotionPrimitive, MotionProfile, MotionProfileGenerator, MotionSegmentRef,
+    MotionTiming, MotionValidator, Path, PathControl, PathCursor, PathDerivatives, PathLength,
+    PathMetric, PathPlanner, PathStrategy, PathTolerance, PathVelocity, PlanningError,
+    PlanningSegment, PrimitiveError, PrimitiveId, PrimitiveResult, PrimitiveStatus,
+    ProfileDerivative, ProfileError, ProfileSample, ProgressConstraints, ProposedMotion,
+    SegmentSource, TimedMovement, TimedMovementSample, Trajectory, TrajectoryBuilder,
+    TrajectoryCursor, TrajectorySegment, ValidationContext, ValidationError, ValidationPipeline,
+    euclidean_linear_length, project_linear_constraints, project_nonlinear_constraints,
     validate_path_sample, validate_profile_sample,
 };
-pub use motion::CircularPath;
-pub use motion::project_nonlinear_constraints;

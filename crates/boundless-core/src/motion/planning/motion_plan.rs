@@ -2,18 +2,50 @@ use std::time::Duration;
 
 use boundless_math::Scalar;
 
-use crate::{MotionError, TimedMovement, TimedMovementSample};
+use crate::{AxisKinematicLimits, MotionError, TimedMovement, TimedMovementSample};
 
-use super::PlanningError;
+use super::{
+    GeometricPlan, LookAheadStrategy, MotionLaw, MotionPlanner, PlanningError, SegmentSource,
+};
+
+impl MotionPlanner {
+    /**
+     * Time all effective segments with one law, retaining source attribution.
+     */
+    pub fn plan_geometry(
+        &self,
+        geometry: &GeometricPlan,
+        limits: &AxisKinematicLimits,
+        law: &dyn MotionLaw,
+        strategy: &dyn LookAheadStrategy,
+    ) -> Result<MotionPlan, PlanningError> {
+        let mut plan = self.plan_sequence(geometry.segments(), limits, law, strategy)?;
+        plan.sources = Some(geometry.sources().to_vec());
+        Ok(plan)
+    }
+}
 
 /// An immutable sequence of timed movements and their planned boundary speeds.
 pub struct MotionPlan {
+    sources: Option<Vec<SegmentSource>>,
     movements: Vec<TimedMovement>,
     boundary_velocities: Vec<Scalar>,
     end_times: Vec<Duration>,
 }
 
 impl MotionPlan {
+    /**
+     * Resolve an execution movement index to its original programmed block(s).
+     */
+    pub fn source(&self, index: usize) -> Option<SegmentSource> {
+        self.movements.get(index)?;
+        Some(
+            self.sources
+                .as_ref()
+                .map_or(SegmentSource::Block(index), |sources| sources[index]),
+        )
+    }
+
     /**
      * Assemble movements and boundary speeds while checking cumulative time.
      */
@@ -34,6 +66,7 @@ impl MotionPlan {
             end_times.push(elapsed);
         }
         Ok(Self {
+            sources: None,
             movements,
             boundary_velocities,
             end_times,
