@@ -5,6 +5,13 @@ use crate::{AxisSpace, MotionError};
 /// A deterministic geometric path in a fixed, ordered abstract axis space.
 pub trait Path {
     /**
+     * Opt into analytical curve diagnostics. Sampling-only paths may omit this.
+     */
+    fn arc_length_path(&self) -> Option<&dyn crate::ArcLengthPath> {
+        None
+    }
+
+    /**
      * Return the immutable axis space used for every sample of this path.
      */
     fn axis_space(&self) -> &AxisSpace;

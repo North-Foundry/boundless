@@ -7,6 +7,14 @@ use crate::{AxisError, Position};
 /// Measures straight-line geometry using an explicit coordinate-space policy.
 pub trait PathMetric {
     /**
+     * Opt into measurement of a curve whose progress remains proportional
+     * to distance under this metric. Endpoint displacement is insufficient.
+     */
+    fn curve_length(&self, _path: &dyn crate::ArcLengthPath) -> Result<PathLength, MetricError> {
+        Err(MetricError::UnsupportedAxisSpace)
+    }
+
+    /**
      * Measure the segment between compatible absolute positions. Identical
      * positions have zero length.
      */

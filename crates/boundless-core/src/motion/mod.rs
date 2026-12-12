@@ -3,6 +3,7 @@ mod cursor;
 mod diagnostics;
 mod error;
 mod execution;
+mod geometry;
 mod kinematics;
 mod linear_path;
 mod metric;
@@ -25,6 +26,7 @@ pub use execution::{
     ExecutionContext, ExecutionError, ExecutionEvent, ExecutionSnapshot, ExecutionState,
     ExecutionStep, MotionDiagnostics, MotionExecutor, MotionExecutorBuilder,
 };
+pub use geometry::{ArcLengthPath, DerivativeBounds, Geometry, PathDerivatives};
 pub use kinematics::{
     AxisKinematicLimit, AxisKinematicLimits, AxisKinematicLimitsBuilder, KinematicError,
     ProgressConstraints, project_linear_constraints,

@@ -6,6 +6,27 @@ pub struct EuclideanMetric;
 
 impl PathMetric for EuclideanMetric {
     /**
+     * Accept constant-speed Cartesian curves in millimeter spaces.
+     */
+    fn curve_length(
+        &self,
+        path: &dyn boundless_sdk::ArcLengthPath,
+    ) -> Result<PathLength, MetricError> {
+        use boundless_sdk::{AxisKind, AxisUnit};
+        let length = path.length();
+        if length.unit() != &AxisUnit::Millimeters
+            || path
+                .axis_space()
+                .axes()
+                .iter()
+                .any(|a| a.kind() != AxisKind::Linear || a.unit() != &AxisUnit::Millimeters)
+        {
+            return Err(MetricError::UnsupportedAxisSpace);
+        }
+        Ok(length)
+    }
+
+    /**
      * Measure the segment with the same Euclidean calculation used by core defaults.
      */
     fn linear_length(

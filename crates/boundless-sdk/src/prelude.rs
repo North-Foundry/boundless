@@ -1,5 +1,6 @@
 //! Convenience imports for defining and executing motion through the public SDK.
 
+pub use crate::{ArcLengthPath, DerivativeBounds, Geometry, PathDerivatives};
 pub use crate::{
     AxisConfig, AxisError, AxisId, AxisKind, AxisKinematicLimit, AxisKinematicLimits,
     AxisKinematicLimitsBuilder, AxisLimit, AxisLimitBoundary, AxisLimitViolation, AxisLimits,

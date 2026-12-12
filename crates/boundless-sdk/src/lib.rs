@@ -18,6 +18,7 @@
 
 pub mod prelude;
 
+pub use boundless_core::{ArcLengthPath, DerivativeBounds, Geometry, PathDerivatives};
 pub use boundless_core::{
     AxisConfig, AxisError, AxisId, AxisKind, AxisKinematicLimit, AxisKinematicLimits,
     AxisKinematicLimitsBuilder, AxisLimit, AxisLimitBoundary, AxisLimitViolation, AxisLimits,

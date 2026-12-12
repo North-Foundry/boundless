@@ -12,6 +12,7 @@ pub use axes::{
 
 mod motion;
 
+pub use motion::{ArcLengthPath, DerivativeBounds, Geometry, PathDerivatives};
 pub use motion::{
     AxisKinematicLimit, AxisKinematicLimits, AxisKinematicLimitsBuilder, CommandedVelocity,
     CommandedVelocityError, CursorBoundary, CursorError, CursorStep, ExecutionContext,
