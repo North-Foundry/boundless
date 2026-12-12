@@ -170,7 +170,13 @@ fn positive_ratio(
  * Halve a finite positive acceleration budget without overflowing.
  */
 fn half(value: Scalar) -> Scalar {
-    value * 0.5
+    let share = value * 0.5;
+    // Rounding an odd subnormal upward can overspend the combined budget.
+    if share + share > value {
+        share.next_down()
+    } else {
+        share
+    }
 }
 
 /**
@@ -186,6 +192,17 @@ mod tests {
     use crate::{
         AxisSpace, AxisUnit, DerivativeBounds, MotionError, Path, PathDerivatives, PathLength,
     };
+
+    /**
+     * Both shares together must fit even when halving is inexact.
+     */
+    #[test]
+    fn subnormal_acceleration_shares_round_down() {
+        for bits in 1..=15 {
+            let budget = Scalar::from_bits(bits);
+            assert_eq!(half(budget).to_bits(), bits / 2);
+        }
+    }
 
     #[derive(Debug)]
     struct CircularPath {
