@@ -39,3 +39,22 @@ fn external_geometry_uses_core_interpolator() {
         .unwrap();
     assert_eq!(buffer, [2.0, 2.0]);
 }
+
+/**
+ * Affine projection must never replace a curved path with its endpoint chord.
+ */
+#[test]
+fn sequence_blocks_require_affine_progress() -> Result<(), Box<dyn std::error::Error>> {
+    let axes = AxisSpace::builder()
+        .linear("slide")
+        .linear("lift")
+        .build()?;
+    let feed = FeedRate::millimeters_per_second(2.0)?;
+    let line = LinearPath::new(axes.position([0.0, 0.0])?, axes.position([4.0, 8.0])?)?;
+    MotionBlock::from_path(&line, feed)?;
+    assert!(matches!(
+        MotionBlock::from_path(&QuadraticPath(axes), feed),
+        Err(PlanningError::UnsupportedGeometry)
+    ));
+    Ok(())
+}

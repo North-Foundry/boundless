@@ -10,6 +10,7 @@ This is the single project instruction entry point. Read the applicable document
 - [solvers.md](.agents/docs/solvers.md) — dense least-squares contract, workspaces, algorithms, numerical limits, and kinematic integration.
 - [axes.md](.agents/docs/axes.md) — axis identity, kinds, ordering, spaces, and positions.
 - [motion.md](.agents/docs/motion.md) — geometric paths, motion planning, interpolation, and timing.
+- [planning.md](.agents/docs/planning.md) — coordinated batches, motion laws, look-ahead, junctions and execution.
 - [execution.md](.agents/docs/execution.md) — executor lifecycle, states, time accounting, and snapshots.
 - [primitives.md](.agents/docs/primitives.md) — execution contracts, lifecycle, and standard primitive crate boundary.
 - [cursors.md](.agents/docs/cursors.md) — reusable bidirectional path cursors and distance advancement.

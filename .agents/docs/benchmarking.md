@@ -530,3 +530,21 @@ The controlled integration test under
 both workers, reuses the cached build, caches a failed build, verifies cleanup,
 and confirms that the caller's checkout is unchanged.
 
+## Motion sequence workloads
+
+The version-one definitions under `testing/benchmarks/motion_sequence`
+measure the single constrained planner, exact-stop and forward/backward
+batches, isolated nonzero profile construction, and steady and transition
+ticks on preactivated planned queues. Each batch operation includes creating
+and dropping the plan. Divide segment count by seconds per operation for
+throughput. Allocation bytes measure cumulative allocated storage per
+operation, not peak resident memory. Execution fixtures are built before
+timing. Run the current checkout without saving history with
+
+```bash
+cargo run --release -p boundless-benchmark -- run testing/benchmarks/motion_sequence --profile smoke --worktree --no-save
+```
+
+Use the same worker, parameters and machine for comparisons. Single smoke
+runs show scaling and exercise correctness checks. They do not establish
+tail latency or hard real-time guarantees.

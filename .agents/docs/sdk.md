@@ -47,6 +47,15 @@ assert_eq!(constraints.max_velocity(), Some(1.0));
 and any `MotionProfileGenerator` implementation. Applications can implement
 the generator contract directly and return their own boxed profile.
 
+For connected feed-programmed linear sequences, create `MotionBlock` values
+and call `MotionPlanner::plan_sequence` with axis limits, a `MotionLaw`, and a
+`LookAheadStrategy`. The standard crate supplies `ExactStopLookAhead`
+and `ForwardBackwardLookAhead`. `MotionPlan` provides
+the ordered movements, physical boundary velocities, cumulative end times,
+and total duration. Sequence plans start and end at rest, and each movement
+retains its programmed feed and geometry. See [batch planning](planning.md)
+and the [external cubic example](../../crates/boundless-sdk/tests/sequence_extensions.rs).
+
 Use `TimedMovement::sample_at(elapsed)` to obtain a coherent
 `TimedMovementSample` with position, profile sample, progress, and optional
 commanded velocity from one profile evaluation. The standard timed-movement

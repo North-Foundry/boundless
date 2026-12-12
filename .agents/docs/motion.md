@@ -82,14 +82,14 @@ A `MotionProfile` is an already constructed progression. A `MotionProfileGenerat
 `boundless-standard` provides two public profiles and one generator:
 
 - `ConstantVelocityProfile` implements uniform progression with exact endpoints. Interior velocity is constant; transitions from rest are instantaneous, so it is neither acceleration-limited nor jerk-limited.
-- `TrapezoidalVelocityProfile` accelerates from rest, optionally cruises, and decelerates to rest. It supports different acceleration and deceleration limits and automatically becomes triangular when the configured peak velocity cannot be reached. Phase boundaries preserve position and velocity continuity; acceleration is discontinuous and jerk is unavailable there. Acceleration and jerk at exact endpoints use documented one-sided semantics, and jerk is unavailable.
+- `TrapezoidalVelocityProfile` supports nonzero boundary speeds through `with_boundaries`. The original constructor accelerates from rest, optionally cruises, and decelerates to rest. It supports different acceleration and deceleration limits and automatically becomes triangular when the configured peak velocity cannot be reached. Phase boundaries preserve position and velocity continuity; acceleration is discontinuous and jerk is unavailable there. Acceleration and jerk at exact endpoints use documented one-sided semantics, and jerk is unavailable.
 - `TrapezoidalProfileGenerator` requires velocity, acceleration, and deceleration constraints and rejects a configured finite jerk constraint rather than ignoring it.
 
-The trapezoidal profile is not jerk-limited. Nonzero boundary velocities, look-ahead, blending, dynamic feed override, jerk-limited transitions, S-curves, online replanning, and general nonlinear projection are future work.
+The trapezoidal profile is not jerk-limited. [Batch planning](planning.md) supports nonzero internal boundary velocities with exact stops at sequence ends. Corner blending and dynamic feed override remain out of scope. Jerk-limited transitions, S-curves, online replanning, and general nonlinear projection are future work.
 
 ## Numerical construction and duration quantization
 
-Triangular and trapezoidal construction are explicit branches. The theoretical
+For rest-to-rest motion, triangular and trapezoidal construction are explicit branches. The theoretical
 triangular peak is calculated from the smaller and larger acceleration limits
 as:
 
@@ -109,7 +109,7 @@ profile computes its cruise distance from the remaining normalized distance and
 uses explicit tolerances only for representational residuals. Genuinely
 infeasible or non-finite construction returns a structured profile error.
 
-The profile's represented duration is rounded upward to whole nanoseconds
+For rest-to-rest profiles, duration is rounded upward to whole nanoseconds
 within the existing unsigned 64-bit nanosecond range. To keep the evaluated
 progression consistent with that duration, the continuous profile is
 temporally dilated:

@@ -140,6 +140,17 @@ directly, and the generator contract is public, so applications can supply
 custom or future profile strategies without changing the kernel. The standard
 trapezoidal profile is acceleration-limited, not jerk-limited.
 
+For connected feed blocks, use `MotionPlanner::plan_sequence` with
+`ForwardBackwardLookAhead` or `ExactStopLookAhead`. Each plan starts and
+ends at rest. The [complete execution example](crates/boundless-standard/examples/continuous_motion.rs)
+shows how to supply limits, select the generator, and enqueue a borrowed plan.
+See [batch planning](.agents/docs/planning.md) for feasibility and rounding.
+
+```bash
+cargo run -p boundless-standard --example continuous_motion
+cargo run -p boundless-sim --example sequence_planning
+```
+
 Build standard partial-target movements with
 `boundless_standard::primitives::LinearMovement::builder()` and
 `.axis(name, value)`; call `.incremental()` to treat those values as offsets
@@ -275,8 +286,8 @@ nonzero linear path. The planner rounds the measured length-to-feed ratio
 upward to integer nanoseconds. Constant-velocity progression still permits
 velocity discontinuities. The trapezoidal profile limits acceleration and
 deceleration but has discontinuous acceleration and undefined jerk at phase
-boundaries. Jerk-limited generation, S-curves, look-ahead, corner blending,
-nonzero boundary velocities, dynamic feed override, online replanning,
+boundaries. Jerk-limited generation, S-curves, corner blending,
+dynamic feed override, online replanning,
 real-time execution, hardware integration, G-code, and machine kinematics
 remain outside this milestone.
 
