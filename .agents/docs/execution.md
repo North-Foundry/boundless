@@ -13,8 +13,11 @@ validators. Build validates the initial position before returning an idle
 executor.
 
 `enqueue` accepts native or application-defined `MotionPrimitive` values;
-`enqueue_boxed` accepts a boxed primitive. `clear_pending` discards only
-waiting primitives. Identifiers are assigned in queue order and remain
+`enqueue_boxed` accepts a boxed primitive. `enqueue_group` appends an entire finite sequence atomically and returns
+its IDs in order. Before activation, `clear_pending` can remove the whole group.
+Once started, its pending suffix survives a clear, even between ticks at an
+exact boundary or while paused. Other pending work is removed. Explicit
+reset still aborts and discards all work. Identifiers are assigned in queue order and remain
 monotonic across reset. The executor and its validators share a lifetime with
 borrowed primitives, so extensions need not be `'static`, `Send`, or `Sync`.
 

@@ -47,7 +47,7 @@ assert_eq!(constraints.max_velocity(), Some(1.0));
 and any `MotionProfileGenerator` implementation. Applications can implement
 the generator contract directly and return their own boxed profile.
 
-For connected feed-programmed linear sequences, create `MotionBlock` values
+For connected feed-programmed sequences, create `MotionBlock` values
 and call `MotionPlanner::plan_sequence` with axis limits, a `MotionLaw`, and a
 `LookAheadStrategy`. The standard crate supplies `ExactStopLookAhead`
 and `ForwardBackwardLookAhead`. `MotionPlan` provides
@@ -66,6 +66,14 @@ External geometry implements `Path::axis_space` and `Path::sample`. It must
 write all finite coordinates in axis order with exact endpoints. Use
 `validate_path_sample` for progress and dimension validation. See
 [motion.md](motion.md) for details.
+
+For [contour planning](path-planning.md), pass a `PathStrategy` to
+`PathPlanner::plan`, then pass its result to `MotionPlanner::plan_geometry`.
+The [complete example](../../crates/boundless-standard/examples/contour.rs)
+uses `CircularBlendingStrategy`. Custom curves implement `ArcLengthPath`.
+The SDK prelude exposes the contracts and `CircularPath`. Supply a single
+`MotionLaw` for all axes. Existing laws should remove their former `name`
+method and callers should remove `require_axis_law` calls.
 
 ## Extensions and standard implementations
 

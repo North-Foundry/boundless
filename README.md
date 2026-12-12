@@ -276,17 +276,25 @@ preserves the position columns and appends the axis and path velocity columns. E
 velocity fields denote unavailable values, including at movement boundaries.
 See the [trace file contract](.agents/docs/trace-format.md).
 
+## Contour control
+
+[Geometric planning](.agents/docs/path-planning.md) supports exact paths,
+mandatory stops and explicitly bounded circular blends. Run the
+[three-axis example](crates/boundless-standard/examples/contour.rs) with
+`cargo run -p boundless-standard --example contour`. Compare different
+tolerances with `cargo run -p boundless-sim --example contour_comparison`.
+
 ## Current limits
 
 Trace coordinates and velocities are ideal commands. The default metric
 supports homogeneous millimeter or degree axes. Degree lengths are distances
 in continuous rotary coordinate space. Duration programming also supports
 generic, mixed-unit, and custom paths. Feed programming requires a measurable
-nonzero linear path. The planner rounds the measured length-to-feed ratio
+nonzero line or a certified arc-length curve in a coordinated batch. The planner rounds the measured length-to-feed ratio
 upward to integer nanoseconds. Constant-velocity progression still permits
 velocity discontinuities. The trapezoidal profile limits acceleration and
 deceleration but has discontinuous acceleration and undefined jerk at phase
-boundaries. Jerk-limited generation, S-curves, corner blending,
+boundaries. Jerk-limited generation, S-curves, curvature-continuous blending,
 dynamic feed override, online replanning,
 real-time execution, hardware integration, G-code, and machine kinematics
 remain outside this milestone.

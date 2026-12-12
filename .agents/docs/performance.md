@@ -61,6 +61,16 @@ compatible seed updates are measured as zero-allocation operations for the
 tested first-party models and all three mathematical solvers. The
 convenience `solve` path performs preparation and is documented as allocating.
 
+Contour measurements keep the phases distinct: geometry workloads time the
+selected planning, construction, validation, projection or reusable-buffer
+sampling operation; contour planning times geometry planning plus constrained
+motion planning; curved execution prepares the plan and running executor before
+timing and measures a tick that crosses from the first movement into the next.
+Consequently, that execution result says nothing about path-planning cost.
+Workload correctness checks run outside timing. See
+[benchmarking.md](benchmarking.md#contour-workloads) and
+[path-planning.md](path-planning.md).
+
 ## Historical reproducibility
 
 Preserve meaningful checkpoints for major performance-related changes. A

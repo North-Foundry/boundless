@@ -75,6 +75,16 @@ diagnostics rather than a fabricated constant value.
 The complete [standard_only.rs](../../crates/boundless-standard/examples/standard_only.rs)
 example uses SDK contracts and standard implementations without the simulator.
 
+`TimedMovementPrimitive::enqueue_plan` appends every movement from a
+`MotionPlan` as one atomic queue group, borrowing the plan and returning the
+primitive IDs in movement order. Clear pending work before starting to remove
+the group. Once started, the pending suffix of that group is protected from
+`clear_pending`, including at an exact movement boundary and while paused;
+unrelated pending work can still be cleared. Reset explicitly aborts active
+work and discards the entire queue. This preserves an already-started planned
+sequence from accidental partial clearing, but does not make execution
+transactional across primitive failures or provide a physical safety guarantee.
+
 ## External primitive example
 
 An external primitive is trusted Rust code compiled into the host process

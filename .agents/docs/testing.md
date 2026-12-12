@@ -33,6 +33,11 @@ Every implemented crate must have meaningful automated tests, added with its mil
 
 Keep tests independent of external services, physical hardware and wall-clock delays. Use explicit elapsed time and deterministic virtual execution.
 
+Exercise the [contour scenarios](path-planning.md) with
+`cargo test -p boundless-standard --test contour` and
+`cargo run -p boundless-sim --example contour_comparison`. Compare the
+analytical radius and derivative bounds as well as sampled motion.
+
 ## Verification commands
 
 CI must run on Linux, Windows and macOS, compile examples, and use the locked dependency graph. Required workspace checks:

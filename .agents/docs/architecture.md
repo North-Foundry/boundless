@@ -21,6 +21,11 @@ validators, and on standard for ready-made implementations they use.
 
 ## Execution flow
 
+[Geometric planning](path-planning.md) resolves per-block permissions and
+certificates before temporal planning. Core owns the contracts and validation.
+Standard supplies exact and circular policies through the SDK. Neither
+look-ahead nor the shared temporal law edits the selected path.
+
 [Finite batch planning](planning.md) uses core contracts re-exported by the SDK. Standard supplies the exact-stop and forward/backward strategies and the trapezoidal motion law. Execution receives ordinary timed primitives.
 
 A linear movement request supplies endpoints and `MotionTiming`. In core, `MotionPlanner` resolves feed through a `PathMetric`, or uses the supplied duration directly. Unconstrained planning composes the path with uniform progression. Explicit constrained planning projects per-axis kinematic limits onto normalized progress, combines them with the requested feed, and asks a supplied `MotionProfileGenerator` for a temporal profile. The resulting `TimedMovement` maps explicit elapsed time through that profile and calls the public geometry contract. Geometry extensions can construct a timed movement directly or compose any public profile.

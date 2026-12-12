@@ -18,6 +18,11 @@ The coherent timed-movement sample used by the primitive does not change trace
 ordering, off-grid boundaries, completion events, or the Trace v2 policy that
 leaves boundary velocity unavailable.
 
+Run `cargo run -p boundless-sim --example contour_comparison -- --samples`
+for programmed and effective coordinates, corner decisions, source indices,
+boundary times, physical velocities and available acceleration. The example
+uses the generic driver and leaves the version-two trace format unchanged.
+
 ## Generic executor driving
 
 `drive_executor(&mut executor, cycle_time, max_ticks, observe)` is a bounded

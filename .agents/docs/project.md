@@ -16,7 +16,7 @@ Extensions are ordinary trusted Rust code with access to the host process. The k
 
 ## Non-goals
 
-Real-time guarantees or scheduling, hardware drivers and fieldbuses, PLC logic, machine inputs and outputs, process control, general machine alarms, G-code, motion-executor integration of mechanical kinematics, nonlinear trajectory planning, dedicated gantry, CoreXY, six-axis robot, hexapod or closed-chain inverse solvers, jerk-limited generation, S-curves, streaming look-ahead, corner blending, dynamic feed override, online replanning, a default mixed-unit metric and general nonlinear path projection, production circular or spline motion, fixed-point or arbitrary-precision mathematics, GUIs, and binary trace formats are outside the current scope. Do not add placeholder crates or speculative subsystems for them.
+Real-time guarantees or scheduling, hardware drivers and fieldbuses, PLC logic, machine inputs and outputs, process control, general machine alarms, G-code, motion-executor integration of mechanical kinematics, dedicated gantry, CoreXY, six-axis robot, hexapod or closed-chain inverse solvers, jerk-limited generation, S-curves, streaming look-ahead, dynamic feed override, online replanning, a default mixed-unit metric and arbitrary-parameter nonlinear path projection, spline fitting, fixed-point or arbitrary-precision mathematics, GUIs, and binary trace formats are outside the current scope. Do not add placeholder crates or speculative subsystems for them.
 
 ## Long-term direction
 

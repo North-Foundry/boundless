@@ -7,12 +7,11 @@ compares both strategies on the existing virtual clock.
 
 ## Geometry and synchronization
 
-A `Trajectory` describes connected geometry. A `MotionBlock` pairs an affine
-path with a requested feed. Its index identifies the corresponding movement
-in the immutable `MotionPlan`. An external `Path` can enter via
-`MotionBlock::from_path` if it declares affine progress. Its endpoints then
-determine the full line. A false declaration is an extension defect.
-Nonlinear paths return `UnsupportedGeometry`.
+A `Trajectory` describes connected geometry. A `MotionBlock` pairs owned
+`Geometry` with a feed and local permissions. `MotionBlock::from_path`
+continues to adapt borrowed affine paths. Use `Geometry::from_curve` for
+a certified arc-length path. See [geometric planning](path-planning.md)
+for replacement policies, source mapping and nonlinear projection.
 
 `MotionPlanner::plan_sequence` takes a nonempty slice, one axis configuration,
 one `MotionLaw` and one `LookAheadStrategy`. Both traits support dynamic
@@ -22,7 +21,7 @@ feed unit and the common distance unit. Zero lengths are errors. A custom
 metric may define physical travel for mixed linear and rotary coordinates.
 The default Euclidean metric rejects mixed units.
 
-Each moving axis follows `q = start + delta * u`. The same profile determines
+On a line each moving axis follows `q = start + delta * u`. The same profile determines
 every coordinate, including negative travel. The existing
 [normalized projection](motion.md) independently minimizes each derivative
 bound over moving axes. A stationary axis contributes no limit. All axes share the single motion law supplied to the planner.
@@ -34,8 +33,11 @@ allowing two binary64 epsilons relative to the larger magnitude for rounded
 division and length measurement. Stationary components must agree exactly.
 Subnormal direction components on moving axes force a stop.
 Reversals, corners, changes of metric scale and unrepresentable directions
-force a stop. A block can also require a stop with `stop_after`. Blending
-would require separate geometry and a new compatibility analysis.
+force a stop. A block can also require a stop with `stop_after`. At curve junctions the signed one-sided q′/L components have a relative
+budget of 16 epsilons for basis construction, endpoint translation and scaling.
+After time quantization, a second check compares the actual physical axis
+velocity products within 64 epsilons, covering both endpoint conversions,
+the tangent comparison and final products. Neither check has an absolute floor.
 
 ## Selection and validation
 
@@ -158,7 +160,7 @@ Use `boundary_velocities` for junction diagnostics. Trace v2 keeps empty
 boundary velocity fields. Interior samples expose only available derivatives.
 
 `TimedMovementPrimitive::enqueue_plan` queues borrowed movements in order.
-Keep the plan alive and its queue entries together. Every activation checks
+Keep the plan alive. A started group retains its pending continuations across queue clears. Every activation checks
 the actual start. Each invocation uses the normal proposal and validator
 path. A tick carries remaining time through completed entries and preserves
 ordered events and earlier commits on a later fault. An exact boundary

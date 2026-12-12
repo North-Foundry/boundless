@@ -20,6 +20,16 @@ intermediate coordinates for an arbitrary nonlinear path that does not expose
 its traversed geometry. For an exposed trajectory, submit every crossed corner
 in order.
 
+Geometric path planning has a separate guarantee: a strategy proposing a blend
+must report a symmetric Hausdorff deviation bound for its replaced local arms,
+including attachment and endpoint rounding errors, and core checks the reported
+bound against both block permissions. The circular strategy derives its bound
+analytically with a floating-point allowance. This certifies the path geometry
+under the documented metric; it does not certify continuous swept-volume
+clearance, collision avoidance, servo tracking, or workpiece accuracy. Runtime
+waypoint validation is not a continuous sweep check, including for curved
+motion. See [path-planning.md](path-planning.md).
+
 Create a pipeline through `MotionExecutor::builder().validator(...)`. A
 validator error becomes a structured motion fault. The rejected invocation is
 discarded, the last committed position and time remain intact, and later

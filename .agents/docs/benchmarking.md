@@ -67,6 +67,34 @@ separately and are not attributed to the mathematical solver. The prepared
 inverse and prepared trajectory workloads report zero allocations per measured
 operation after explicit fixture preparation.
 
+## Contour workloads
+
+Contour workloads are implemented in
+[`crates/boundless-benchmark/src/workloads/contour.rs`](../../crates/boundless-benchmark/src/workloads/contour.rs).
+They separate geometry work from execution: `contour.geometry` measures exact
+path planning, circular construction, blend validation, nonlinear constraint
+projection, or sampling into a reusable output buffer. Fixture creation is
+outside each timed operation; the selected operation itself includes all work
+shown by that branch. `contour.planning` rebuilds a blended geometric plan and
+then performs constrained motion planning with the trapezoidal generator and
+forward/backward look-ahead. Its fixture (blocks, limits and planner) is
+prepared before timing. `execution.contour_transition` prepares complete
+plans, executors and a bounded pool before timing; each operation ticks one
+running executor for the first movement's duration plus one nanosecond, so the
+sample includes completion of that movement and activation of the next. It does
+not include path generation or motion planning. The pool is capped at 16
+fixtures, and the total warm-up plus planned measured operations must fit.
+
+Correctness verification is outside timing. Geometry validation requires all
+eligible fixture corners to blend with reported deviation bounds no greater
+than the configured 0.05 tolerance; exact-path planning checks segment count
+and source mapping. Planning checks plan shape and attribution. Execution checks
+that each consumed tick reports both completion and start events. These are
+workload-specific checks, not proofs of timing or physical machine behavior.
+
+See [path-planning.md](path-planning.md) for what the geometric bound covers
+and [performance.md](performance.md) for interpretation limits.
+
 ## Solver benchmarks
 
 `mathematics.least_squares` isolates one dense solve. Its parameters select the

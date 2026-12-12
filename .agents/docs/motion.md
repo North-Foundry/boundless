@@ -45,7 +45,9 @@ delta_i = target_i - start_i
 velocity_i(t) = delta_i * u'(t)
 ```
 
-The analytical path velocity, when a path length exists, is the measured length times the same normalized derivative. Nonlinear geometry and profiles without a velocity derivative return unavailable diagnostics. `commanded_velocity` reports a constant velocity only when both the path and profile declare uniform progression. Cursors continue to operate on geometric progress and distance; temporal progress is applied exactly once, during timed execution.
+The analytical path velocity, when a path length exists, is the measured length times the same normalized derivative. For certified curves the signed axis speed is q′(u) u̇.
+`axis_acceleration_at` uses q″(u) u̇² + q′(u) ü when the derivatives exist.
+Sampling-only nonlinear geometry and missing derivatives give unavailable diagnostics. `commanded_velocity` reports a constant velocity only when both the path and profile declare uniform progression. Cursors continue to operate on geometric progress and distance; temporal progress is applied exactly once, during timed execution.
 
 ## Kinematic constraints and constrained planning
 
@@ -85,7 +87,9 @@ A `MotionProfile` is an already constructed progression. A `MotionProfileGenerat
 - `TrapezoidalVelocityProfile` supports nonzero boundary speeds through `with_boundaries`. The original constructor accelerates from rest, optionally cruises, and decelerates to rest. It supports different acceleration and deceleration limits and automatically becomes triangular when the configured peak velocity cannot be reached. Phase boundaries preserve position and velocity continuity; acceleration is discontinuous and jerk is unavailable there. Acceleration and jerk at exact endpoints use documented one-sided semantics, and jerk is unavailable.
 - `TrapezoidalProfileGenerator` requires velocity, acceleration, and deceleration constraints and rejects a configured finite jerk constraint rather than ignoring it.
 
-The trapezoidal profile is not jerk-limited. [Batch planning](planning.md) supports nonzero internal boundary velocities with exact stops at sequence ends. Corner blending and dynamic feed override remain out of scope. Jerk-limited transitions, S-curves, online replanning, and general nonlinear projection are future work.
+The trapezoidal profile is not jerk-limited. [Batch planning](planning.md) supports nonzero internal boundary velocities with exact stops at sequence ends. [Geometric planning](path-planning.md) handles circular blending and conservative
+curve projection. Jerk-limited transitions, S-curves, dynamic feed override
+and online replanning are future work.
 
 ## Numerical construction and duration quantization
 
