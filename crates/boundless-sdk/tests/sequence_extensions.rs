@@ -340,3 +340,6 @@ fn hermite_law_rejects_unsupported_and_unreachable_requests() {
         Err(ProfileError::InfeasibleProfile { .. })
     ));
 }
+
+#[path = "sequence/curves.rs"]
+mod curves;

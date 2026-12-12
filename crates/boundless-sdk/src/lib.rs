@@ -18,23 +18,25 @@
 
 pub mod prelude;
 
-pub use boundless_core::{ArcLengthPath, DerivativeBounds, Geometry, PathDerivatives};
 pub use boundless_core::{
-    AxisConfig, AxisError, AxisId, AxisKind, AxisKinematicLimit, AxisKinematicLimits,
-    AxisKinematicLimitsBuilder, AxisLimit, AxisLimitBoundary, AxisLimitViolation, AxisLimits,
-    AxisLimitsBuilder, AxisLimitsCheckError, AxisLimitsError, AxisSpace, AxisSpaceBuilder,
-    AxisTarget, AxisTargetError, AxisUnit, CommandedVelocity, CommandedVelocityError,
-    CursorBoundary, CursorError, CursorStep, DistanceMode, ExecutionContext, ExecutionError,
-    ExecutionEvent, ExecutionSnapshot, ExecutionState, ExecutionStep, FaultCode, FaultDetails,
-    FaultSource, FeedRate, FeedRateError, FeedUnit, KinematicError, LinearPath, LookAheadStrategy,
-    MetricError, MotionBlock, MotionDiagnostics, MotionError, MotionExecutor,
-    MotionExecutorBuilder, MotionFault, MotionLaw, MotionPlan, MotionPlanner, MotionPrimitive,
-    MotionProfile, MotionProfileGenerator, MotionSegmentRef, MotionTiming, MotionValidator, Path,
-    PathCursor, PathLength, PathMetric, PathVelocity, PlanningError, PlanningSegment, Position,
-    PrimitiveError, PrimitiveId, PrimitiveResult, PrimitiveStatus, ProfileDerivative, ProfileError,
-    ProfileSample, ProgressConstraints, ProposedMotion, TimedMovement, TimedMovementSample,
-    Trajectory, TrajectoryBuilder, TrajectoryCursor, TrajectorySegment, ValidationContext,
-    ValidationError, ValidationPipeline, euclidean_linear_length, project_linear_constraints,
+    ArcLengthPath, AxisConfig, AxisError, AxisId, AxisKind, AxisKinematicLimit,
+    AxisKinematicLimits, AxisKinematicLimitsBuilder, AxisLimit, AxisLimitBoundary,
+    AxisLimitViolation, AxisLimits, AxisLimitsBuilder, AxisLimitsCheckError, AxisLimitsError,
+    AxisSpace, AxisSpaceBuilder, AxisTarget, AxisTargetError, AxisUnit, BlendFallback,
+    CircularPath, CommandedVelocity, CommandedVelocityError, CornerAction, CornerDiagnostic,
+    CursorBoundary, CursorError, CursorStep, DerivativeBounds, DistanceMode, ExecutionContext,
+    ExecutionError, ExecutionEvent, ExecutionSnapshot, ExecutionState, ExecutionStep, FaultCode,
+    FaultDetails, FaultSource, FeedRate, FeedRateError, FeedUnit, GeometricPlan, Geometry,
+    KinematicError, LinearPath, LookAheadStrategy, MetricError, MotionBlock, MotionDiagnostics,
+    MotionError, MotionExecutor, MotionExecutorBuilder, MotionFault, MotionLaw, MotionPlan,
+    MotionPlanner, MotionPrimitive, MotionProfile, MotionProfileGenerator, MotionSegmentRef,
+    MotionTiming, MotionValidator, Path, PathControl, PathCursor, PathDerivatives, PathLength,
+    PathMetric, PathPlanner, PathStrategy, PathTolerance, PathVelocity, PlanningError,
+    PlanningSegment, Position, PrimitiveError, PrimitiveId, PrimitiveResult, PrimitiveStatus,
+    ProfileDerivative, ProfileError, ProfileSample, ProgressConstraints, ProposedMotion,
+    SegmentSource, TimedMovement, TimedMovementSample, Trajectory, TrajectoryBuilder,
+    TrajectoryCursor, TrajectorySegment, ValidationContext, ValidationError, ValidationPipeline,
+    euclidean_linear_length, project_linear_constraints, project_nonlinear_constraints,
     resolve_axis_targets, validate_axis_targets, validate_path_sample, validate_profile_sample,
 };
 pub use boundless_math::{MathError, Point, Scalar, Tolerance, Vector, interpolate_component};
