@@ -1,0 +1,17 @@
+schema = 1
+title = "Tolerance validation: 10 corners"
+description = "Plans 10 authorized corners and validates each certified deviation against the requested tolerance."
+workload_id = "contour.geometry"
+workload_version = 1
+
+[parameters]
+operation = "validate"
+segment_count = 10
+sample_count = 1000
+
+[measurement]
+warmup_operations = 0
+iterations = 1
+repetitions = 3
+batch_size = 1
+modes = ["latency", "throughput", "allocations"]

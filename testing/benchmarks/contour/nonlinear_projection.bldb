@@ -1,0 +1,17 @@
+schema = 1
+title = "Nonlinear constraint projection"
+description = "Projects per-axis velocity and acceleration limits onto one certified circular path."
+workload_id = "contour.geometry"
+workload_version = 1
+
+[parameters]
+operation = "project"
+segment_count = 10
+sample_count = 1000
+
+[measurement]
+warmup_operations = 0
+iterations = 1
+repetitions = 3
+batch_size = 1
+modes = ["latency", "throughput", "allocations"]

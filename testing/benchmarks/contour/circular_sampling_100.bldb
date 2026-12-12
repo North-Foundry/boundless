@@ -1,0 +1,17 @@
+schema = 1
+title = "Circular path sampling: 100 samples"
+description = "Samples a preconstructed circular path 100 times into a reusable coordinate buffer."
+workload_id = "contour.geometry"
+workload_version = 1
+
+[parameters]
+operation = "sample"
+segment_count = 10
+sample_count = 100
+
+[measurement]
+warmup_operations = 0
+iterations = 1
+repetitions = 3
+batch_size = 1
+modes = ["latency", "throughput", "allocations"]

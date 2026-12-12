@@ -1,0 +1,15 @@
+schema = 1
+title = "Curved execution transition: 10 blocks"
+description = "Measures a preplanned executor tick crossing a linear-to-circular segment boundary in a 10-block contour."
+workload_id = "execution.contour_transition"
+workload_version = 1
+
+[parameters]
+segment_count = 10
+
+[measurement]
+warmup_operations = 0
+iterations = 1
+repetitions = 3
+batch_size = 1
+modes = ["latency", "allocations"]

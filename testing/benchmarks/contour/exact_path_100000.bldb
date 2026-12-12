@@ -1,0 +1,17 @@
+schema = 1
+title = "Exact path planning: 100000 blocks"
+description = "Plans 100000 exact path blocks with zero geometric rewrites."
+workload_id = "contour.geometry"
+workload_version = 1
+
+[parameters]
+operation = "exact_path"
+segment_count = 100000
+sample_count = 1000
+
+[measurement]
+warmup_operations = 0
+iterations = 1
+repetitions = 3
+batch_size = 1
+modes = ["latency", "throughput", "allocations"]

@@ -1,0 +1,15 @@
+schema = 1
+title = "Blended motion planning: 1000 blocks"
+description = "Builds consecutive tolerance-bounded circular blends and computes a physically constrained multi-segment plan for 1000 blocks."
+workload_id = "contour.planning"
+workload_version = 1
+
+[parameters]
+segment_count = 1000
+
+[measurement]
+warmup_operations = 0
+iterations = 1
+repetitions = 3
+batch_size = 1
+modes = ["latency", "throughput", "allocations"]

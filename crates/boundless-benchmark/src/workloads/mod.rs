@@ -2,6 +2,7 @@
 
 mod axes;
 mod common;
+mod contour;
 mod execution;
 mod geometry;
 mod kinematics;
@@ -28,6 +29,7 @@ pub fn register_all(registry: &mut BenchmarkRegistry) -> Result<(), RegistryErro
     least_squares_setup::register(registry)?;
     axes::register(registry)?;
     geometry::register(registry)?;
+    contour::register(registry)?;
     kinematics::register(registry)?;
     kinematics_inverse::register(registry)?;
     kinematics_prepared::register(registry)?;
