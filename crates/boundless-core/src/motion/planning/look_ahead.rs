@@ -1,5 +1,5 @@
 use super::PlanningError;
-use crate::{MotionProfile, MotionProfileGenerator, ProfileError, ProgressConstraints};
+use crate::{MotionProfile, MotionProfileGenerator, PathLength, ProfileError, ProgressConstraints};
 use boundless_math::Scalar;
 
 /// Feasibility and generation for the same normalized, unit-distance law.
@@ -57,9 +57,9 @@ pub trait LookAheadStrategy {
 }
 
 /// Measured segment and projected constraints supplied to a strategy.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub struct PlanningSegment {
-    pub(super) length: Scalar,
+    pub(super) length: PathLength,
     pub(super) constraints: ProgressConstraints,
 }
 
@@ -68,7 +68,14 @@ impl PlanningSegment {
      * Measured length in the common path unit.
      */
     pub fn length(&self) -> Scalar {
-        self.length
+        self.length.value()
+    }
+
+    /**
+     * Physical measurement including the metric unit.
+     */
+    pub fn path_length(&self) -> &PathLength {
+        &self.length
     }
 
     /**
@@ -104,14 +111,14 @@ impl PlanningSegment {
      * Convert to normalized speed without losing a moving boundary.
      */
     pub(super) fn normalized(&self, speed: Scalar) -> Result<Scalar, PlanningError> {
-        check_conversion(speed, speed / self.length)
+        check_conversion(speed, speed / self.length())
     }
 
     /**
      * Convert a law result to physical speed without overflow or underflow.
      */
     pub(super) fn physical(&self, speed: Scalar) -> Result<Scalar, PlanningError> {
-        check_conversion(speed, speed * self.length)
+        check_conversion(speed, speed * self.length())
     }
 }
 

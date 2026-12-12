@@ -1,4 +1,4 @@
-use boundless_math::Scalar;
+use boundless_math::{Scalar, Tolerance};
 
 use crate::LinearPath;
 
@@ -23,6 +23,9 @@ pub(super) fn continuous(
         return false;
     }
 
+    // Account for rounding in the length and ratio without an angular
+    // tolerance or an absolute floor that could hide small moving axes.
+    let tolerance = Tolerance::new(0.0, 2.0 * Scalar::EPSILON).expect("constant tolerance");
     let (left_start, left_target) = left.endpoints();
     let (right_start, right_target) = right.endpoints();
     let left_start = left_start.as_slice();
@@ -60,8 +63,7 @@ pub(super) fn continuous(
                     return false;
                 }
 
-                let scale = left_ratio.abs().max(right_ratio.abs());
-                (left_ratio - right_ratio).abs() <= 2.0 * Scalar::EPSILON * scale
+                tolerance.matches(left_ratio, right_ratio)
             },
         )
 }
@@ -70,19 +72,20 @@ pub(super) fn continuous(
 mod tests {
     use super::continuous;
     use crate::{AxisSpace, LinearPath};
+    use boundless_math::Scalar;
 
     /**
      * Construct a two-axis linear path for junction tests.
      */
-    fn path(start: [f64; 2], target: [f64; 2]) -> LinearPath {
+    fn path(start: [Scalar; 2], target: [Scalar; 2]) -> LinearPath {
         let space = AxisSpace::builder()
             .linear("X")
             .linear("Y")
             .build()
             .unwrap();
         LinearPath::new(
-            space.position(start.to_vec()).unwrap(),
-            space.position(target.to_vec()).unwrap(),
+            space.position(start).unwrap(),
+            space.position(target).unwrap(),
         )
         .unwrap()
     }
@@ -122,12 +125,10 @@ mod tests {
      */
     #[test]
     fn rejects_underflowed_nonzero_component() {
-        let left = path([0.0, 0.0], [f64::MIN_POSITIVE, 0.0]);
-        let right = path(
-            [f64::MIN_POSITIVE, 0.0],
-            [2.0 * f64::MIN_POSITIVE, f64::from_bits(1)],
-        );
-        assert!(!continuous(&left, 1.0, &right, 1.0));
+        let tiny = Scalar::from_bits(1);
+        let left = path([0.0, 0.0], [tiny, 2.0]);
+        let right = path([tiny, 2.0], [tiny * 2.0, 4.0]);
+        assert!(!continuous(&left, 2.0, &right, 2.0));
     }
 
     /**

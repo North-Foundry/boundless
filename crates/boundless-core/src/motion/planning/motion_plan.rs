@@ -10,7 +10,6 @@ use super::PlanningError;
 pub struct MotionPlan {
     movements: Vec<TimedMovement>,
     boundary_velocities: Vec<Scalar>,
-    duration: Duration,
     end_times: Vec<Duration>,
 }
 
@@ -22,6 +21,9 @@ impl MotionPlan {
         movements: Vec<TimedMovement>,
         boundary_velocities: Vec<Scalar>,
     ) -> Result<Self, PlanningError> {
+        if movements.is_empty() {
+            return Err(PlanningError::EmptySequence);
+        }
         let mut elapsed = Duration::ZERO;
         let mut end_times = Vec::with_capacity(movements.len());
         for movement in &movements {
@@ -34,7 +36,6 @@ impl MotionPlan {
         Ok(Self {
             movements,
             boundary_velocities,
-            duration: elapsed,
             end_times,
         })
     }
@@ -64,7 +65,7 @@ impl MotionPlan {
      * Return the checked sum of all movement durations.
      */
     pub fn duration(&self) -> Duration {
-        self.duration
+        *self.end_times.last().expect("a validated plan is nonempty")
     }
 
     /**
@@ -79,10 +80,10 @@ impl MotionPlan {
      * assigned to the preceding movement.
      */
     pub fn sample_at(&self, elapsed: Duration) -> Result<TimedMovementSample, MotionError> {
-        if elapsed > self.duration {
+        if elapsed > self.duration() {
             return Err(MotionError::ElapsedOutOfRange {
                 elapsed,
-                duration: self.duration,
+                duration: self.duration(),
             });
         }
         let movement_index = self
