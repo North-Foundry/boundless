@@ -2,6 +2,7 @@
 
 mod axes;
 mod common;
+mod consolidation;
 mod contour;
 mod execution;
 mod geometry;
@@ -30,6 +31,7 @@ pub fn register_all(registry: &mut BenchmarkRegistry) -> Result<(), RegistryErro
     axes::register(registry)?;
     geometry::register(registry)?;
     contour::register(registry)?;
+    consolidation::register(registry)?;
     kinematics::register(registry)?;
     kinematics_inverse::register(registry)?;
     kinematics_prepared::register(registry)?;
