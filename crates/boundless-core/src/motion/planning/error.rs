@@ -8,6 +8,25 @@ use crate::{
 /// A movement request that cannot be converted into executable motion.
 #[derive(Clone, Debug, Error, PartialEq)]
 pub enum PlanningError {
+    #[error("a motion sequence requires at least one block")]
+    EmptySequence,
+    #[error("coordinated projection requires affine geometry")]
+    UnsupportedGeometry,
+    #[error("block {index} does not start at the preceding target")]
+    Disconnected { index: usize },
+    #[error("block {index} has incompatible path length units")]
+    IncompatibleUnits { index: usize },
+    #[error("block {index}, axis {axis} requires {required}, selected {selected}")]
+    IncompatibleLaw {
+        index: usize,
+        axis: usize,
+        required: String,
+        selected: String,
+    },
+    #[error("expected {expected} boundary speeds, received {actual}")]
+    BoundaryCount { expected: usize, actual: usize },
+    #[error("invalid or infeasible velocity at boundary {index}")]
+    InvalidBoundary { index: usize },
     #[error(transparent)]
     Feed(#[from] FeedRateError),
     #[error(transparent)]

@@ -32,7 +32,10 @@ pub use kinematics::{
 pub use linear_path::LinearPath;
 pub use metric::{MetricError, PathLength, PathMetric, euclidean_linear_length};
 pub use path::{Path, validate_path_sample};
-pub use planning::{MotionPlanner, PlanningError};
+pub use planning::{
+    LookAheadStrategy, MotionBlock, MotionLaw, MotionPlan, MotionPlanner, PlanningError,
+    PlanningSegment,
+};
 pub use primitive::{
     MotionPrimitive, PrimitiveError, PrimitiveId, PrimitiveResult, PrimitiveStatus,
 };

@@ -1,6 +1,6 @@
 use crate::{
-    AxisKinematicLimits, FeedRate, LinearPath, MotionProfileGenerator, MotionTiming, PathMetric,
-    Position, ProgressConstraints, TimedMovement, euclidean_linear_length,
+    AxisKinematicLimits, FeedRate, LinearPath, MotionProfileGenerator, MotionTiming, PathLength,
+    PathMetric, Position, ProgressConstraints, TimedMovement, euclidean_linear_length,
     project_linear_constraints,
 };
 
@@ -79,6 +79,26 @@ impl MotionPlanner {
         generator: &dyn MotionProfileGenerator,
     ) -> Result<TimedMovement, PlanningError> {
         let path = LinearPath::new(start, target)?;
+        let (length, constraints) = self.prepare_linear(&path, feed, limits)?;
+        let profile = generator.generate(&constraints)?;
+        Ok(TimedMovement::from_plan_with_profile(
+            path,
+            profile,
+            MotionTiming::FeedRate(feed),
+            Some(length),
+        )?)
+    }
+
+    /**
+     * Measure and project each feed-programmed segment once, independently
+     * of how its boundary conditions will be selected.
+     */
+    pub(super) fn prepare_linear(
+        &self,
+        path: &LinearPath,
+        feed: FeedRate,
+        limits: &AxisKinematicLimits,
+    ) -> Result<(PathLength, ProgressConstraints), PlanningError> {
         let (start, target) = path.endpoints();
         let length = match &self.metric {
             Some(metric) => metric.linear_length(start, target)?,
@@ -111,13 +131,7 @@ impl MotionPlanner {
             projected.max_deceleration(),
             projected.max_jerk(),
         )?;
-        let profile = generator.generate(&constraints)?;
-        Ok(TimedMovement::from_plan_with_profile(
-            path,
-            profile,
-            MotionTiming::FeedRate(feed),
-            Some(length),
-        )?)
+        Ok((length, constraints))
     }
 }
 
