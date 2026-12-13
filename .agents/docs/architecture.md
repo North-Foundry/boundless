@@ -8,7 +8,7 @@
 | `boundless-kinematics` | Generic mechanical links, joints, frames, actuators, transmissions, constraints, graph compilation, forward evaluation, tasks, numerical Jacobians, bounded inverse solving with configurable mathematical solvers, and reference machine builders. Independent of the motion kernel. | `boundless-math` |
 | `boundless-core` | Axis model, path geometry and contracts, temporal motion profiles, profile generation and sample validation, motion programming and constrained planning, per-axis kinematic limits and normalized projection, behavioral execution, validation contracts and typed limits, temporal interpolation, analytical kinematics, and the shared Euclidean linear-length measurement. | `boundless-math` |
 | `boundless-sdk` | Public extension API, deliberate re-exports, prelude, profile and kinematic contracts, execution, validation, diagnostics, and reusable geometry toolkits. | `boundless-math`, `boundless-core` |
-| `boundless-standard` | First-party implementations of SDK contracts: constant-velocity and trapezoidal profiles, trapezoidal generation, linear and timed movement primitives, dwell, position-limit validator, and Euclidean metric. | `boundless-sdk` |
+| `boundless-standard` | First-party implementations of SDK contracts: constant-velocity, trapezoidal and S-curve profiles, constrained generation, linear and timed movement primitives, dwell, position-limit validator, and Euclidean metric. | `boundless-sdk` |
 | `boundless-sim` | Simulation configuration, bounded virtual observation, trace recording, and export. Uses SDK execution APIs and the standard borrowed timed primitive. | `boundless-sdk`, `boundless-standard` |
 | `boundless-cli` | Argument handling, simulation orchestration, export, and user-facing summaries. | `boundless-sdk`, `boundless-sim` |
 | `boundless-benchmark` | Declarative historical benchmark definitions, versioned workloads, measurement worker, detached Git worktree orchestration, build caching, structured history, and regression comparison. | `boundless-sdk`, `boundless-standard`, `boundless-sim`, `boundless-kinematics`, `boundless-math` |
@@ -26,7 +26,7 @@ certificates before temporal planning. Core owns the contracts and validation.
 Standard supplies exact and circular policies through the SDK. Neither
 look-ahead nor the shared temporal law edits the selected path.
 
-[Finite batch planning](planning.md) uses core contracts re-exported by the SDK. Standard supplies the exact-stop and forward/backward strategies and the trapezoidal motion law. Execution receives ordinary timed primitives.
+[Finite batch planning](planning.md) uses core contracts re-exported by the SDK. Standard supplies the exact-stop and forward/backward strategies and the trapezoidal and [S-curve](s-curve.md) motion laws. Execution receives ordinary timed primitives.
 
 A linear movement request supplies endpoints and `MotionTiming`. In core, `MotionPlanner` resolves feed through a `PathMetric`, or uses the supplied duration directly. Unconstrained planning composes the path with uniform progression. Explicit constrained planning projects per-axis kinematic limits onto normalized progress, combines them with the requested feed, and asks a supplied `MotionProfileGenerator` for a temporal profile. The resulting `TimedMovement` maps explicit elapsed time through that profile and calls the public geometry contract. Geometry extensions can construct a timed movement directly or compose any public profile.
 

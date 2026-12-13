@@ -45,9 +45,9 @@ The planner forms N+1 physical caps in common path units per second.
 Interior caps use both adjacent feeds and projected speed limits.
 `plan_sequence` fixes both batch ends at rest. The explicit
 `plan_sequence_with_boundaries` variant accepts finite nonnegative physical
-path velocities and returns a `MotionFragment`; specified endpoint
-accelerations are rejected because the current planning contract is
-velocity-only. `MotionFragment` can be sampled and inspected but exposes no
+path velocities and returns a `MotionFragment`; an explicit zero
+acceleration requires the law's zero-acceleration guarantee. Nonzero
+requests remain unsupported. `MotionFragment` can be sampled and inspected but exposes no
 timed movements for execution. `into_closed` succeeds only when both endpoint
 velocities are exactly zero. Thus an open continuation is not independently
 executable as a closed plan. `ExactStopLookAhead` selects zero everywhere.
@@ -70,11 +70,12 @@ The continuous acceleration-limited bound over one normalized unit is
 acceleration forward. The standard law reduces this bound for the time grid
 as described below and rejects finite jerk. A law without monotone
 single-pass reachability can return an unsupported error and use a tailored
-strategy. A future jerk-limited law must implement compatible transitions and
-actual profiles, including junction derivatives. This velocity-only API does
-not prescribe acceleration boundaries. An omitted acceleration is
-unconstrained. Even an explicit zero requires a capability the current law
-does not offer. This applies to both sequence and geometry fragments.
+strategy. The [S-curve law](s-curve.md) supplies a monotone jerk-aware
+envelope for these passes. Its `guarantees_zero_boundary_acceleration()`
+returns true. The planner verifies `Some(0.0)` at both ends of each generated
+segment, including internal joins and omitted acceleration requests.
+For velocity-only laws the default is false and an explicit zero is rejected.
+Sequence and geometry fragments retain the original requested states.
 
 A future acceleration-aware law needs generation and reachability over
 pairs of speed and acceleration, with a matching strategy. Scalar speed
@@ -119,7 +120,7 @@ representation error only and are not user geometry tolerances.
 
 ## Nanosecond timing
 
-Zero-to-zero segments retain [conservative dilation](motion.md).
+For the trapezoidal law, zero-to-zero segments retain [conservative dilation](motion.md).
 Independent dilation would change a shared velocity by a different factor
 on either side of a joint. Instead, the trapezoidal law reserves time during
 propagation and fits each curve with its chosen endpoints pinned.

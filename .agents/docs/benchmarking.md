@@ -604,3 +604,34 @@ for subsequent event verification. These tiny logical budgets isolate
 transitions and do not simulate a target controller cycle. Limit prepared
 pools to 4,096 operations and queue fixtures to 65,536 primitives in total.
 Use batch size 1 for latency and separate allocation measurements.
+
+## Jerk-limited workloads
+
+The source definitions under `testing/benchmarks/s_curve` use five
+version-one workloads. They accept `law = "s_curve"` or `"trapezoidal"`.
+Only the S-curve fixtures configure finite jerk.
+
+- `profiles.standard_law_generation` covers full, reduced, short, nonzero
+  and quantized cases. Generation includes dropping the boxed profile.
+- `planning.standard_law_reachability` measures either direction at an
+  interior speed or the propagation cap. The slow, nominal and fast cases
+  scale derivatives by successive powers of 0.01, 1 or 100.
+- `profiles.standard_law_sampling` measures one public sample and component
+  extraction, or two samples straddling a phase boundary.
+- `planning.standard_law_sequence` measures planning and destruction of a
+  connected affine batch. Vary `segment_count` from 10 through 100,000
+  and `axis_count` from 1 to 12 for scaling comparisons. The checked-in
+  examples use 100 blocks and three axes. Use one iteration and batch size
+  one for large plans. Reusable blocks and machine limits are prepared first.
+- `execution.standard_law_sequence` preplans and enqueues groups before
+  timing an ordinary tick or a moving junction crossing.
+
+Use separate runs for timing and allocation measurements.
+
+```bash
+cargo run --release -p boundless-benchmark -- run testing/benchmarks/s_curve --profile smoke --worktree --no-save --json
+cargo run --release -p boundless-benchmark -- run testing/benchmarks/s_curve --profile smoke --worktree --no-save --mode allocations --json
+```
+
+A single planning observation cannot establish tail latency. At timer
+resolution use batched throughput to interpret very short operations.

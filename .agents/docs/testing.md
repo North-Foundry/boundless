@@ -85,6 +85,14 @@ cargo run -p boundless-cli -- simulate linear --axes X,Y,Z --from 0,0,0 --to 10,
 
 Verify the initial sample at `0 ns` is `X0 Y0 Z0` and the final sample at `2000000000 ns` is `X10 Y20 Z30`. The trace must contain exactly `2001` samples. Run and inspect the feed, mixed timing, rotary, sequential movement, custom path and multidimensional axis examples. Verify zero interior velocity during the stationary segment, angular rotary units, and empty velocity fields on the custom path. Confirm the custom path uses the SDK geometry contract and production interpolator, and verify arbitrary-axis interpolation with the multidimensional example.
 
+## Jerk-limited motion
+
+Run `cargo test -p boundless-standard --test s_curve_math --test s_curve_planning`
+and `cargo test -p boundless-sdk --test zero_acceleration`. Check analytical
+phase integrals and extrema, grid fitting, signed axis limits, reachability,
+open boundaries, exact stops, curved rejection and grouped execution. Use
+the [simulation comparison](simulation.md#comparing-temporal-laws) for plotting.
+
 ## Deterministic CAM coverage
 
 Run both sizes of the connected contour suite with

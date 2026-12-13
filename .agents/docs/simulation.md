@@ -23,6 +23,16 @@ for programmed and effective coordinates, corner decisions, source indices,
 boundary times, physical velocities and available acceleration. The example
 uses the generic driver and leaves the version-two trace format unchanged.
 
+## Comparing temporal laws
+
+Run `cargo run -p boundless-sim --example s_curve_comparison > /tmp/motion.csv`
+on Unix. The [XYZ example](../../crates/boundless-sim/examples/s_curve_comparison.rs)
+drives the production executor at 1 ms and adds exact movement endpoints
+to the observation grid. It writes one row per axis with global nanoseconds,
+movement index, phase, progress, position and analytical derivatives.
+A shared timestamp has two one-sided observations. Trapezoidal jerk is blank.
+This plotting table is separate from the unchanged Trace v2 schema.
+
 ## Generic executor driving
 
 `drive_executor(&mut executor, cycle_time, max_ticks, observe)` is a bounded

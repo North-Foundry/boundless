@@ -56,11 +56,15 @@ and total duration. Sequence plans start and end at rest, and each movement
 retains its programmed feed and geometry. See [batch planning](planning.md)
 and the [external cubic example](../../crates/boundless-sdk/tests/sequence_extensions.rs).
 
-For explicit velocity-only endpoints use
+For explicit endpoint states use
 `plan_sequence_with_boundaries`; it returns a `MotionFragment` that supports
 sampling and metadata inspection. Only a fragment with exactly zero velocity
-at both ends converts to an executable `MotionPlan`. Endpoint acceleration
-requests are currently unsupported. The optional
+at both ends converts to an executable `MotionPlan`. An external law can implement
+`fn guarantees_zero_boundary_acceleration(&self) -> bool { true }`
+if it supplies zero one-sided acceleration at both ends of every segment.
+The [SDK test](../../crates/boundless-sdk/tests/zero_acceleration.rs)
+shows the required samples and rejection of missing guarantees. Existing
+laws need no changes. Nonzero acceleration requests remain unsupported. The optional
 `plan_sequence_with_diagnostics` and `plan_geometry_with_diagnostics` APIs
 return planning-time cap, junction-classification and look-ahead reduction
 observations; see [batch planning](planning.md) for what external strategies
@@ -96,8 +100,7 @@ Implement `MotionPrimitive`, `MotionValidator`, `MotionProfile`, or
 `MotionProfileGenerator` and supply the value where needed. Applications can
 also depend on `boundless-standard` for ready-made `LinearMovement`, `Dwell`,
 `TimedMovementPrimitive`, `PositionLimitValidator`, `EuclideanMetric`,
-`ConstantVelocityProfile`, `TrapezoidalVelocityProfile`, and
-`TrapezoidalProfileGenerator`.
+`ConstantVelocityProfile`, `TrapezoidalVelocityProfile`, `TrapezoidalProfileGenerator`, `SCurveProfile` and `SCurveMotionLaw`.
 
 ```toml
 [dependencies]

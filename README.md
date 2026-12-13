@@ -138,7 +138,11 @@ the projected axis velocity are both upper bounds; short moves become
 triangular. `MotionPlanner::plan_linear_constrained` exposes the same pipeline
 directly, and the generator contract is public, so applications can supply
 custom or future profile strategies without changing the kernel. The standard
-trapezoidal profile is acceleration-limited, not jerk-limited.
+trapezoidal profile permits acceleration jumps. For bounded affine jerk,
+configure a finite jerk limit on a moving axis and select
+[`SCurveMotionLaw`](.agents/docs/s-curve.md). All axes share one profile.
+The [XYZ comparison](crates/boundless-sim/examples/s_curve_comparison.rs)
+shows both laws using the same blocks and executor.
 
 For connected feed blocks, use `MotionPlanner::plan_sequence` with
 `ForwardBackwardLookAhead` or `ExactStopLookAhead`. Each plan starts and
@@ -149,6 +153,7 @@ See [batch planning](.agents/docs/planning.md) for feasibility and rounding.
 ```bash
 cargo run -p boundless-standard --example continuous_motion
 cargo run -p boundless-sim --example sequence_planning
+cargo run -p boundless-sim --example s_curve_comparison > motion.csv
 ```
 
 Build standard partial-target movements with
@@ -294,7 +299,7 @@ nonzero line or a certified arc-length curve in a coordinated batch. The planner
 upward to integer nanoseconds. Constant-velocity progression still permits
 velocity discontinuities. The trapezoidal profile limits acceleration and
 deceleration but has discontinuous acceleration and undefined jerk at phase
-boundaries. Jerk-limited generation, S-curves, curvature-continuous blending,
+boundaries. Nonlinear jerk-limited planning, curvature-continuous blending,
 dynamic feed override, online replanning,
 real-time execution, hardware integration, G-code, and machine kinematics
 remain outside this milestone.

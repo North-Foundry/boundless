@@ -91,14 +91,19 @@ The requested feed is an upper bound. Short movements can produce triangular pro
 
 A `MotionProfile` is an already constructed progression. A `MotionProfileGenerator` constructs one from `ProgressConstraints` and returns `Box<dyn MotionProfile>`. Generators are supplied by applications; the kernel never enumerates profile kinds or contains a type switch over them, and it does not certify an external generator's mathematical adherence to the constraints it receives.
 
-`boundless-standard` provides two public profiles and one generator:
+`boundless-standard` provides three public profiles and two generators:
 
 - `ConstantVelocityProfile` implements uniform progression with exact endpoints. Interior velocity is constant; transitions from rest are instantaneous, so it is neither acceleration-limited nor jerk-limited.
 - `TrapezoidalVelocityProfile` supports nonzero boundary speeds through `with_boundaries`. The original constructor accelerates from rest, optionally cruises, and decelerates to rest. It supports different acceleration and deceleration limits and automatically becomes triangular when the configured peak velocity cannot be reached. Phase boundaries preserve position and velocity continuity; acceleration is discontinuous and jerk is unavailable there. Acceleration and jerk at exact endpoints use documented one-sided semantics, and jerk is unavailable.
 - `TrapezoidalProfileGenerator` requires velocity, acceleration, and deceleration constraints and rejects a configured finite jerk constraint rather than ignoring it.
 
 The trapezoidal profile is not jerk-limited. [Batch planning](planning.md) supports nonzero internal boundary velocities with exact stops at sequence ends. [Geometric planning](path-planning.md) handles circular blending and conservative
-curve projection. Jerk-limited transitions, S-curves, dynamic feed override
+curve projection. For affine motion, `SCurveMotionLaw` generates an
+[analytical S-curve](s-curve.md) with a finite projected jerk limit and zero
+boundary acceleration. `TimedMovement::axis_jerk_at` returns the signed affine
+products of local displacements and normalized jerk. It returns `None` if
+the derivative is unavailable, the geometry is nonlinear, or a product is
+unrepresentable. Dynamic feed override
 and online replanning are future work.
 
 ## Numerical construction and duration quantization
