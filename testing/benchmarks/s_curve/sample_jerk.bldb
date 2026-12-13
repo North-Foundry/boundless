@@ -1,0 +1,9 @@
+schema = 1
+title = "S-curve jerk sampling"
+description = "Reads normalized jerk on the prepared profile's first jerk ramp."
+workload_id = "profiles.standard_law_sampling"
+workload_version = 1
+
+[parameters]
+law = "s_curve"
+mode = "jerk"

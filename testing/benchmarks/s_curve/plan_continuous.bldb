@@ -1,0 +1,17 @@
+schema = 1
+title = "Continuous S-curve sequence"
+description = "Plans 100 connected affine movements with forward and backward propagation."
+workload_id = "planning.standard_law_sequence"
+workload_version = 1
+
+[parameters]
+law = "s_curve"
+mode = "forward_backward"
+segment_count = 100
+axis_count = 3
+
+[measurement]
+warmup_operations = 1
+iterations = 5
+repetitions = 1
+batch_size = 1

@@ -1,0 +1,9 @@
+schema = 1
+title = "S-curve nanosecond fitting"
+description = "Fits an off-grid continuous reference duration with fixed nonzero boundary speeds."
+workload_id = "profiles.standard_law_generation"
+workload_version = 1
+
+[parameters]
+law = "s_curve"
+case = "quantized"

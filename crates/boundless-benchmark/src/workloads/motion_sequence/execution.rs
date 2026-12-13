@@ -7,6 +7,7 @@ use std::time::Duration;
 use boundless_sdk::MotionExecutor;
 use boundless_standard::{ForwardBackwardLookAhead, TimedMovementPrimitive};
 
+use super::law::Law;
 use super::support::{SequenceFixture, execution_error};
 use crate::registry::{
     BenchmarkCategory, BenchmarkError, BenchmarkParameters, BenchmarkWorkload, ParameterKind,
@@ -16,6 +17,7 @@ use crate::workloads::common;
 
 /// Planned steady execution and FIFO boundary transition workload.
 pub(super) struct MotionSequenceExecutionWorkload;
+struct StandardLawExecutionWorkload;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum ExecutionMode {
@@ -54,77 +56,140 @@ impl BenchmarkWorkload for MotionSequenceExecutionWorkload {
         settings: &WorkloadSettings,
     ) -> Result<Box<dyn PreparedWorkload>, BenchmarkError> {
         parameters.validate_against(&self.descriptor().parameters)?;
-        let mode = match common::text(parameters, "mode", "") {
-            "steady" => ExecutionMode::Steady,
-            "transition" => ExecutionMode::Transition,
-            other => {
-                return Err(BenchmarkError::new(format!(
-                    "unsupported execution mode {other:?}"
-                )));
-            }
-        };
-        let fixture = SequenceFixture::new(parameters)?;
-        let entries = settings.planned_operations().max(1);
-        let count = usize::try_from(entries)
-            .map_err(|_| BenchmarkError::new("planned operation count exceeds address space"))?;
-        if count > 16 {
-            return Err(BenchmarkError::new(
-                "sequence execution fixtures are capped at 16 prepared executors; lower iterations and warmup_operations",
-            ));
+        prepare_sequence_execution(parameters, settings, None)
+    }
+}
+
+impl BenchmarkWorkload for StandardLawExecutionWorkload {
+    /**
+     * Describe paired preplanned ordinary and movement-boundary execution.
+     */
+    fn descriptor(&self) -> &WorkloadDescriptor {
+        static DESCRIPTOR: OnceLock<WorkloadDescriptor> = OnceLock::new();
+        DESCRIPTOR.get_or_init(|| {
+            let mut parameters = MotionSequenceExecutionWorkload.descriptor().parameters.clone();
+            parameters.push(Law::parameter());
+            WorkloadDescriptor::new(
+                "execution.standard_law_sequence",
+                1,
+                "Standard motion law sequence execution",
+                "Ticks an already active affine movement or crosses into a preplanned continuation.",
+                BenchmarkCategory::Execution,
+                parameters,
+            )
+        })
+    }
+
+    /**
+     * Prepare the complete plans and running executors before timing.
+     */
+    fn prepare(
+        &self,
+        parameters: &BenchmarkParameters,
+        settings: &WorkloadSettings,
+    ) -> Result<Box<dyn PreparedWorkload>, BenchmarkError> {
+        parameters.validate_against(&self.descriptor().parameters)?;
+        prepare_sequence_execution(
+            parameters,
+            settings,
+            Some(Law::from_parameters(parameters)?),
+        )
+    }
+}
+
+/**
+ * Prepare one independent, preactivated executor per warm-up or measured tick.
+ */
+fn prepare_sequence_execution(
+    parameters: &BenchmarkParameters,
+    settings: &WorkloadSettings,
+    law: Option<Law>,
+) -> Result<Box<dyn PreparedWorkload>, BenchmarkError> {
+    let mode = match common::text(parameters, "mode", "") {
+        "steady" => ExecutionMode::Steady,
+        "transition" => ExecutionMode::Transition,
+        other => {
+            return Err(BenchmarkError::new(format!(
+                "unsupported execution mode {other:?}"
+            )));
         }
-        let mut pool = Vec::with_capacity(count);
-        let tick = settings.tick();
-        for _ in 0..count {
-            let plan = fixture.plan(&ForwardBackwardLookAhead)?;
-            let first_duration = plan.movements()[0].duration();
-            let preparation_time = match mode {
-                ExecutionMode::Steady
-                    if tick < first_duration.saturating_sub(Duration::from_nanos(1)) =>
-                {
-                    Duration::from_nanos(1)
-                }
-                ExecutionMode::Transition
-                    if plan.movements().len() >= 2
-                        && tick / 2 > Duration::ZERO
-                        && tick / 2 < first_duration
-                        && tick - tick / 2 < plan.movements()[1].duration() =>
-                {
-                    first_duration - tick / 2
-                }
-                _ => {
-                    return Err(BenchmarkError::new(
-                        "tick and sequence cannot isolate the requested execution phase",
-                    ));
-                }
-            };
-            let mut executor = MotionExecutor::builder()
-                .initial_position(fixture.start.clone())
-                .build()
-                .map_err(execution_error)?;
-            for movement in plan.into_movements() {
-                executor
-                    .enqueue(TimedMovementPrimitive::new(movement))
-                    .map_err(execution_error)?;
-            }
-            executor.start().map_err(execution_error)?;
-            let initial = executor.tick(preparation_time).map_err(execution_error)?;
-            if initial.snapshot().active_primitive().is_none() {
+    };
+    let entries = settings.planned_operations().max(1);
+    let count = usize::try_from(entries)
+        .map_err(|_| BenchmarkError::new("planned operation count exceeds address space"))?;
+    let fixture = match law {
+        Some(law) => {
+            if count > 4_096 || super::support::segment_count(parameters)? > 65_536 / count {
                 return Err(BenchmarkError::new(
-                    "sequence did not activate its first movement",
+                    "standard-law execution is capped at 4096 executors and 65536 queued movements",
                 ));
             }
-            pool.push(SequenceExecutorEntry {
-                executor,
-                outcome: None,
-            });
+            SequenceFixture::for_law(parameters, law)?
         }
-        Ok(Box::new(PreparedSequenceExecution {
-            mode,
-            pool,
-            next: 0,
-            tick,
-        }))
+        None => {
+            if count > 16 {
+                return Err(BenchmarkError::new(
+                    "sequence execution fixtures are capped at 16 prepared executors; lower iterations and warmup_operations",
+                ));
+            }
+            SequenceFixture::new(parameters)?
+        }
+    };
+    let mut pool = Vec::with_capacity(count);
+    let tick = settings.tick();
+    for _ in 0..count {
+        let plan = match law {
+            Some(law) => fixture.plan_with_law(law.implementation(), &ForwardBackwardLookAhead)?,
+            None => fixture.plan(&ForwardBackwardLookAhead)?,
+        };
+        let first_duration = plan.movements()[0].duration();
+        let preparation_time = match mode {
+            ExecutionMode::Steady
+                if tick < first_duration.saturating_sub(Duration::from_nanos(1)) =>
+            {
+                Duration::from_nanos(1)
+            }
+            ExecutionMode::Transition
+                if plan.movements().len() >= 2
+                    && tick / 2 > Duration::ZERO
+                    && tick / 2 < first_duration
+                    && tick - tick / 2 < plan.movements()[1].duration() =>
+            {
+                first_duration - tick / 2
+            }
+            _ => {
+                return Err(BenchmarkError::new(
+                    "tick and sequence cannot isolate the requested execution phase",
+                ));
+            }
+        };
+        let mut executor = MotionExecutor::builder()
+            .initial_position(fixture.start.clone())
+            .build()
+            .map_err(execution_error)?;
+        for movement in plan.into_movements() {
+            executor
+                .enqueue(TimedMovementPrimitive::new(movement))
+                .map_err(execution_error)?;
+        }
+        executor.start().map_err(execution_error)?;
+        let initial = executor.tick(preparation_time).map_err(execution_error)?;
+        if initial.snapshot().active_primitive().is_none() {
+            return Err(BenchmarkError::new(
+                "sequence did not activate its first movement",
+            ));
+        }
+        pool.push(SequenceExecutorEntry {
+            executor,
+            outcome: None,
+        });
     }
+    Ok(Box::new(PreparedSequenceExecution {
+        mode,
+        pool,
+        next: 0,
+        tick,
+    }))
 }
 
 struct SequenceExecutorEntry {
@@ -240,5 +305,6 @@ pub(super) fn register(
     registry: &mut crate::registry::BenchmarkRegistry,
 ) -> Result<(), crate::registry::RegistryError> {
     registry.register(MotionSequenceExecutionWorkload)?;
+    registry.register(StandardLawExecutionWorkload)?;
     Ok(())
 }

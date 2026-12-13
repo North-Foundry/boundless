@@ -1,0 +1,18 @@
+schema = 1
+title = "S-curve movement-boundary execution"
+description = "Ticks across a junction into the next moving block in an already planned sequence."
+workload_id = "execution.standard_law_sequence"
+workload_version = 1
+
+[parameters]
+law = "s_curve"
+mode = "transition"
+segment_count = 10
+axis_count = 3
+
+[measurement]
+warmup_operations = 1
+iterations = 5
+repetitions = 1
+batch_size = 1
+logical_tick_ns = 1000000

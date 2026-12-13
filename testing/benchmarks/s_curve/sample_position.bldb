@@ -1,0 +1,9 @@
+schema = 1
+title = "S-curve position sampling"
+description = "Samples normalized position on the prepared profile's first jerk ramp."
+workload_id = "profiles.standard_law_sampling"
+workload_version = 1
+
+[parameters]
+law = "s_curve"
+mode = "position"

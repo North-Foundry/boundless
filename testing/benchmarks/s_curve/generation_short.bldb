@@ -1,0 +1,9 @@
+schema = 1
+title = "Short S-curve generation"
+description = "Generates a rest-to-rest profile below both the feed and acceleration caps."
+workload_id = "profiles.standard_law_generation"
+workload_version = 1
+
+[parameters]
+law = "s_curve"
+case = "short"

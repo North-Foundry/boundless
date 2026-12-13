@@ -1,0 +1,9 @@
+schema = 1
+title = "Trapezoidal rest-to-rest generation"
+description = "Generates a trapezoid with the same speed and acceleration limits as the seven-phase case."
+workload_id = "profiles.standard_law_generation"
+workload_version = 1
+
+[parameters]
+law = "trapezoidal"
+case = "full"

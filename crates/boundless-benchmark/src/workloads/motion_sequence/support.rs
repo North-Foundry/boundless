@@ -1,11 +1,12 @@
 //! Shared sequence fixtures and benchmark error conversion.
 
 use boundless_sdk::{
-    AxisKinematicLimit, AxisKinematicLimits, FeedRate, LinearPath, MotionBlock, MotionPlanner,
-    Position,
+    AxisKinematicLimit, AxisKinematicLimits, FeedRate, LinearPath, MotionBlock, MotionLaw,
+    MotionPlanner, Position,
 };
 use boundless_standard::TrapezoidalProfileGenerator;
 
+use super::law::Law;
 use crate::registry::{BenchmarkError, BenchmarkParameters};
 use crate::workloads::common;
 
@@ -24,6 +25,26 @@ impl SequenceFixture {
      * Build connected equal-direction paths and their reusable machine limits.
      */
     pub(super) fn new(parameters: &BenchmarkParameters) -> Result<Self, BenchmarkError> {
+        Self::with_jerk(parameters, None)
+    }
+
+    /**
+     * Prepare the same machine and blocks for either standard law.
+     */
+    pub(super) fn for_law(
+        parameters: &BenchmarkParameters,
+        law: Law,
+    ) -> Result<Self, BenchmarkError> {
+        Self::with_jerk(parameters, (law == Law::SCurve).then_some(10_000.0))
+    }
+
+    /**
+     * Build the same affine chain with an optional physical jerk limit per axis.
+     */
+    fn with_jerk(
+        parameters: &BenchmarkParameters,
+        jerk: Option<boundless_sdk::Scalar>,
+    ) -> Result<Self, BenchmarkError> {
         let axis_count = common::axis_count(parameters)?;
         let segment_count = segment_count(parameters)?;
         let space = common::axis_space(axis_count, "linear")?;
@@ -36,6 +57,10 @@ impl SequenceFixture {
                 .with_velocity(120.0)
                 .and_then(|limit| limit.with_acceleration(1_000.0))
                 .and_then(|limit| limit.with_deceleration(1_000.0))
+                .and_then(|limit| match jerk {
+                    Some(jerk) => limit.with_jerk(jerk),
+                    None => Ok(limit),
+                })
                 .map_err(|error| BenchmarkError::new(error.to_string()))?;
             limit_builder = limit_builder.axis(common::axis_name(index), limit);
         }
@@ -83,8 +108,19 @@ impl SequenceFixture {
         &self,
         strategy: &dyn boundless_sdk::LookAheadStrategy,
     ) -> Result<boundless_sdk::MotionPlan, BenchmarkError> {
+        self.plan_with_law(&self.law, strategy)
+    }
+
+    /**
+     * Plan the prepared affine chain with a selected public motion law.
+     */
+    pub(super) fn plan_with_law(
+        &self,
+        law: &dyn MotionLaw,
+        strategy: &dyn boundless_sdk::LookAheadStrategy,
+    ) -> Result<boundless_sdk::MotionPlan, BenchmarkError> {
         self.planner
-            .plan_sequence(&self.blocks, &self.limits, &self.law, strategy)
+            .plan_sequence(&self.blocks, &self.limits, law, strategy)
             .map_err(planning_error)
     }
 }

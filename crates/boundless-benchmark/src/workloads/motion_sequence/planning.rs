@@ -3,8 +3,10 @@
 use std::hint::black_box;
 use std::sync::OnceLock;
 
+use boundless_sdk::{LookAheadStrategy, MotionLaw, MotionPlan};
 use boundless_standard::{ExactStopLookAhead, ForwardBackwardLookAhead};
 
+use super::law::Law;
 use super::support::{SequenceFixture, planning_error};
 use crate::registry::{
     BenchmarkCategory, BenchmarkError, BenchmarkParameters, BenchmarkWorkload, ParameterKind,
@@ -14,6 +16,7 @@ use crate::workloads::common;
 
 /// Single-movement baseline and look-ahead batch planning workload.
 pub(super) struct MotionSequencePlanningWorkload;
+struct StandardLawPlanningWorkload;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum PlanningMode {
@@ -56,13 +59,78 @@ impl BenchmarkWorkload for MotionSequencePlanningWorkload {
                 "the single-movement baseline requires one segment",
             ));
         }
-        Ok(Box::new(PreparedSequencePlanning { mode, fixture }))
+        Ok(Box::new(PreparedSequencePlanning {
+            mode,
+            fixture,
+            law: None,
+        }))
+    }
+}
+
+impl BenchmarkWorkload for StandardLawPlanningWorkload {
+    /**
+     * Describe paired exact-stop and continuous affine planning.
+     */
+    fn descriptor(&self) -> &WorkloadDescriptor {
+        static DESCRIPTOR: OnceLock<WorkloadDescriptor> = OnceLock::new();
+        DESCRIPTOR.get_or_init(|| {
+            let mut parameters = sequence_parameters();
+            parameters.push(Law::parameter());
+            WorkloadDescriptor::new(
+                "planning.standard_law_sequence",
+                1,
+                "Standard motion law sequence planning",
+                "Builds and drops an affine plan using the selected standard law and look-ahead strategy.",
+                BenchmarkCategory::Planning,
+                parameters,
+            )
+        })
+    }
+
+    /**
+     * Prepare equivalent connected blocks for each motion law.
+     */
+    fn prepare(
+        &self,
+        parameters: &BenchmarkParameters,
+        _settings: &WorkloadSettings,
+    ) -> Result<Box<dyn PreparedWorkload>, BenchmarkError> {
+        parameters.validate_against(&self.descriptor().parameters)?;
+        let mode = planning_mode(common::text(parameters, "mode", ""))?;
+        if mode == PlanningMode::Baseline {
+            return Err(BenchmarkError::new(
+                "standard-law sequences require a batch strategy",
+            ));
+        }
+        let law = Law::from_parameters(parameters)?;
+        let fixture = SequenceFixture::for_law(parameters, law)?;
+        Ok(Box::new(PreparedSequencePlanning {
+            mode,
+            fixture,
+            law: Some(law),
+        }))
     }
 }
 
 struct PreparedSequencePlanning {
     mode: PlanningMode,
     fixture: SequenceFixture,
+    law: Option<Law>,
+}
+
+impl PreparedSequencePlanning {
+    /**
+     * Build the plan through the selected public law and strategy.
+     */
+    fn plan(&self, strategy: &dyn LookAheadStrategy) -> Result<MotionPlan, BenchmarkError> {
+        match self.law {
+            Some(law) => {
+                let implementation: &dyn MotionLaw = law.implementation();
+                self.fixture.plan_with_law(implementation, strategy)
+            }
+            None => self.fixture.plan(strategy),
+        }
+    }
 }
 
 impl PreparedWorkload for PreparedSequencePlanning {
@@ -75,11 +143,11 @@ impl PreparedWorkload for PreparedSequencePlanning {
                 black_box(self.fixture.baseline()?);
             }
             PlanningMode::ExactStop => {
-                let plan = self.fixture.plan(&ExactStopLookAhead)?;
+                let plan = self.plan(&ExactStopLookAhead)?;
                 black_box(plan.duration());
             }
             PlanningMode::ForwardBackward => {
-                let plan = self.fixture.plan(&ForwardBackwardLookAhead)?;
+                let plan = self.plan(&ForwardBackwardLookAhead)?;
                 black_box(plan.duration());
             }
         }
@@ -98,12 +166,12 @@ impl PreparedWorkload for PreparedSequencePlanning {
             return Ok(());
         }
 
-        let strategy: &dyn boundless_sdk::LookAheadStrategy = match self.mode {
+        let strategy: &dyn LookAheadStrategy = match self.mode {
             PlanningMode::ExactStop => &ExactStopLookAhead,
             PlanningMode::ForwardBackward => &ForwardBackwardLookAhead,
             PlanningMode::Baseline => unreachable!(),
         };
-        let plan = self.fixture.plan(strategy)?;
+        let plan = self.plan(strategy)?;
         if plan.movements().len() != self.fixture.blocks.len()
             || plan.boundary_velocities().len() != self.fixture.blocks.len() + 1
             || plan.duration().is_zero()
@@ -132,6 +200,23 @@ impl PreparedWorkload for PreparedSequencePlanning {
             return Err(BenchmarkError::new(
                 "forward/backward plan has no nonzero interior boundary",
             ));
+        }
+        if self.law.is_some() {
+            for (index, movement) in plan.movements().iter().enumerate() {
+                for (position, expected) in
+                    [(movement.start(), index), (movement.target(), index + 1)]
+                {
+                    if position
+                        .as_slice()
+                        .iter()
+                        .any(|value| *value != expected as f64)
+                    {
+                        return Err(BenchmarkError::new(format!(
+                            "sequence movement {index} lost its programmed endpoint"
+                        )));
+                    }
+                }
+            }
         }
         Ok(())
     }
@@ -169,6 +254,7 @@ pub(super) fn register(
     registry: &mut crate::registry::BenchmarkRegistry,
 ) -> Result<(), crate::registry::RegistryError> {
     registry.register(MotionSequencePlanningWorkload)?;
+    registry.register(StandardLawPlanningWorkload)?;
     Ok(())
 }
 

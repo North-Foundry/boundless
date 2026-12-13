@@ -1,0 +1,9 @@
+schema = 1
+title = "Seven-phase S-curve generation"
+description = "Generates a normalized rest-to-rest profile with seven nonempty phases."
+workload_id = "profiles.standard_law_generation"
+workload_version = 1
+
+[parameters]
+law = "s_curve"
+case = "full"

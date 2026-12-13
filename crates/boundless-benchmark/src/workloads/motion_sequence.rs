@@ -2,7 +2,11 @@
 
 mod execution;
 mod generation;
+mod law;
 mod planning;
+mod profile_cases;
+mod reachability;
+mod sampling;
 mod support;
 
 /**
@@ -14,6 +18,9 @@ pub fn register(
 ) -> Result<(), crate::registry::RegistryError> {
     planning::register(registry)?;
     generation::register(registry)?;
+    profile_cases::register(registry)?;
+    reachability::register(registry)?;
+    sampling::register(registry)?;
     execution::register(registry)?;
     Ok(())
 }
