@@ -274,6 +274,17 @@ fn external_law_and_strategy_plan_and_execute_connected_movements() {
     assert_eq!(plan.end_times().len(), 2);
     assert_eq!(plan.duration(), Duration::from_secs(40));
 
+    let mut buffer = MovementBuffer::new(plan.movements()[0].axis_space()).unwrap();
+    for movement in plan.movements() {
+        for elapsed in [Duration::ZERO, movement.duration() / 2, movement.duration()] {
+            let owned = movement.sample_at(elapsed).unwrap();
+            let profile = movement.sample_into(elapsed, &mut buffer, true).unwrap();
+            assert_eq!(buffer.position(), owned.position());
+            assert_eq!(buffer.commanded_velocity(), owned.commanded_velocity());
+            assert_eq!(&profile, owned.profile_sample());
+        }
+    }
+
     let first = plan.sample_at(Duration::from_secs(10)).unwrap();
     assert!((first.position().as_slice()[0] - 3.75).abs() < 1e-12);
     let joint = plan.sample_at(Duration::from_secs(20)).unwrap();
