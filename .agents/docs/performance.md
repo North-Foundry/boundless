@@ -88,6 +88,14 @@ schedulers, fieldbus stacks and operating systems remain outside that proof.
 Latency is measured separately from allocation counters. The paired workloads include owned output destruction.
 They measure retirement drains separately. See [prepared-execution.md](prepared-execution.md).
 
+Position-limit preparation retains one terminal violation rather than two full
+diagnostics per configured bound. This removed the reproduced twelve-axis
+large-pool regression while preserving the successful ordered coordinate scan
+and zero-allocation rejection. The compact representation still scales with the
+longest bounded axis name and optional custom-unit symbol. High-axis workloads
+retain checked workspace and coordinate traffic. See the
+[execution performance report](../../EXECUTION_PERFORMANCE_REPORT.md).
+
 ## Historical reproducibility
 
 Preserve meaningful checkpoints for major performance-related changes. A

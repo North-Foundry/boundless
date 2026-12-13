@@ -547,6 +547,11 @@ connecting physical drives. Preserve explicit logical time and plan ownership.
 
 ## Local history
 
+The follow-up [execution performance report](EXECUTION_PERFORMANCE_REPORT.md)
+reproduces the twelve-axis large-pool regression, isolates its cold fault
+reservation effect, and records the compact validator implementation. The
+historical measurements above are retained unchanged.
+
 ```text
 b74dfd6 docs(execution): record complete tick and transition baselines
 9e86fe5 feat(math): copy validated coordinates into existing point storage

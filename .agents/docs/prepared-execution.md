@@ -133,7 +133,12 @@ The executor checks time, all positions and diagnostics, invokes validators in
 registration order, and finalizes a completion before committing the target.
 Rejection keeps the accepted prefix, aborts against the prior position, retires
 the failing primitive, and attaches identity and logical time to its fault.
-Position limits preserve the typed cause and axis details via prebuilt templates.
+Position limits preserve the typed cause and axis details via one prebuilt
+single-use violation and a separate incompatible-space diagnostic. The
+violation reserves the longest bounded axis name and optional custom unit
+during preparation. A rejection fills axis identity, boundary, value, bound,
+name and unit without allocating. Custom-unit buffers are moved into the fault
+only for a custom-unit rejection and are restored by the next preparation.
 Prepared sampling failures use fixed categories and text and retain the
 first underlying MotionError in a reserved shared slot. Formatting and explicit rich
 `PrimitiveError::diagnostic` materialization can allocate.
