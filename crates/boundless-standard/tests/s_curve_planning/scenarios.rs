@@ -299,7 +299,20 @@ fn reversals_and_mandatory_stops_have_exact_zero_speed() -> TestResult {
     assert_eq!(speeds[1], 0.0, "explicit stop must remain exact");
     assert_eq!(speeds[2], 80.0, "collinear same-direction blocks continue");
     assert_eq!(speeds[3], 0.0, "reversal must stop");
-    assert_eq!(speeds[4], 0.0, "oblique junction must stop");
+    assert_eq!(speeds[4], 0.0, "right-angle junction must stop");
+    let oblique = blocks(
+        &axes,
+        &[vec![0.0, 0.0], vec![50.0, 0.0], vec![80.0, 40.0]],
+        &[80.0; 2],
+    )?;
+    let turn = plan(&oblique, &limits)?;
+    assert_eq!(turn.boundary_velocities(), [0.0; 3]);
+    assert_eq!(
+        turn.movements()[1]
+            .axis_acceleration_at(Duration::ZERO)?
+            .unwrap(),
+        [0.0; 2]
+    );
     for pair in planned.movements().windows(2) {
         assert_eq!(
             pair[0].axis_acceleration_at(pair[0].duration())?.unwrap(),
