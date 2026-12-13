@@ -366,19 +366,21 @@ unavailable Terra role and audited the executor call graph, owned allocation
 changes, validator templates, reference-count behavior and the owned-path
 question. A separate Luna task implemented the retained-byte measurement. A
 separate Sol task built the isolated stage and validator probes. Luna also
-implemented the locality and CNC examples.
+produced initial drafts of the locality and CNC examples. The main agent
+corrected, expanded, and ran those workloads.
 
 Sol independently proposed the compact validator after the fixed-pool control,
 then reviewed its allocation, custom-unit, fault-detail, ordering and equivalence
 guarantees. Luna independently reviewed the pool hypothesis and attempted to
-falsify it using access order and placement experiments. The final integration
-reran the public benchmarks and the complete verification suite.
+provide access-order and placement evidence. The final integration reran the
+public benchmarks and the complete verification suite.
 
 The Terra role was explicitly unavailable in the model inventory. Sol was the
-documented substitute. Luna and Sol usage limits interrupted two duplicate
-pool and implementation assignments during final review. Their existing evidence
-was used, and the main agent completed the missing integration, measurements,
-and checks rather than claiming unfinished delegated work.
+documented substitute. Usage limits stopped Luna before its final cross-review
+and stopped the CNC and stage workers before a final narrative. Sol completed a
+cross-review of the pool hypothesis. Existing artifacts and evidence were used,
+and the main agent completed the missing integration, measurements, and checks
+rather than claiming unfinished delegated work.
 
 ## Recommendation and limitations
 
