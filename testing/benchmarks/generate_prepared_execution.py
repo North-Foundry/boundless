@@ -62,7 +62,12 @@ def main():
     """Author the complete sampling, execution, transition and exception matrix."""
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("directory", type=Path, help="empty scratch directory for the definitions")
-    directory = parser.parse_args().directory
+    parser.add_argument(
+        "--axis-sweep", action="store_true",
+        help="generate only the matched one-tick scaling experiment through 64 axes",
+    )
+    arguments = parser.parse_args()
+    directory = arguments.directory
     directory.mkdir(parents=True, exist_ok=True)
     if any(directory.iterdir()):
         parser.error("the definition directory must be empty")
@@ -70,6 +75,13 @@ def main():
     dimensions = (1, 3, 6, 12)
     sampling = "profiles.timed_movement_sampling"
     execution = "execution.prepared_cycle"
+    if arguments.axis_sweep:
+        for count in (1, 2, 3, 4, 6, 8, 12, 16, 24, 32, 64):
+            for interface in ("owned", "prepared"):
+                write_case(directory, execution, "steady", interface, count)
+                write_case(directory, execution, "validated", interface, count)
+            write_case(directory, execution, "steady", "prepared", count, velocity=False)
+        return
     for interface in ("owned", "prepared"):
         for case in ("uniform", "trapezoidal", "s_curve", "circular"):
             for count in dimensions:

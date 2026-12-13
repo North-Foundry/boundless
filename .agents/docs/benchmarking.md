@@ -660,3 +660,29 @@ cargo run --release -p boundless-benchmark -- run testing/benchmarks/s_curve --p
 
 A single planning observation cannot establish tail latency. At timer
 resolution use batched throughput to interpret very short operations.
+
+## Executor locality experiments
+
+Use a fresh scratch directory for each run. The optional axis sweep retains
+the version-one public cycle workload, independent executor per operation,
+all-moving affine path, 1 ms tick and 250 µs comparison budget. It emits
+55 definitions for 1, 2, 3, 4, 6, 8, 12, 16, 24, 32 and 64 axes. Each
+dimension has both interfaces with and without limits and a prepared
+unvalidated case with velocity suppressed. The default 79 definitions
+remain unchanged.
+
+```sh
+scratch=$(mktemp -d)
+python3 testing/benchmarks/generate_prepared_execution.py --axis-sweep "$scratch/sweep"
+cargo build --release --locked -p boundless-benchmark
+for mode in latency throughput allocations
+do
+    target/release/boundless-benchmark run "$scratch/sweep" --worktree \
+        --no-save --mode "$mode" --json > "$scratch/$mode.json" || exit 1
+done
+```
+
+Generate definitions once and use the same files from each matching
+revision's checkout. Run each binary from its own source root. The worker
+records the build revision. For order controls, pass one definition path
+per invocation and alternate the interfaces on successive passes.
