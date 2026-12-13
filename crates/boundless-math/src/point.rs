@@ -44,6 +44,16 @@ impl Point {
     }
 
     /**
+     * Validate and copy coordinates into existing point storage.
+     */
+    pub fn copy_from_slice(&mut self, values: &[Scalar]) -> Result<(), MathError> {
+        require_dimension(self.dimension(), values.len())?;
+        validate_components(values)?;
+        self.0.copy_from_slice(values);
+        Ok(())
+    }
+
+    /**
      * Return the vector from this point to the target, rejecting a dimension
      * mismatch or unrepresentable displacement.
      */
