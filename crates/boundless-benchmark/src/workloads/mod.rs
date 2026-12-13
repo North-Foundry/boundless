@@ -15,6 +15,7 @@ mod least_squares_setup;
 mod mathematics;
 mod motion_sequence;
 mod planning;
+mod prepared_execution;
 mod profiles;
 mod simulation;
 mod solver_choice;
@@ -40,6 +41,7 @@ pub fn register_all(registry: &mut BenchmarkRegistry) -> Result<(), RegistryErro
     planning::register(registry)?;
     motion_sequence::register(registry)?;
     execution::register(registry)?;
+    prepared_execution::register(registry)?;
     simulation::register(registry)?;
     Ok(())
 }
