@@ -539,3 +539,68 @@ fn failed_sampling_retains_the_original_cause_without_heap_activity() {
     );
     assert_eq!(executor.snapshot().commanded_position().as_slice(), [0.]);
 }
+
+/**
+ * Reject either boundary on mixed units without growing or dropping strings.
+ * Longest name and longest symbol deliberately belong to different axes.
+ */
+#[test]
+fn prepared_limit_faults_match_owned_checks_for_every_axis_and_boundary() {
+    let axes = AxisSpace::builder()
+        .linear("X")
+        .rotary("Turntable")
+        .generic("AuxiliaryCoordinate", "µ")
+        .generic("B", "application-specific-units")
+        .build()
+        .unwrap();
+    let limits = AxisLimits::new(
+        axes.clone(),
+        [AxisLimit::new(Some(-2.0), Some(3.0)).unwrap(); 4],
+    )
+    .unwrap();
+    for index in 0..axes.dimension() {
+        for value in [-2.5, 4.0] {
+            let start = axes.position([0.0; 4]).unwrap();
+            let mut coordinates = [0.0; 4];
+            coordinates[index] = value;
+            let target = axes.position(coordinates).unwrap();
+            let expected = limits.check_position(&target).unwrap_err();
+            let path = LinearPath::new(start.clone(), target).unwrap();
+            let movement = TimedMovement::new(path, SECOND).unwrap();
+            let mut executor = MotionExecutor::builder()
+                .initial_position(start)
+                .validator(boundless_standard::PositionLimitValidator::new(
+                    limits.clone(),
+                ))
+                .build()
+                .unwrap();
+            let id = executor
+                .enqueue(TimedMovementPrimitive::new(movement))
+                .unwrap();
+            executor.prepare(capacities(4, 1, 1, true)).unwrap();
+            executor.start().unwrap();
+            assert_eq!(
+                prepared_tick_is_heap_free(&mut executor, SECOND / 2),
+                PreparedOutcome::Complete
+            );
+            assert_eq!(
+                prepared_tick_is_heap_free(&mut executor, SECOND / 2),
+                PreparedOutcome::Faulted
+            );
+            let fault = executor.fault().unwrap();
+            assert_eq!(fault.primitive_id, Some(id));
+            assert_eq!(fault.execution_time, SECOND / 2);
+            assert_eq!(
+                fault
+                    .cause()
+                    .unwrap()
+                    .downcast_ref::<AxisLimitsCheckError>(),
+                Some(&expected)
+            );
+            let AxisLimitsCheckError::Violation(violation) = expected else {
+                panic!("expected a coordinate violation");
+            };
+            assert_eq!(fault.details.position_violation(), Some(&violation));
+        }
+    }
+}
