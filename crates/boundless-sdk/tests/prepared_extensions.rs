@@ -281,3 +281,145 @@ fn prepared_extension_can_report_borrowed_diagnostics() {
         &[Some(1.)]
     );
 }
+
+#[derive(Clone, Copy)]
+enum Rejection {
+    Duplicate,
+    Empty,
+    Diagnostics,
+    Time,
+    Finalize,
+}
+
+struct RejectedCommand<'a> {
+    target: &'a Position,
+    rejection: Rejection,
+    failure: Option<PrimitiveError>,
+    aborted: &'a std::cell::Cell<bool>,
+}
+
+impl MotionPrimitive for RejectedCommand<'_> {
+    /**
+     * Identify the deliberately invalid application callback.
+     */
+    fn name(&self) -> &str {
+        "rejected command"
+    }
+
+    /**
+     * Use the public prepared submission path to exercise its runtime checks.
+     */
+    fn supports_prepared(&self) -> bool {
+        true
+    }
+
+    /**
+     * Ignore submission errors to ensure the executor still rejects the invocation.
+     */
+    fn tick(
+        &mut self,
+        context: &mut ExecutionContext<'_>,
+        budget: Duration,
+    ) -> Result<PrimitiveResult, PrimitiveError> {
+        if matches!(self.rejection, Rejection::Empty) {
+            let _ = context.command_positions_ref(&[]);
+        }
+        context.command_position_ref(self.target)?;
+        match self.rejection {
+            Rejection::Duplicate => {
+                let _ = context.command_position_ref(self.target);
+            }
+            Rejection::Diagnostics => {
+                let _ = context
+                    .report_diagnostics_ref(&MotionDiagnostics::new().with_progress(Scalar::NAN));
+            }
+            Rejection::Time => return Ok(PrimitiveResult::running(Duration::ZERO)),
+            _ => {}
+        }
+        Ok(PrimitiveResult::completed(budget))
+    }
+
+    /**
+     * Observe the validated candidate and reject it before commitment.
+     */
+    fn finalize(&mut self, context: &ExecutionContext<'_>) -> Result<(), PrimitiveError> {
+        assert!(matches!(self.rejection, Rejection::Finalize));
+        assert_eq!(context.commanded_position(), self.target);
+        assert_eq!(context.execution_time(), DURATION);
+        Err(self.failure.take().expect("prebuilt finalization error"))
+    }
+
+    /**
+     * Ensure abort sees the last accepted command and logical clock.
+     */
+    fn abort(&mut self, context: &ExecutionContext<'_>) {
+        assert_eq!(context.commanded_position().as_slice(), [0.]);
+        assert_eq!(context.execution_time(), Duration::ZERO);
+        assert!(!self.aborted.replace(true));
+    }
+}
+
+/**
+ * Refuse invalid submissions and failed finalization without exposing any candidate state.
+ */
+#[test]
+fn rejected_prepared_callbacks_abort_against_the_previous_command() {
+    let axes = AxisSpace::builder().linear("X").build().unwrap();
+    let target = axes.position([1.]).unwrap();
+    for (rejection, code) in [
+        (
+            Rejection::Duplicate,
+            "boundless.execution.multiple_proposals",
+        ),
+        (Rejection::Empty, "boundless.execution.empty_proposal"),
+        (
+            Rejection::Diagnostics,
+            "boundless.execution.invalid_diagnostics",
+        ),
+        (
+            Rejection::Time,
+            "boundless.execution.invalid_time_consumption",
+        ),
+        (Rejection::Finalize, "example.finalize"),
+    ] {
+        let aborted = std::cell::Cell::new(false);
+        let mut executor = MotionExecutor::new(axes.position([0.]).unwrap()).unwrap();
+        let id = executor
+            .enqueue(RejectedCommand {
+                target: &target,
+                rejection,
+                aborted: &aborted,
+                failure: Some(PrimitiveError::new(
+                    "example.finalize",
+                    "candidate rejected",
+                )),
+            })
+            .unwrap();
+        executor
+            .prepare(ExecutionCapacities {
+                events: 3,
+                proposals: 1,
+                retirements: 1,
+                transitions: 1,
+                velocity: false,
+            })
+            .unwrap();
+        executor.start().unwrap();
+        let step = executor.tick_prepared(DURATION).unwrap();
+        assert_eq!(step.outcome(), PreparedOutcome::Faulted);
+        assert_eq!(step.fault().unwrap().code.as_str(), code);
+        assert_eq!(step.fault().unwrap().primitive_id, Some(id));
+        assert_eq!(step.commanded_position().as_slice(), [0.]);
+        assert_eq!(step.primitive_progress(), None);
+        assert_eq!(step.consumed_time(), Duration::ZERO);
+        assert_eq!(step.remaining_time(), DURATION);
+        assert!(matches!(
+            step.events(),
+            [
+                PreparedEvent::PrimitiveStarted { .. },
+                PreparedEvent::PrimitiveFaulted { .. }
+            ]
+        ));
+        assert!(aborted.get());
+    }
+}
