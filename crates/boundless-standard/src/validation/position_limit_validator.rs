@@ -1,8 +1,9 @@
 use std::time::Duration;
 
 use boundless_sdk::{
-    AxisLimitBoundary, AxisLimitViolation, AxisLimits, AxisLimitsCheckError, FaultDetails,
-    MotionFault, MotionValidator, Position, ProposedMotion, ValidationContext, ValidationError,
+    AxisId, AxisLimitBoundary, AxisLimitViolation, AxisLimits, AxisLimitsCheckError, AxisUnit,
+    FaultDetails, MotionFault, MotionValidator, Position, ProposedMotion, ValidationContext,
+    ValidationError,
 };
 
 /// Built-in validation for configured axes and inclusive coordinate limits.
@@ -15,7 +16,9 @@ pub struct PositionLimitValidator {
 #[derive(Debug)]
 struct PreparedLimitFaults {
     incompatible_space: Option<ValidationError>,
-    by_axis: Vec<[Option<ValidationError>; 2]>,
+    violation: Option<ValidationError>,
+    // Retain custom unit buffers when a standard-unit axis rejects the proposal.
+    custom_units: Option<Box<[String; 2]>>,
 }
 
 impl Clone for PositionLimitValidator {
@@ -79,18 +82,26 @@ impl PositionLimitValidator {
     }
 
     /**
-     * Construct one retained fault template for an inclusive axis boundary.
+     * Reserve both copies of the axis name in the terminal violation template.
      */
-    fn prepared_fault(violation: AxisLimitViolation) -> ValidationError {
+    fn prepared_fault(axis_id: AxisId, name_capacity: usize) -> ValidationError {
+        let violation = || AxisLimitViolation {
+            axis_id,
+            axis_name: String::with_capacity(name_capacity),
+            value: 0.0,
+            bound: 0.0,
+            boundary: AxisLimitBoundary::Minimum,
+            unit: AxisUnit::Millimeters,
+        };
         let fault = MotionFault::new(
             "boundless.axis.position_limit",
             "validator",
             "axis position limit violated",
             None,
             Duration::ZERO,
-            FaultDetails::new().with_position_violation(violation.clone()),
+            FaultDetails::new().with_position_violation(violation()),
         )
-        .with_cause(AxisLimitsCheckError::Violation(violation));
+        .with_cause(AxisLimitsCheckError::Violation(violation()));
         ValidationError::new(fault)
     }
 
@@ -115,20 +126,18 @@ impl PositionLimitValidator {
         };
 
         let (axis_id, boundary, value, bound) = violation;
-        let slot = match boundary {
-            AxisLimitBoundary::Minimum => 0,
-            AxisLimitBoundary::Maximum => 1,
-        };
-        if let Some(mut template) = self
-            .prepared_faults
-            .as_mut()
-            .and_then(|faults| faults.by_axis[axis_id.index()][slot].take())
-            && template.set_prepared_position_value(value)
+        let axis = &self.limits.axis_space().axes()[axis_id.index()];
+        if let Some(faults) = &mut self.prepared_faults
+            && let Some(mut template) = faults.violation.take()
+            && template.set_prepared_position_violation(
+                axis,
+                violation,
+                faults.custom_units.as_deref_mut(),
+            )
         {
             return Err(template);
         }
 
-        let axis = &self.limits.axis_space().axes()[axis_id.index()];
         Err(Self::fault(AxisLimitsCheckError::Violation(
             AxisLimitViolation {
                 axis_id,
@@ -145,34 +154,37 @@ impl PositionLimitValidator {
      * Build all typed diagnostic storage before prepared validation begins.
      */
     fn prepare_faults(&mut self) {
-        let axes = self.limits.axis_space().axes();
-        let by_axis = self
-            .limits
-            .as_slice()
-            .iter()
-            .zip(axes)
-            .map(|(limit, axis)| {
-                let Ok(axis_id) = self.limits.axis_space().axis_id(axis.name()) else {
-                    return [None, None];
-                };
-                let make_violation = |boundary, value| AxisLimitViolation {
-                    axis_id,
-                    axis_name: axis.name().to_owned(),
-                    value,
-                    bound: value,
-                    boundary,
-                    unit: axis.unit().clone(),
-                };
-                [
-                    limit.minimum().map(|minimum| {
-                        Self::prepared_fault(make_violation(AxisLimitBoundary::Minimum, minimum))
-                    }),
-                    limit.maximum().map(|maximum| {
-                        Self::prepared_fault(make_violation(AxisLimitBoundary::Maximum, maximum))
-                    }),
-                ]
-            })
-            .collect();
+        let space = self.limits.axis_space();
+        let mut bounded_axes =
+            self.limits
+                .as_slice()
+                .iter()
+                .zip(space.axes())
+                .filter_map(|(limit, axis)| {
+                    (limit.minimum().is_some() || limit.maximum().is_some()).then_some(axis)
+                });
+        let mut violation = None;
+        let mut custom_units = None;
+        if let Some(first) = bounded_axes.next()
+            && let Ok(axis_id) = space.axis_id(first.name())
+        {
+            let (name_capacity, unit_capacity) =
+                std::iter::once(first)
+                    .chain(bounded_axes)
+                    .fold((0, 0), |(name, unit), axis| {
+                        (
+                            name.max(axis.name().len()),
+                            unit.max(axis.unit().symbol().map_or(0, str::len)),
+                        )
+                    });
+            violation = Some(Self::prepared_fault(axis_id, name_capacity));
+            if unit_capacity > 0 {
+                custom_units = Some(Box::new([
+                    String::with_capacity(unit_capacity),
+                    String::with_capacity(unit_capacity),
+                ]));
+            }
+        }
         self.prepared_faults = Some(PreparedLimitFaults {
             incompatible_space: Some(ValidationError::new(
                 MotionFault::new(
@@ -185,7 +197,8 @@ impl PositionLimitValidator {
                 )
                 .with_cause(AxisLimitsCheckError::IncompatibleAxisSpace),
             )),
-            by_axis,
+            violation,
+            custom_units,
         });
     }
 }
@@ -214,7 +227,7 @@ impl MotionValidator for PositionLimitValidator {
     }
 
     /**
-     * Allocate diagnostic storage for every configured limit before execution.
+     * Reserve diagnostics for a single terminal rejection before execution.
      */
     fn prepare(&mut self) {
         self.prepare_faults();
@@ -274,6 +287,130 @@ mod tests {
         };
         assert_eq!(violation.value, 4.5);
         assert_eq!(violation.bound, 3.0);
+    }
+
+    /**
+     * Borrow the two independently owned copies of a prepared violation.
+     */
+    fn violation_parts(error: &ValidationError) -> [&AxisLimitViolation; 2] {
+        let fault = error.fault();
+        let cause = fault
+            .cause()
+            .unwrap()
+            .downcast_ref::<AxisLimitsCheckError>()
+            .unwrap();
+        let AxisLimitsCheckError::Violation(typed) = cause else {
+            panic!("expected a typed position-limit cause");
+        };
+        [fault.details.position_violation().unwrap(), typed]
+    }
+
+    /**
+     * Verify one template covers both bounds and retains custom storage across a standard fault.
+     */
+    #[test]
+    fn prepared_template_reuses_names_and_only_moves_units_for_custom_faults() {
+        let rotary_name = "long-rotary-axis-name";
+        let custom_name = "sensor";
+        let custom_unit = "μ-radians per volt";
+        let axes = AxisSpace::builder()
+            .linear("X")
+            .rotary(rotary_name)
+            .generic(custom_name, custom_unit)
+            .build()
+            .unwrap();
+        let limits = AxisLimits::builder(axes.clone())
+            .axis("X", AxisLimit::new(None, Some(1.0)).unwrap())
+            .axis(rotary_name, AxisLimit::new(None, Some(3.0)).unwrap())
+            .axis(custom_name, AxisLimit::new(Some(-2.0), None).unwrap())
+            .build()
+            .unwrap();
+        let mut validator = PositionLimitValidator::new(limits);
+
+        for (coordinates, index, boundary, value, bound) in [
+            ([1.0, 4.0, -3.0], 1, AxisLimitBoundary::Maximum, 4.0, 3.0),
+            ([1.0, 3.0, -3.0], 2, AxisLimitBoundary::Minimum, -3.0, -2.0),
+        ] {
+            validator.prepare_faults();
+            validator
+                .check_prepared(&axes.position([1.0, 3.0, -2.0]).unwrap())
+                .unwrap();
+            let reserve = validator.prepared_faults.as_ref().unwrap();
+            let name_buffers = violation_parts(reserve.violation.as_ref().unwrap())
+                .map(|part| part.axis_name.as_ptr());
+            let unit_buffers = reserve
+                .custom_units
+                .as_ref()
+                .unwrap()
+                .each_ref()
+                .map(|unit| unit.as_ptr());
+            let position = axes.position(coordinates).unwrap();
+            let error = validator.check_prepared(&position).unwrap_err();
+            let AxisLimitsCheckError::Violation(expected) =
+                validator.limits.check_position(&position).unwrap_err()
+            else {
+                panic!("expected an owned position-limit violation");
+            };
+            assert_eq!(expected.axis_id.index(), index);
+            assert_eq!(
+                (expected.boundary, expected.value, expected.bound),
+                (boundary, value, bound)
+            );
+            let parts = violation_parts(&error);
+            assert_eq!(parts, [&expected, &expected]);
+            for (part, reserved_name) in parts.iter().zip(name_buffers) {
+                assert_eq!(part.axis_name.as_ptr(), reserved_name);
+            }
+
+            let remaining_units = validator
+                .prepared_faults
+                .as_ref()
+                .unwrap()
+                .custom_units
+                .as_ref()
+                .unwrap();
+            if index == 2 {
+                for (part, reserved_unit) in parts.iter().zip(unit_buffers) {
+                    assert_eq!(part.unit.symbol().unwrap().as_ptr(), reserved_unit);
+                }
+                assert!(remaining_units.iter().all(|unit| unit.capacity() == 0));
+            } else {
+                assert_eq!(
+                    remaining_units.each_ref().map(|unit| unit.as_ptr()),
+                    unit_buffers
+                );
+            }
+        }
+    }
+
+    /**
+     * Preserve the existing value-only bridge and its unique-cause check.
+     */
+    #[test]
+    fn prepared_value_bridge_survives_template_compaction() {
+        let mut validator = validator();
+        validator.prepare_faults();
+        let mut template = validator
+            .prepared_faults
+            .as_mut()
+            .unwrap()
+            .violation
+            .take()
+            .unwrap();
+        let cloned = template.clone();
+        assert!(!template.set_prepared_position_value(4.5));
+        assert!(
+            violation_parts(&template)
+                .iter()
+                .all(|part| part.value == 0.0)
+        );
+        drop(cloned);
+        assert!(template.set_prepared_position_value(4.5));
+        assert!(
+            violation_parts(&template)
+                .iter()
+                .all(|part| part.value == 4.5)
+        );
     }
 
     /**

@@ -6,7 +6,11 @@ use std::{
     time::Duration,
 };
 
-use crate::{AxisLimitViolation, AxisLimitsCheckError, PrimitiveId};
+use crate::{
+    AxisConfig, AxisId, AxisLimitBoundary, AxisLimitViolation, AxisLimitsCheckError, AxisUnit,
+    PrimitiveId,
+};
+use boundless_math::Scalar;
 
 /// Extensible diagnostic code identifying a motion fault category.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -252,21 +256,80 @@ impl MotionFault {
      * This hidden bridge supports standard validators that move a prebuilt
      * diagnostic out of preparation storage on a terminal execution failure.
      */
-    pub(crate) fn set_prepared_position_value(&mut self, value: boundless_math::Scalar) -> bool {
-        let Some(detail) = self.details.position_violation.as_mut() else {
+    pub(crate) fn set_prepared_position_value(&mut self, value: Scalar) -> bool {
+        let Some((detail, cause)) = self.prepared_position_parts() else {
             return false;
         };
-        let Some(AxisLimitsCheckError::Violation(violation)) = self
-            .cause
-            .as_mut()
-            .and_then(Arc::get_mut)
-            .and_then(|cause| cause.downcast_mut::<AxisLimitsCheckError>())
-        else {
-            return false;
-        };
-        violation.value = value;
         detail.value = value;
+        cause.value = value;
         true
+    }
+
+    /**
+     * Fill the preallocated detail and cause from the first rejected bound.
+     */
+    pub(crate) fn set_prepared_position_violation(
+        &mut self,
+        axis: &AxisConfig,
+        (axis_id, boundary, value, bound): (AxisId, AxisLimitBoundary, Scalar, Scalar),
+        custom_units: Option<&mut [String; 2]>,
+    ) -> bool {
+        let Some((detail, cause)) = self.prepared_position_parts() else {
+            return false;
+        };
+        let name = axis.name();
+        if detail.axis_name.capacity() < name.len()
+            || cause.axis_name.capacity() < name.len()
+            || detail.unit.symbol().is_some()
+            || cause.unit.symbol().is_some()
+        {
+            return false;
+        }
+
+        let units = match axis.unit() {
+            AxisUnit::Millimeters => [AxisUnit::Millimeters, AxisUnit::Millimeters],
+            AxisUnit::Degrees => [AxisUnit::Degrees, AxisUnit::Degrees],
+            AxisUnit::Custom(symbol) => {
+                let Some(buffers) = custom_units else {
+                    return false;
+                };
+                if buffers
+                    .iter()
+                    .any(|buffer| buffer.capacity() < symbol.len())
+                {
+                    return false;
+                }
+                buffers.each_mut().map(|buffer| {
+                    buffer.clear();
+                    buffer.push_str(symbol);
+                    AxisUnit::Custom(std::mem::take(buffer))
+                })
+            }
+        };
+        for (violation, unit) in [detail, cause].into_iter().zip(units) {
+            violation.axis_id = axis_id;
+            violation.axis_name.clear();
+            violation.axis_name.push_str(name);
+            violation.boundary = boundary;
+            violation.value = value;
+            violation.bound = bound;
+            violation.unit = unit;
+        }
+        true
+    }
+
+    /**
+     * Borrow both writable copies of a uniquely owned prepared position violation.
+     */
+    fn prepared_position_parts(
+        &mut self,
+    ) -> Option<(&mut AxisLimitViolation, &mut AxisLimitViolation)> {
+        let detail = self.details.position_violation.as_mut()?;
+        let cause = Arc::get_mut(self.cause.as_mut()?)?.downcast_mut::<AxisLimitsCheckError>()?;
+        match cause {
+            AxisLimitsCheckError::Violation(violation) => Some((detail, violation)),
+            AxisLimitsCheckError::IncompatibleAxisSpace => None,
+        }
     }
 }
 

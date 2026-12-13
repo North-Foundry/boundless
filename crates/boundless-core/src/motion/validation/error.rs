@@ -1,6 +1,8 @@
 use std::{error::Error, fmt::Display, time::Duration};
 
-use crate::{MotionFault, PrimitiveId};
+use boundless_math::Scalar;
+
+use crate::{AxisConfig, AxisId, AxisLimitBoundary, MotionFault, PrimitiveId};
 
 /// Cloneable error returned when a motion validator rejects an input.
 #[derive(Clone, Debug)]
@@ -32,8 +34,22 @@ impl ValidationError {
      * have been moved out of preparation storage.
      */
     #[doc(hidden)]
-    pub fn set_prepared_position_value(&mut self, value: boundless_math::Scalar) -> bool {
+    pub fn set_prepared_position_value(&mut self, value: Scalar) -> bool {
         self.fault.set_prepared_position_value(value)
+    }
+
+    /**
+     * Fill a single-use position-limit template using reserved names and optional custom units.
+     */
+    #[doc(hidden)]
+    pub fn set_prepared_position_violation(
+        &mut self,
+        axis: &AxisConfig,
+        violation: (AxisId, AxisLimitBoundary, Scalar, Scalar),
+        custom_units: Option<&mut [String; 2]>,
+    ) -> bool {
+        self.fault
+            .set_prepared_position_violation(axis, violation, custom_units)
     }
 
     /**
