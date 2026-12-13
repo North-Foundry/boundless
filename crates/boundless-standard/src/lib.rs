@@ -13,6 +13,7 @@ pub use metrics::EuclideanMetric;
 pub use path_strategy::{CircularBlendingStrategy, ExactPathStrategy};
 pub use primitives::{Dwell, LinearMovement, LinearMovementBuilder, TimedMovementPrimitive};
 pub use profiles::{
-    ConstantVelocityProfile, TrapezoidalProfileGenerator, TrapezoidalVelocityProfile,
+    ConstantVelocityProfile, SCurveMotionLaw, SCurveProfile, TrapezoidalProfileGenerator,
+    TrapezoidalVelocityProfile,
 };
 pub use validation::PositionLimitValidator;

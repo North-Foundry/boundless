@@ -1,6 +1,6 @@
 use boundless_sdk::*;
 
-use super::{TrapezoidalVelocityProfile, trapezoidal_velocity::validate_boundary};
+use super::{TrapezoidalVelocityProfile, timing::validate_boundary};
 
 /// Builds trapezoidal or triangular profiles from normalized constraints.
 ///
