@@ -85,6 +85,27 @@ work and discards the entire queue. This preserves an already-started planned
 sequence from accidental partial clearing, but does not make execution
 transactional across primitive failures or provide a physical safety guarantee.
 
+## Prepared capability
+
+MotionPrimitive::supports_prepared() defaults to false. A true declaration
+allows preparation to admit the primitive into the bounded executor, but it
+is a trusted capability statement rather than a machine-checked proof.
+Prepared hooks must use reusable submissions such as command_position_ref,
+command_positions_ref, report_diagnostics_ref, command_movement, and
+report_stationary when those represent the intended behavior. They must not
+plan, format, grow storage, block, or destroy large application state inside
+the cycle.
+
+The standard TimedMovementPrimitive and Dwell support this contract.
+LinearMovement does not because activation may construct a plan and profile.
+Prepared validation calls MotionValidator::prepare once during executor
+preparation, then validate_prepared during proposal acceptance. The default
+validate_prepared delegates to validate. Custom callbacks remain responsible
+for their own allocation and work bounds.
+
+See [prepared-execution.md](prepared-execution.md) for reserved capacities,
+events, continuation, trust boundaries, and verified standard behavior.
+
 ## External primitive example
 
 An external primitive is trusted Rust code compiled into the host process

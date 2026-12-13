@@ -49,3 +49,8 @@ cargo run -p boundless-standard --example custom_validator
 Motion faults are Rust data structures. The core does not require JSON
 serialization or prescribe an HMI representation. See [validation.md](validation.md)
 for the automatic validation contract.
+
+## Prepared interpolation
+
+PreparedStep borrows active diagnostics and the retained fault. Inspect codes and details directly. Formatting, cloning and materializing a compact PrimitiveError can allocate.
+See [prepared execution](prepared-execution.md) for the full contract.

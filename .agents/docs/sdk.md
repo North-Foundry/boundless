@@ -93,6 +93,25 @@ The SDK prelude exposes the contracts and `CircularPath`. Supply a single
 `MotionLaw` for all axes. Existing laws should remove their former `name`
 method and callers should remove `require_axis_law` calls.
 
+## Prepared execution extensions
+
+After queue construction, prepare(ExecutionCapacities) reserves executor-owned
+storage for event records, waypoint proposals, physical velocity diagnostics,
+and deferred retirement. tick_prepared(Duration) returns a borrowed
+PreparedStep instead of an owned ExecutionStep. It shares the same executor
+loop, validation, fault handling, time accounting, and protected groups as
+tick(Duration). See [prepared-execution.md](prepared-execution.md).
+
+The SDK exposes MovementBuffer for direct reusable sampling. Pass it to
+TimedMovement::sample_into to evaluate one profile once and reuse position and
+velocity storage. For extension primitives, override supports_prepared and
+use borrowed proposal and diagnostic methods. Validators may override prepare
+and validate_prepared to prebuild diagnostics. The type system enforces signatures and lifetimes. Preparation checks
+primitive capabilities and reserves storage. Activation and submission check
+axis compatibility. Custom callback behavior remains trusted. See
+[external examples](../../crates/boundless-sdk/tests/prepared_extensions.rs)
+and the [Hermite law](../../crates/boundless-sdk/tests/sequence_extensions.rs).
+
 ## Extensions and standard implementations
 
 An application implementing its own behavior depends on `boundless-sdk`.

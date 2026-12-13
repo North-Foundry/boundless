@@ -71,6 +71,23 @@ Workload correctness checks run outside timing. See
 [benchmarking.md](benchmarking.md#contour-workloads) and
 [path-planning.md](path-planning.md).
 
+## Prepared cyclic execution
+
+Planning, queue construction, executor preparation, and creation of a
+`MovementBuffer` belong before the interpolation cycle. The public
+tick_prepared operation and all PreparedStep observations have deterministic
+zero-allocation and zero-deallocation checks for first-party standard timed
+movements and dwells. Prepare reserves event, proposal, diagnostic, name and
+retirement capacity. Event, retirement and transition limits stop before invocation.
+Excess waypoints fault before commitment.
+
+Zero heap activity does not prove bounded work or a deadline guarantee.
+Caller-specified transition and proposal capacities bound standard transition
+and waypoint work, but custom primitives, validators, paths, profiles, laws,
+schedulers, fieldbus stacks and operating systems remain outside that proof.
+Latency is measured separately from allocation counters. The paired workloads include owned output destruction.
+They measure retirement drains separately. See [prepared-execution.md](prepared-execution.md).
+
 ## Historical reproducibility
 
 Preserve meaningful checkpoints for major performance-related changes. A
@@ -113,7 +130,8 @@ For N blocks in D axes, one local replacement per corner produces at most
 2N−1 segments. Standard local geometry and preparation cost O(ND) with
 linear storage at fixed D. A constant-time reachability query gives O(N)
 propagation. External callbacks need their own bounds. Group insertion
-allocates queue storage and primitive identities. Tick cost includes proposals,
-validation, snapshots and events for each crossed primitive. Group protection
-does not bound transitions per tick. The executor has no hardware deadline or
-allocation-free guarantee. Keep work on the planning side where possible.
+allocates queue storage and primitive identities. The owned tick may allocate
+for proposals, snapshots and events. Group protection alone does not bound
+transitions. Prepared execution supplies an explicit transition limit and
+reserves storage for the verified standard cases. Neither API establishes a
+hardware deadline.

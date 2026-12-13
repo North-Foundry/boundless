@@ -47,3 +47,8 @@ If an executor yields with unused cycle time, the driver passes that remainder
 to the next tick before supplying another full cycle. The tick limit bounds
 the call. It does not impose a wall-clock deadline or guarantee that extension
 code returns.
+
+## Prepared interpolation
+
+Run `cargo run -p boundless-sim --example prepared_interpolation` to compare each prepared XYZ command and velocity against drive_executor for an affine S-curve and a circularly blended trapezoid.
+See [prepared execution](prepared-execution.md) for the full contract.

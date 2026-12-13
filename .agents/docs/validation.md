@@ -90,3 +90,8 @@ machine_position_limits`.
 
 See [diagnostics.md](diagnostics.md) for the fault details returned by a
 rejection and [primitives.md](primitives.md) for proposal submission.
+
+## Prepared interpolation
+
+MotionValidator::prepare may reserve state before interpolation. validate_prepared defaults to validate and must enforce the same policy. PositionLimitValidator moves a single-use typed fault out on rejection.
+See [prepared execution](prepared-execution.md) for the full contract.

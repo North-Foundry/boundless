@@ -6,7 +6,7 @@ Completed temporal work includes the object-safe `MotionProfile` and `ProfileSam
 
 Numerical stabilization completed explicit triangular and trapezoidal construction, stable triangular peak calculation, conservative temporal dilation of nanosecond-quantized durations, coherent single-evaluation `TimedMovement::sample_at` observations, robust affine velocity diagnostics, strengthened profile and generator contracts, and deterministic generated profile coverage including phase-boundary and finite-difference checks.
 
-The next increment is an independent reader and validator for version-two traces. It can verify column order, units, timing, boundary semantics, and numerical round trips without changing the engine.
+The next trace increment is an independent reader and validator for version-two traces. It can verify column order, units, timing, boundary semantics, and numerical round trips without changing the engine.
 
 Completed benchmarking infrastructure includes the standalone
 `boundless-benchmark` crate, declarative `.bldb` definitions, an initial
@@ -48,6 +48,24 @@ kinematic solutions, an allocation-free prepared inverse lifecycle with
 compatible target and seed updates, independent analytical benchmark references,
 structured numerical benchmark details, stronger environment compatibility, and
 prepared inverse and trajectory benchmark coverage for every tested solver.
+
+Prepared interpolation now shares one executor loop with the existing owned
+API. It provides explicit event, proposal, retirement and transition
+capacities, borrowed committed observations, compact ordered events,
+transactional reusable proposals, optional physical velocity observations,
+bounded resource outcomes and deferred retirement. The standard timed
+movement and dwell execute without allocation, reallocation or deallocation
+during prepared ticks, phase changes, movement boundaries, protected groups,
+and final completion. Reusable movement sampling evaluates its profile once.
+Prepared position-limit failures preserve structured typed causes without heap
+activity. Allocation and equivalence tests, paired release benchmarks, a
+prepared simulation example and an engineering report cover the milestone.
+
+The next execution increment is a hardware-independent cyclic runtime and
+Hardware Abstraction Layer exercised through a virtual backend. It should own
+physical scheduling policy and setpoint delivery without changing the
+planning, preparation or logical-time contracts. EtherCAT, CiA 402, drive
+feedback, homing, and PREEMPT_RT integration remain later increments.
 
 [Contour control](path-planning.md) now supports per-block permissions, exact
 stops, symmetric tolerance bounds on Cartesian circular fillets, derivative-based

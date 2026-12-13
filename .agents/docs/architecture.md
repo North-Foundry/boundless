@@ -92,3 +92,8 @@ workspace lifecycle, numerical limits and selection API are documented in
 - Implement standard behavior through the same SDK contracts used by external extensions.
 - Add crates when their implementation milestone begins.
 - Treat real-time execution and physical hardware integration as future work.
+
+## Prepared interpolation
+
+The owned and prepared APIs share MotionExecutor::advance. The executor owns prepared storage and keeps queue and plan lifetimes separate from borrowed step observations.
+See [prepared execution](prepared-execution.md) for the full contract.

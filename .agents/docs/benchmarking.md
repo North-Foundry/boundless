@@ -599,11 +599,36 @@ checkpoint and measurement status before comparing results.
 The paired junction cases include shared front-end work and sentinel handling.
 Compare them on the same straight chain. The difference includes branching
 and cap handling as well as tangent evaluation. No profile is generated.
-Prepared tick fixtures consume an initial 1 ns before timing and retain steps
+The consolidation suite’s owned tick fixtures consume an initial 1 ns before timing and retain steps
 for subsequent event verification. These tiny logical budgets isolate
 transitions and do not simulate a target controller cycle. Limit prepared
 pools to 4,096 operations and queue fixtures to 65,536 primitives in total.
 Use batch size 1 for latency and separate allocation measurements.
+
+## Prepared execution workloads
+
+The generator at testing/benchmarks/generate_prepared_execution.py writes the
+release matrix into an empty scratch directory. It covers owned and prepared
+sampling and one-cycle execution on 1, 3, 6 and 12 axes, optional velocity
+observation, validators, a custom primitive, S-curve phases, linear and
+circular boundaries, activation, completion, protected groups, multiple
+transitions, final completion, standard validation failure, allocating custom
+fault reporting, all prepared capacity outcomes, and deferred reclamation.
+Modes and timing are separate. The default fixture settings use 128 warmups,
+2,048 observations, seven repetitions and batch size 128. Executor fixtures
+are capped at 4,096 warmups plus measured calls per repetition.
+
+    definitions=$(mktemp -d)
+    python3 testing/benchmarks/generate_prepared_execution.py "$definitions"
+    cargo build --release --locked -p boundless-benchmark
+    target/release/boundless-benchmark run "$definitions" \
+        --worktree --no-save --mode allocations --json
+
+Repeat with latency and throughput. Preparation and queue construction occur
+outside each measured operation. Prepared retirement is measured as its own
+drain, never folded into the completing tick. Generated definitions and JSON
+results remain scratch artifacts. See [EXECUTION_REPORT.md](../../EXECUTION_REPORT.md) for baseline measurements, scopes and remaining
+limitations.
 
 ## Jerk-limited workloads
 

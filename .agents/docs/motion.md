@@ -230,3 +230,8 @@ can reduce a nominally equal junction speed by one representable step.
 Concrete profile phase fits and endpoint conversions still carry binary64
 roundoff. The trapezoidal boundary fit allows 16 machine epsilons of relative
 slope error. No exact-real or interval certificate is implied.
+
+## Prepared interpolation
+
+MovementBuffer reserves geometry scratch, position and velocity storage. TimedMovement::sample_into evaluates one profile sample for the requested observations and returns its normalized derivatives.
+See [prepared execution](prepared-execution.md) for the full contract.

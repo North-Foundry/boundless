@@ -28,7 +28,21 @@ Every implemented crate must have meaningful automated tests, added with its mil
 - **Mechanical kinematics** covers fixed-size vector, matrix, quaternion and transform reference cases; invalid rotations; serial, branched, cyclic and disconnected graphs; deterministic traversal; identity ownership; subgraph remapping; every generic joint; zero-dimensional fixed configurations; transactional runtime failure; moving-frame relative transforms; direct and affine transmissions; built-in constraints; position, orientation, pose, relative, joint-coordinate and composite tasks; analytical and numerical Jacobians; one-sided limit derivatives; damped least-squares convergence and failure statuses; redundant, underactuated and passive coordinates; spherical and floating dimension splits; external joint, task, constraint, transmission and solver implementations; the synthetic six-revolute chain; and the bed-slinger, C-head and C-table acceptance cases.
 - **Least-squares solvers** cover identity, square, consistent and inconsistent overdetermined, damped, zero, single-row, single-column, wide, rank-deficient and ill-conditioned systems; minimum-norm solutions; normal-equation optimality; dimension and non-finite rejection; tolerance and configuration validation; insufficient workspace and output preservation on failure; workspace reuse; rank thresholds; deterministic QR pivoting; bounded SVD sweeps; and an external solver implementation through the public trait.
 - **Numerical regressions** cover late QR and Cholesky residual overflow with sentinel output, the `1e308` single-column SVD case, wide extreme-scale reconstruction, zero-matrix residual overflow, scale-invariant rank decisions, mixed magnitudes, repeated and nearly dependent directions, explicit failure when normalization loses a required column, and analytical benchmark references.
-- **Prepared execution** uses a counting allocator to verify zero allocations, allocations bytes and deallocations for the three reference models and a synthetic serial chain after preparation, including compatible seed and task-handle updates. Separate tests verify explicit prepared-shape mismatches, stale-success invalidation, external solver diagnostics and non-converged or non-finite mathematical results.
+- **Prepared execution** covers the public owned and prepared APIs with
+  first-party timed movements and dwells. Dedicated tests cover uniform linear,
+  trapezoidal, S-curve, circular and blended motion; phase and movement
+  boundaries; activation, completion and protected groups; multiple
+  transitions in one tick; optional velocity observation; exact and zero
+  capacities; proposal chains; retirement and transition limits; standard
+  position-limit faults; source correlation; and exact final endpoints.
+  Allocation assertions include allocation, reallocation and deallocation
+  counts and requested bytes. Reusable sampling tests verify one profile
+  evaluation, signed physical velocity, custom units, stale diagnostic hiding,
+  transactional failure, storage reuse, and arbitrary dimensions.
+  Equivalence tests compare the two observation modes across one large tick,
+  1 ms ticks, variable partitions, exact boundaries, multi-boundary ticks,
+  velocity and faults.
+- **The prepared inverse lifecycle** uses a counting allocator to verify zero allocations, allocated bytes and deallocations for the three reference models and a synthetic serial chain after preparation, including compatible seed and task-handle updates. Separate tests verify explicit prepared-shape mismatches, stale-success invalidation, external solver diagnostics and non-converged or non-finite mathematical results.
 - **Interchangeable kinematic solvers** run the bed-slinger, `CartesianXYZCHead`, `CartesianXYZCTable`, synthetic six-revolute and redundant mechanisms with normal equations, Householder QR and SVD; verify convergence, residuals, joint limits, workspace reuse, boxed dynamic selection and external-solver error propagation; and require no kinematic code change when the mathematical implementation is replaced.
 
 Keep tests independent of external services, physical hardware and wall-clock delays. Use explicit elapsed time and deterministic virtual execution.

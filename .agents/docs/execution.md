@@ -46,6 +46,16 @@ other states it aborts any active primitive, clears active and pending work and
 the retained fault, and returns to idle. It retains the last committed
 position, logical clock, and next primitive identifier.
 
+## Prepared execution
+
+After queue construction, prepare(ExecutionCapacities) reserves executor-owned
+event, proposal, diagnostic, name, and retirement storage.
+tick_prepared(Duration) then uses that storage and returns a borrowed
+PreparedStep. It shares this executor loop and authoritative semantics with
+tick. The owned tick continues to allocate and releases a prepared workspace.
+See [prepared-execution.md](prepared-execution.md) for the contract, resource
+outcomes, events, and exact guarantees.
+
 ## Time budgets
 
 Call `tick(Duration)` to supply logical time. A running primitive must consume
@@ -56,7 +66,7 @@ time through subsequent completed primitives in the same tick.
 An explicit `tick(Duration::ZERO)` can activate and drive zero-time work. When
 a positive budget is consumed exactly at a primitive boundary, the next
 primitive is not activated until a later tick. To bound zero-time completion
-chains, a tick stops after 1,024 zero-time completions and reports remaining
+chains, an owned tick stops after 1,024 zero-time completions and reports remaining
 time in its `ExecutionStep`.
 
 Time uses `Duration` and checked arithmetic. The executor does not promise

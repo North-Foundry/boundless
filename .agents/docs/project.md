@@ -8,6 +8,11 @@
 
 Boundless provides motion geometry, interpolation, extensible temporal motion profiles, profile generation, kinematic constraint projection, affine jerk-limited S-curves, constrained single movements and coordinated feed batches, externally clocked execution, coordinate management, motion constraints, validation, and diagnostics. Native and external primitives use the same public execution contract. Validators are invoked automatically before proposed motion is committed. A virtual simulator observes execution and exports deterministic CSV/JSON traces with analytical commanded velocities.
 
+The executor supports owned snapshots and [prepared interpolation](prepared-execution.md).
+Prepared standard movements use reusable command and diagnostic storage,
+bounded events and deferred reclamation. The caller supplies logical time
+and handles capacity stops.
+
 An independent `boundless-kinematics` crate provides generic mechanical graphs, joint models, frames, transmissions, constraints, forward frame evaluation, tasks, numerical Jacobians, bounded inverse solving, and reference bed-slinger and XYZC builders. Its mathematical least-squares implementation is selectable among normal-equations Cholesky, Householder QR and SVD. It depends only on `boundless-math` and is not wired into motion execution, simulation, G-code, or hardware.
 
 Boundless is motion-only. Host applications own PLC logic, process control, machine automation, alarms, and the HMI. Callers supply elapsed time and numerical inputs explicitly.

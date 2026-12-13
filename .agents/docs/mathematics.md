@@ -1,12 +1,13 @@
 # Mathematics
 
-`Scalar` is native `f64`. Points are affine positions and vectors are displacements. Both store a positive, runtime-defined number of finite components in immutable, ordered storage. Dimension-sensitive operations reject mismatches. Vector addition, subtraction, scaling, division, dot products, norms and normalization operate independently of coordinate units. Points support displacement, translation, distance and linear interpolation.
+`Scalar` is native `f64`. Points are affine positions and vectors are displacements. Both store a positive, runtime-defined number of finite components in ordered storage with checked updates. Dimension-sensitive operations reject mismatches. Vector addition, subtraction, scaling, division, dot products, norms and normalization operate independently of coordinate units. Points support displacement, translation, distance and linear interpolation.
 
 Norms and normalization first scale by the largest magnitude. The scaled sum of squares prevents intermediate overflow and avoids rounding each subnormal square separately. The dot product accumulates in component order and can lose precision from cancellation or reject overflowing partial sums. Binary64 rounding and underflow still apply. Interpolation preserves exact endpoints and handles opposite-sign coordinates without first subtracting them. Unrepresentable zero and origin allocation sizes return an error.
 
 Fixed-size three-dimensional types supplement the runtime-dimensional types. `Vector3` stores three finite components. `Matrix3` stores a finite row-major 3x3 matrix. `UnitQuaternion` stores validated unit components in `[w, x, y, z]` order with Hamilton multiplication and right-handed rotation semantics. `Transform3` stores rotation and translation and composes as `T_A_C = T_A_B * T_B_C`, with translation `p_A_C = p_A_B + R_A_B * p_B_C`. `DenseMatrix` stores contiguous row-major runtime dimensions. Fixed-size operations do not allocate; dense matrix use may allocate unless caller-provided workspaces are used.
 
-Quaternion normalization rejects zero-length components. Exponential and logarithmic maps use rotation vectors in radians; the logarithm returns the shortest rotation with norm in `[0, PI]` and a deterministic axis sign at 180 degrees. `q` and `-q` compare equal under rotational equality. Dense Cholesky solves require symmetric positive-definite storage and reject indefinite matrices. LU solves reject singular square matrices. Runtime-dimensional `Vector` and `Point` remain unchanged.
+Quaternion normalization rejects zero-length components. Exponential and logarithmic maps use rotation vectors in radians; the logarithm returns the shortest rotation with norm in `[0, PI]` and a deterministic axis sign at 180 degrees. `q` and `-q` compare equal under rotational equality. Dense Cholesky solves require symmetric positive-definite storage and reject indefinite matrices. LU solves reject singular square matrices. `Point::copy_from_slice` checks dimension and finiteness before replacing
+any coordinates in the existing allocation.
 
 `boundless-math` also exposes the dense least-squares contract
 `LeastSquaresSolver`, reusable `LeastSquaresWorkspace` storage, and structured
@@ -35,3 +36,12 @@ rotary coordinates are not implicitly wrapped. Cursor boundary times use an
 exact ratio of binary64 distance and speed and round upward to integer
 nanoseconds. Interior interpolation and cursor positions still use binary64
 arithmetic and therefore retain normal rounding limitations.
+
+## Interpolation at extreme scale
+
+Affine acceleration uses the same overflow-aware product as signed velocity
+and jerk. A known zero stays zero even if direct endpoint subtraction would
+overflow. Circular third derivatives scale the projected first derivative
+by the negative squared turn angle. An unrepresentable optional third
+derivative remains unavailable. Invalid required first or second derivatives
+still fail sampling. Neither change alters feasibility checks or tolerances.
