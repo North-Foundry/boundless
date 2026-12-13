@@ -8,6 +8,7 @@ mod geometry;
 mod kinematics;
 mod linear_path;
 mod metric;
+mod movement_buffer;
 mod path;
 mod planning;
 mod primitive;
@@ -35,6 +36,7 @@ pub use kinematics::{
 };
 pub use linear_path::LinearPath;
 pub use metric::{MetricError, PathLength, PathMetric, euclidean_linear_length};
+pub use movement_buffer::MovementBuffer;
 pub use path::{Path, validate_path_sample};
 pub use planning::{
     BlendFallback, BoundaryDiagnostic, CornerAction, CornerDiagnostic, GeometricPlan,

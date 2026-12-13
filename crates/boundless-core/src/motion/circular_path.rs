@@ -337,17 +337,16 @@ impl ArcLengthPath for CircularPath {
         let first = self.length.value() * tangent;
         let second = (self.length.value() * self.angle)
             * (-self.incoming[axis] * sine + self.normal[axis] * cosine);
-        let third = -(self.angle * self.angle) * self.length.value() * tangent;
-        if [first, second, third]
-            .iter()
-            .any(|value| !value.is_finite())
-        {
+        // Scale the axis projection before the squared angle. An optional
+        // third derivative can overflow even when both required terms fit.
+        let third = -(self.angle * self.angle) * first;
+        if !first.is_finite() || !second.is_finite() {
             return Err(MotionError::NonFiniteCoordinate { index: axis });
         }
         Ok(PathDerivatives {
             first,
             second,
-            third: Some(third),
+            third: third.is_finite().then_some(third),
         })
     }
 

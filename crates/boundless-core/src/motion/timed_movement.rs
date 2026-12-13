@@ -4,6 +4,7 @@ use boundless_math::Scalar;
 
 use super::{
     commanded_velocity::affine_velocity,
+    movement_buffer::MovementBuffer,
     path::sample_checked,
     profile::{
         MotionProfile, ProfileError, ProfileSample, UniformProfile, validate_profile_sample,
@@ -20,6 +21,7 @@ pub struct TimedMovement {
     profile: Box<dyn MotionProfile>,
     timing: MotionTiming,
     path_length: Option<PathLength>,
+    path_velocity_unit: Option<PathVelocity>,
     commanded_velocity: Option<CommandedVelocity>,
     start: Position,
     target: Position,
@@ -143,6 +145,9 @@ impl TimedMovement {
                     .then(|| super::metric::measure_affine(&start, &target, local).ok())
                     .flatten()
             });
+        let path_velocity_unit = path_length
+            .as_ref()
+            .map(|length| PathVelocity::unit_template(length.unit()));
         let commanded_velocity = (path.has_linear_progress() && profile.has_uniform_progress())
             .then(|| {
                 CommandedVelocity::linear(&start, &target, local, duration, path_length.as_ref())
@@ -152,6 +157,7 @@ impl TimedMovement {
             profile,
             timing,
             path_length,
+            path_velocity_unit,
             commanded_velocity,
             start,
             target,
@@ -283,13 +289,19 @@ impl TimedMovement {
                 let derivatives = curve.derivatives(sample.progress(), axis)?;
                 (derivatives.first, derivatives.second)
             } else if self.path.has_linear_progress() {
-                (
-                    local.map_or_else(
-                        || self.target.as_slice()[axis] - self.start.as_slice()[axis],
-                        |v| v[axis],
+                let acceleration = match local {
+                    Some(delta) => affine_velocity(0.0, delta[axis], progress_acceleration),
+                    None => affine_velocity(
+                        self.start.as_slice()[axis],
+                        self.target.as_slice()[axis],
+                        progress_acceleration,
                     ),
-                    0.0,
-                )
+                };
+                let Some(acceleration) = acceleration else {
+                    return Ok(None);
+                };
+                axes.push(acceleration);
+                continue;
             } else {
                 return Ok(None);
             };
@@ -347,6 +359,54 @@ impl TimedMovement {
     }
 
     /**
+     * Sample one coherent observation into storage allocated by `MovementBuffer::new`.
+     * On failure the previous position remains and velocity becomes unavailable.
+     * Keep movements alive through reuse or call MovementBuffer::clear_velocity
+     * outside interpolation before releasing the last custom path unit owner.
+     */
+    pub fn sample_into(
+        &self,
+        elapsed: Duration,
+        buffer: &mut MovementBuffer,
+        velocity: bool,
+    ) -> Result<ProfileSample, MotionError> {
+        buffer.set_velocity_available(false);
+        if !buffer.is_compatible(self.axis_space()) {
+            return Err(MotionError::IncompatibleAxisSpace);
+        }
+        let profile_sample = self.profile_sample_at(elapsed)?;
+        let progress = profile_sample.progress();
+        let endpoint = if progress == 0.0 {
+            Some(&self.start)
+        } else if progress == 1.0 {
+            Some(&self.target)
+        } else {
+            None
+        };
+        if endpoint.is_none() {
+            sample_checked(self.path.as_ref(), progress, buffer.coordinates_mut())?;
+        }
+        // Disabling publication must preserve all fallible geometry checks.
+        if !velocity && self.path.has_linear_progress() {
+            if profile_sample.velocity().is_some() {
+                checked_displacement(self.path.as_ref())?;
+            }
+        } else {
+            let available = self.fill_velocity_from_profile_sample(
+                &profile_sample,
+                buffer.commanded_velocity_mut(),
+            )?;
+            buffer.set_velocity_available(velocity && available);
+        }
+        if let Some(endpoint) = endpoint {
+            buffer.commit_position(endpoint);
+        } else {
+            buffer.commit_coordinates()?;
+        }
+        Ok(profile_sample)
+    }
+
+    /**
      * Evaluate geometry from an already validated profile sample.
      */
     fn position_from_profile_sample(
@@ -372,48 +432,62 @@ impl TimedMovement {
         &self,
         sample: &ProfileSample,
     ) -> Result<Option<CommandedVelocity>, MotionError> {
-        if !self.path.has_linear_progress() {
-            let Some(curve) = self.path.arc_length_path() else {
-                return Ok(None);
-            };
-            let Some(velocity) = sample.velocity() else {
-                return Ok(None);
-            };
-            let axes: Vec<Option<Scalar>> = (0..self.axis_space().dimension())
-                .map(|axis| {
-                    curve
-                        .derivatives(sample.progress(), axis)
-                        .map(|derivatives| scale_diagnostic(derivatives.first, velocity))
-                })
-                .collect::<Result<_, _>>()?;
-            let path = self.path_length.as_ref().and_then(|length| {
-                affine_velocity(0.0, length.value(), velocity)
-                    .and_then(|value| PathVelocity::new(value, length.unit().clone()).ok())
-            });
-            return Ok(Some(CommandedVelocity::new(axes, path)?));
-        }
-        let Some(velocity) = sample.velocity() else {
+        if sample.velocity().is_none() {
             return Ok(None);
-        };
-        let local = checked_displacement(self.path.as_ref())?;
-        if self.profile.has_uniform_progress() {
-            return Ok(self.commanded_velocity.clone());
         }
-        let axes: Vec<Option<Scalar>> = (0..self.axis_space().dimension())
-            .map(|axis| match local {
-                Some(displacement) => affine_velocity(0.0, displacement[axis], velocity),
-                None => affine_velocity(
-                    self.start.as_slice()[axis],
-                    self.target.as_slice()[axis],
-                    velocity,
-                ),
-            })
-            .collect();
-        let path = self.path_length.as_ref().and_then(|length| {
-            affine_velocity(0.0, length.value(), velocity)
-                .and_then(|value| PathVelocity::new(value, length.unit().clone()).ok())
-        });
-        Ok(Some(CommandedVelocity::new(axes, path)?))
+        if let Some(cached) = &self.commanded_velocity {
+            checked_displacement(self.path.as_ref())?;
+            return Ok(Some(cached.clone()));
+        }
+        if !self.path.has_linear_progress() && self.path.arc_length_path().is_none() {
+            return Ok(None);
+        }
+        let mut output = CommandedVelocity::reusable(self.axis_space().dimension());
+        let available = self.fill_velocity_from_profile_sample(sample, &mut output)?;
+        Ok(available.then(|| output.into_shared()))
+    }
+
+    /**
+     * Apply the same signed derivative calculation to owned and reusable samples.
+     */
+    fn fill_velocity_from_profile_sample(
+        &self,
+        sample: &ProfileSample,
+        output: &mut CommandedVelocity,
+    ) -> Result<bool, MotionError> {
+        let Some(velocity) = sample.velocity() else {
+            return Ok(false);
+        };
+        if self.path.has_linear_progress() {
+            let local = checked_displacement(self.path.as_ref())?;
+            if let Some(cached) = &self.commanded_velocity {
+                output.copy_values_from(cached);
+                return Ok(true);
+            }
+            for (axis, component) in output.reusable_axis_velocities_mut().iter_mut().enumerate() {
+                *component = match local {
+                    Some(displacement) => affine_velocity(0.0, displacement[axis], velocity),
+                    None => affine_velocity(
+                        self.start.as_slice()[axis],
+                        self.target.as_slice()[axis],
+                        velocity,
+                    ),
+                };
+            }
+        } else if let Some(curve) = self.path.arc_length_path() {
+            for (axis, component) in output.reusable_axis_velocities_mut().iter_mut().enumerate() {
+                *component =
+                    scale_diagnostic(curve.derivatives(sample.progress(), axis)?.first, velocity);
+            }
+        } else {
+            return Ok(false);
+        }
+        let path_value = self
+            .path_length
+            .as_ref()
+            .and_then(|length| affine_velocity(0.0, length.value(), velocity));
+        output.set_path_value(path_value, self.path_velocity_unit.as_ref());
+        Ok(true)
     }
 
     /**

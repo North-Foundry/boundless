@@ -48,6 +48,35 @@ impl Position {
     }
 
     /**
+     * Copy coordinates from a compatible position while retaining this storage.
+     * The caller must establish axis-space compatibility first.
+     */
+    pub(crate) fn copy_coordinates_from(&mut self, other: &Position) {
+        debug_assert!(self.axis_space.is_compatible(&other.axis_space));
+        self.point
+            .copy_from_slice(other.as_slice())
+            .expect("compatible finite coordinates");
+    }
+
+    /**
+     * Validate and copy sampled coordinates into existing position storage.
+     */
+    pub(crate) fn copy_coordinates_from_slice(
+        &mut self,
+        coordinates: &[Scalar],
+    ) -> Result<(), AxisError> {
+        self.point
+            .copy_from_slice(coordinates)
+            .map_err(|error| match error {
+                boundless_math::MathError::NonFiniteInput => AxisError::NonFiniteCoordinate,
+                boundless_math::MathError::DimensionMismatch { expected, actual } => {
+                    AxisError::DimensionMismatch { expected, actual }
+                }
+                error => AxisError::Math(error),
+            })
+    }
+
+    /**
      * Resolve and return a coordinate by exact axis name.
      */
     pub fn coordinate(&self, name: &str) -> Result<Scalar, AxisError> {

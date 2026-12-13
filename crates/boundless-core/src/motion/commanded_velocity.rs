@@ -9,17 +9,51 @@ use crate::{AxisUnit, PathLength, Position};
 ///
 /// Uniform movements retain the same value throughout; profiled movements
 /// expose the instantaneous value derived from the current normalized velocity.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug)]
 pub struct CommandedVelocity {
-    axes: Arc<[Option<Scalar>]>,
+    axes: VelocityAxes,
     path: Option<PathVelocity>,
+}
+
+#[derive(Clone, Debug)]
+enum VelocityAxes {
+    Shared(Arc<[Option<Scalar>]>),
+    Reusable(Vec<Option<Scalar>>),
 }
 
 /// Finite signed path velocity in a declared coordinate unit per second.
 #[derive(Clone, Debug, PartialEq)]
 pub struct PathVelocity {
     value: Scalar,
-    unit: AxisUnit,
+    unit: UnitStorage,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+enum UnitStorage {
+    Standard(AxisUnit),
+    Custom(Arc<AxisUnit>),
+}
+
+impl UnitStorage {
+    /**
+     * Share custom unit storage and inline the built-in unit variants.
+     */
+    fn new(unit: AxisUnit) -> Self {
+        match unit {
+            unit @ (AxisUnit::Millimeters | AxisUnit::Degrees) => Self::Standard(unit),
+            unit @ AxisUnit::Custom(_) => Self::Custom(Arc::new(unit)),
+        }
+    }
+
+    /**
+     * Borrow the public coordinate unit represented by this storage.
+     */
+    fn as_unit(&self) -> &AxisUnit {
+        match self {
+            Self::Standard(unit) => unit,
+            Self::Custom(unit) => unit.as_ref(),
+        }
+    }
 }
 
 /// A rejected non-finite commanded velocity or invalid coordinate unit.
@@ -50,9 +84,61 @@ impl CommandedVelocity {
             return Err(CommandedVelocityError::NonFiniteAxisVelocity { index });
         }
         Ok(Self {
-            axes: axes.into(),
+            axes: VelocityAxes::Shared(axes.into()),
             path,
         })
+    }
+
+    /**
+     * Allocate reusable axis storage for a movement sampling buffer.
+     */
+    pub(crate) fn reusable(dimension: usize) -> Self {
+        Self {
+            axes: VelocityAxes::Reusable(vec![None; dimension]),
+            path: None,
+        }
+    }
+
+    /**
+     * Copy diagnostic values into storage of the same axis dimension.
+     */
+    pub(crate) fn copy_values_from(&mut self, other: &Self) {
+        self.reusable_axis_velocities_mut()
+            .copy_from_slice(other.axis_velocities());
+        self.path.clone_from(&other.path);
+    }
+
+    /**
+     * Share a completed owned sample with later snapshots and observers.
+     */
+    pub(super) fn into_shared(mut self) -> Self {
+        if let VelocityAxes::Reusable(axes) = self.axes {
+            self.axes = VelocityAxes::Shared(axes.into());
+        }
+        self
+    }
+
+    /**
+     * Borrow only the unique storage created by the reusable constructor.
+     */
+    pub(super) fn reusable_axis_velocities_mut(&mut self) -> &mut [Option<Scalar>] {
+        match &mut self.axes {
+            VelocityAxes::Reusable(axes) => axes,
+            VelocityAxes::Shared(_) => unreachable!("only reusable velocity is writable"),
+        }
+    }
+
+    /**
+     * Retain the prepared unit without copying a custom unit string.
+     */
+    pub(crate) fn set_path_value(
+        &mut self,
+        value: Option<Scalar>,
+        template: Option<&PathVelocity>,
+    ) {
+        self.path = value
+            .zip(template)
+            .map(|(value, unit)| PathVelocity::with_unit(value, unit));
     }
 
     /**
@@ -60,7 +146,7 @@ impl CommandedVelocity {
      */
     pub fn stationary(dimension: usize) -> Self {
         Self {
-            axes: vec![Some(0.0); dimension].into(),
+            axes: VelocityAxes::Shared(vec![Some(0.0); dimension].into()),
             path: None,
         }
     }
@@ -76,7 +162,7 @@ impl CommandedVelocity {
         path_length: Option<&PathLength>,
     ) -> Self {
         let seconds = duration.as_secs_f64();
-        let axes = start
+        let axes: Vec<_> = start
             .as_slice()
             .iter()
             .zip(target.as_slice())
@@ -89,10 +175,13 @@ impl CommandedVelocity {
         let path = path_length.and_then(|length| {
             uniform_affine_velocity(0.0, length.value(), seconds).map(|value| PathVelocity {
                 value,
-                unit: length.unit().clone(),
+                unit: UnitStorage::new(length.unit().clone()),
             })
         });
-        Self { axes, path }
+        Self {
+            axes: VelocityAxes::Shared(axes.into()),
+            path,
+        }
     }
 
     /**
@@ -100,7 +189,10 @@ impl CommandedVelocity {
      * unit per second. An unavailable component is represented by `None`.
      */
     pub fn axis_velocities(&self) -> &[Option<Scalar>] {
-        &self.axes
+        match &self.axes {
+            VelocityAxes::Shared(axes) => axes,
+            VelocityAxes::Reusable(axes) => axes,
+        }
     }
 
     /**
@@ -108,6 +200,15 @@ impl CommandedVelocity {
      */
     pub fn path_velocity(&self) -> Option<&PathVelocity> {
         self.path.as_ref()
+    }
+}
+
+impl PartialEq for CommandedVelocity {
+    /**
+     * Compare velocity values independent of owned or reusable storage form.
+     */
+    fn eq(&self, other: &Self) -> bool {
+        self.axis_velocities() == other.axis_velocities() && self.path == other.path
     }
 }
 
@@ -120,7 +221,30 @@ impl PathVelocity {
             return Err(CommandedVelocityError::NonFinitePathVelocity);
         }
         unit.validate()?;
-        Ok(Self { value, unit })
+        Ok(Self {
+            value,
+            unit: UnitStorage::new(unit),
+        })
+    }
+
+    /**
+     * Reuse a previously validated path unit while changing only its value.
+     */
+    pub(crate) fn with_unit(value: Scalar, unit: &PathVelocity) -> Self {
+        Self {
+            value,
+            unit: unit.unit.clone(),
+        }
+    }
+
+    /**
+     * Create a zero-valued unit template for movement sampling.
+     */
+    pub(crate) fn unit_template(unit: &AxisUnit) -> Self {
+        Self {
+            value: 0.0,
+            unit: UnitStorage::new(unit.clone()),
+        }
     }
 
     /**
@@ -134,7 +258,7 @@ impl PathVelocity {
      * Borrow the coordinate unit of the distance traversed per second.
      */
     pub fn unit(&self) -> &AxisUnit {
-        &self.unit
+        self.unit.as_unit()
     }
 }
 
