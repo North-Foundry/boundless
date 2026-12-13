@@ -26,6 +26,17 @@ impl ValidationError {
     }
 
     /**
+     * Update a prepared position-limit diagnostic in place.
+     *
+     * This hidden bridge is used by standard validation templates after they
+     * have been moved out of preparation storage.
+     */
+    #[doc(hidden)]
+    pub fn set_prepared_position_value(&mut self, value: boundless_math::Scalar) -> bool {
+        self.fault.set_prepared_position_value(value)
+    }
+
+    /**
      * Convert into an execution fault and attach the caller's context.
      */
     pub fn into_fault(
@@ -34,6 +45,13 @@ impl ValidationError {
         execution_time: Duration,
     ) -> MotionFault {
         (*self.fault).with_execution_context(primitive_id, execution_time)
+    }
+
+    /**
+     * Move the already boxed fault into the executor without another allocation.
+     */
+    pub(crate) fn into_boxed_fault(self) -> Box<MotionFault> {
+        self.fault
     }
 }
 

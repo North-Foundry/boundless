@@ -10,6 +10,15 @@ pub trait MotionPrimitive {
     fn name(&self) -> &str;
 
     /**
+     * Opt into bounded execution. All hooks and nested callbacks must avoid
+     * allocation and blocking, use reusable submissions and respect configured
+     * capacities. This declaration is trusted, not a proof of those properties.
+     */
+    fn supports_prepared(&self) -> bool {
+        false
+    }
+
+    /**
      * Initialize once at activation from the committed state.
      */
     fn initialize(&mut self, _context: &ExecutionContext<'_>) -> Result<(), PrimitiveError> {

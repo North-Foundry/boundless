@@ -105,41 +105,51 @@ impl AxisLimits {
     }
 
     /**
-     * Find the first configured bound violated by a position.
+     * Find the first configured bound violated by a position without allocating.
+     *
+     * The returned tuple contains the axis identifier, crossed boundary,
+     * requested coordinate, and configured bound. Callers that need an owned
+     * diagnostic can add axis metadata after the shared comparison pass.
      */
-    pub fn check_position(&self, position: &Position) -> Result<(), AxisLimitsCheckError> {
+    pub fn first_violation(
+        &self,
+        position: &Position,
+    ) -> Result<Option<(AxisId, AxisLimitBoundary, Scalar, Scalar)>, AxisLimitsCheckError> {
         if !self.axis_space.is_compatible(position.axis_space()) {
             return Err(AxisLimitsCheckError::IncompatibleAxisSpace);
         }
         for (index, (&value, limit)) in position.as_slice().iter().zip(&self.limits).enumerate() {
             let axis_id = AxisId::new(index);
-            let axis = &self.axis_space.axes()[index];
             if let Some(minimum) = limit.minimum
                 && value < minimum
             {
-                return Err(AxisLimitsCheckError::Violation(AxisLimitViolation {
-                    axis_id,
-                    axis_name: axis.name().to_owned(),
-                    value,
-                    bound: minimum,
-                    boundary: AxisLimitBoundary::Minimum,
-                    unit: axis.unit().clone(),
-                }));
+                return Ok(Some((axis_id, AxisLimitBoundary::Minimum, value, minimum)));
             }
             if let Some(maximum) = limit.maximum
                 && value > maximum
             {
-                return Err(AxisLimitsCheckError::Violation(AxisLimitViolation {
-                    axis_id,
-                    axis_name: axis.name().to_owned(),
-                    value,
-                    bound: maximum,
-                    boundary: AxisLimitBoundary::Maximum,
-                    unit: axis.unit().clone(),
-                }));
+                return Ok(Some((axis_id, AxisLimitBoundary::Maximum, value, maximum)));
             }
         }
-        Ok(())
+        Ok(None)
+    }
+
+    /**
+     * Check a position and construct the first owned typed violation, if any.
+     */
+    pub fn check_position(&self, position: &Position) -> Result<(), AxisLimitsCheckError> {
+        let Some((axis_id, boundary, value, bound)) = self.first_violation(position)? else {
+            return Ok(());
+        };
+        let axis = &self.axis_space.axes()[axis_id.index()];
+        Err(AxisLimitsCheckError::Violation(AxisLimitViolation {
+            axis_id,
+            axis_name: axis.name().to_owned(),
+            value,
+            bound,
+            boundary,
+            unit: axis.unit().clone(),
+        }))
     }
 }
 
@@ -275,4 +285,31 @@ pub enum AxisLimitsError {
     /// A named axis was assigned limits more than once.
     #[error("axis limits repeat axis: {0}")]
     DuplicateAxisName(String),
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /**
+     * Verify the shared bounds scan reports the first violated boundary by index.
+     */
+    #[test]
+    fn first_violation_returns_typed_values_without_owned_axis_metadata() {
+        let axes = AxisSpace::builder()
+            .linear("X")
+            .linear("Y")
+            .build()
+            .unwrap();
+        let limits = AxisLimits::builder(axes.clone())
+            .axis("X", AxisLimit::new(Some(-1.0), Some(2.0)).unwrap())
+            .axis("Y", AxisLimit::new(Some(-3.0), Some(4.0)).unwrap())
+            .build()
+            .unwrap();
+        let position = axes.position([3.0, 5.0]).unwrap();
+        assert_eq!(
+            limits.first_violation(&position).unwrap(),
+            Some((AxisId::new(0), AxisLimitBoundary::Maximum, 3.0, 2.0))
+        );
+    }
 }

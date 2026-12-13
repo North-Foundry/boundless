@@ -6,7 +6,11 @@ use crate::{
     PrimitiveId, PrimitiveStatus, ValidationPipeline,
 };
 
-use super::{active_primitive::ActivePrimitive, primitive_queue::PrimitiveQueue};
+use super::{
+    ExecutionCapacities, PreparationError, PreparedEvent, PreparedOutcome, PreparedStep,
+    active_primitive::ActivePrimitive, prepared::Workspace, primitive_queue::PrimitiveQueue,
+    proposal_storage::ProposalStorage,
+};
 
 const MAX_ZERO_TIME_COMPLETIONS_PER_TICK: usize = 1024;
 
@@ -18,7 +22,8 @@ pub struct MotionExecutor<'execution> {
     execution_time: Duration,
     validation_pipeline: ValidationPipeline<'execution>,
     state: ExecutionState,
-    fault: Option<MotionFault>,
+    fault: Option<Box<MotionFault>>,
+    prepared: Option<Box<Workspace<'execution>>>,
 }
 
 impl<'execution> MotionExecutor<'execution> {
@@ -54,6 +59,7 @@ impl<'execution> MotionExecutor<'execution> {
             validation_pipeline,
             state: ExecutionState::Idle,
             fault: None,
+            prepared: None,
         })
     }
 
@@ -74,7 +80,9 @@ impl<'execution> MotionExecutor<'execution> {
         &mut self,
         primitive: Box<dyn MotionPrimitive + 'execution>,
     ) -> Result<PrimitiveId, ExecutionError> {
-        self.queue.push(primitive)
+        let id = self.queue.push(primitive)?;
+        self.prepared = None;
+        Ok(id)
     }
 
     /**
@@ -86,12 +94,14 @@ impl<'execution> MotionExecutor<'execution> {
         I: IntoIterator<Item = P>,
         P: MotionPrimitive + 'execution,
     {
-        self.queue.push_group(
+        let ids = self.queue.push_group(
             primitives
                 .into_iter()
                 .map(|primitive| Box::new(primitive) as Box<dyn MotionPrimitive + 'execution>)
                 .collect(),
-        )
+        )?;
+        self.prepared = None;
+        Ok(ids)
     }
 
     /**
@@ -99,6 +109,9 @@ impl<'execution> MotionExecutor<'execution> {
      */
     pub fn clear_pending(&mut self) {
         self.queue.clear_pending();
+        if let Some(workspace) = &mut self.prepared {
+            workspace.names.truncate(self.queue.len());
+        }
     }
 
     /**
@@ -153,9 +166,14 @@ impl<'execution> MotionExecutor<'execution> {
             active
                 .queued
                 .primitive
-                .abort(&ExecutionContext::new(&self.position, self.execution_time));
+                .abort(&ExecutionContext::for_lifecycle(
+                    &self.position,
+                    self.execution_time,
+                    self.prepared.is_some(),
+                ));
         }
         self.queue.clear_all();
+        self.prepared = None;
         self.fault = None;
         self.state = ExecutionState::Idle;
         Ok(())
@@ -172,7 +190,7 @@ impl<'execution> MotionExecutor<'execution> {
      * Borrow the retained fault, if active execution failed.
      */
     pub fn fault(&self) -> Option<&MotionFault> {
-        self.fault.as_ref()
+        self.fault.as_deref()
     }
 
     /**
@@ -189,136 +207,295 @@ impl<'execution> MotionExecutor<'execution> {
     }
 
     /**
-     * Supply a time budget. A paused tick leaves all time unused. A running tick
-     * crosses primitive boundaries when it has time left. An explicitly zero-budget
-     * tick can drive stationary zero-time completions. A tick yields after 1,024
-     * zero-time completions, reporting any unused time for the caller to carry forward.
+     * Freeze queue metadata and reserve bounded storage before interpolation.
+     * Enqueuing, resetting or using the allocating tick releases this workspace.
+     * Repreparing or reclaiming may run application destructors.
+     */
+    pub fn prepare(&mut self, capacities: ExecutionCapacities) -> Result<(), PreparationError> {
+        if self.state == ExecutionState::Faulted {
+            return Err(PreparationError::InvalidState(self.state));
+        }
+        let mut names = std::collections::VecDeque::with_capacity(self.queue.len());
+        for entry in self
+            .active
+            .iter()
+            .map(|active| &active.queued)
+            .chain(self.queue.entries())
+        {
+            if !entry.primitive.supports_prepared() {
+                return Err(PreparationError::UnsupportedPrimitive(entry.identifier));
+            }
+        }
+        names.extend(
+            self.queue
+                .entries()
+                .map(|entry| entry.primitive.name().to_owned()),
+        );
+        let mut events = Vec::new();
+        let mut retired = Vec::new();
+        let mut positions = Vec::new();
+        events
+            .try_reserve_exact(capacities.events)
+            .map_err(|_| PreparationError::Capacity)?;
+        retired
+            .try_reserve_exact(capacities.retirements)
+            .map_err(|_| PreparationError::Capacity)?;
+        positions
+            .try_reserve_exact(capacities.events)
+            .map_err(|_| PreparationError::Capacity)?;
+        positions.resize(capacities.events, self.position.clone());
+        let mut proposals =
+            ProposalStorage::new(&self.position, capacities.proposals, capacities.velocity)?;
+        if let Some(active) = self.active.as_mut() {
+            proposals.prepare_active_diagnostics(&mut active.snapshot.diagnostics);
+        }
+        self.validation_pipeline.prepare();
+        self.prepared = Some(Box::new(Workspace {
+            capacities,
+            names,
+            events,
+            positions,
+            retired,
+            proposals,
+            fault: Some(PrimitiveError::reserve_fault()),
+        }));
+        Ok(())
+    }
+
+    /**
+     * Drop completed and failed work outside interpolation, returning its count.
+     */
+    pub fn reclaim_retired(&mut self) -> usize {
+        let Some(workspace) = self.prepared.as_mut() else {
+            return 0;
+        };
+        let count = workspace.retired.len();
+        workspace.retired.clear();
+        count
+    }
+
+    /**
+     * Advance using only reserved storage. Inspect the outcome and carry forward
+     * unspent time explicitly. The next mutable operation releases these observations.
+     */
+    pub fn tick_prepared(
+        &mut self,
+        budget: Duration,
+    ) -> Result<PreparedStep<'_>, PreparationError> {
+        if !matches!(self.state, ExecutionState::Running | ExecutionState::Paused) {
+            return Err(PreparationError::InvalidState(self.state));
+        }
+        self.prepared
+            .as_mut()
+            .ok_or(PreparationError::NotPrepared)?
+            .events
+            .clear();
+        let (remaining, outcome) = self.advance(budget, &mut Vec::new());
+        let workspace = self
+            .prepared
+            .as_ref()
+            .ok_or(PreparationError::NotPrepared)?;
+        Ok(PreparedStep {
+            position: &self.position,
+            active: self.active.as_ref().map(|active| &active.snapshot),
+            events: &workspace.events,
+            positions: &workspace.positions,
+            state: self.state,
+            pending: self.pending_count(),
+            time: self.execution_time,
+            consumed: budget - remaining,
+            remaining,
+            outcome,
+            fault: self.fault(),
+        })
+    }
+
+    /**
+     * Supply logical time and capture an owned snapshot and events. This path
+     * may allocate and releases any previous prepared workspace.
      */
     pub fn tick(&mut self, budget: Duration) -> Result<ExecutionStep, ExecutionError> {
-        let mut events = Vec::new();
-        let mut remaining = budget;
-        if self.state == ExecutionState::Paused {
-            return Ok(self.step(events, budget, remaining));
-        }
-        if self.state != ExecutionState::Running {
+        if !matches!(self.state, ExecutionState::Running | ExecutionState::Paused) {
             return Err(self.invalid_transition("tick"));
         }
+        self.prepared = None;
+        let mut events = Vec::new();
+        let (remaining, _) = self.advance(budget, &mut events);
+        let step = ExecutionStep {
+            snapshot: self.snapshot(),
+            events,
+            consumed_time: budget - remaining,
+            remaining_time: remaining,
+        };
+        if let Some(fault) = &self.fault {
+            return Err(ExecutionError::Faulted {
+                fault: fault.clone(),
+                step: Box::new(step),
+            });
+        }
+        Ok(step)
+    }
 
-        let mut zero_time_completions = 0;
-        loop {
+    /**
+     * Drive both ownership modes through the same invocation and lifecycle rules.
+     */
+    fn advance(
+        &mut self,
+        budget: Duration,
+        events: &mut Vec<ExecutionEvent>,
+    ) -> (Duration, PreparedOutcome) {
+        let mut remaining = budget;
+        let mut transitions = 0;
+        let mut zero_time = 0;
+        while self.state == ExecutionState::Running {
+            if let Some(limit) = self.prepared.as_ref().and_then(|workspace| {
+                workspace.limit(self.active.is_some(), self.queue.len(), transitions)
+            }) {
+                return (remaining, limit);
+            }
             let mut active = match self.active.take() {
                 Some(active) => active,
                 None => {
                     let Some(queued) = self.queue.pop() else {
-                        self.complete(&mut events);
+                        self.complete(events);
                         break;
                     };
-                    let mut active = ActivePrimitive::new(queued);
-                    events.push(ExecutionEvent::PrimitiveStarted {
-                        primitive_id: active.queued.identifier,
-                        name: active.snapshot.name.clone(),
-                        execution_time: self.execution_time,
-                    });
-                    let context = ExecutionContext::new(&self.position, self.execution_time);
+                    let primitive_id = queued.identifier;
+                    let execution_time = self.execution_time;
+                    let name = if let Some(workspace) = &mut self.prepared {
+                        workspace.events.push(PreparedEvent::PrimitiveStarted {
+                            primitive_id,
+                            execution_time,
+                        });
+                        workspace
+                            .names
+                            .pop_front()
+                            .expect("prepared name for every pending primitive")
+                    } else {
+                        let name = queued.primitive.name().to_owned();
+                        events.push(ExecutionEvent::PrimitiveStarted {
+                            primitive_id,
+                            execution_time,
+                            name: name.clone(),
+                        });
+                        name
+                    };
+                    let mut active = ActivePrimitive::new(queued, name);
+                    let context = ExecutionContext::for_lifecycle(
+                        &self.position,
+                        self.execution_time,
+                        self.prepared.is_some(),
+                    );
                     if let Err(error) = active.queued.primitive.initialize(&context) {
-                        return Err(self.fail(active, error, events, budget, remaining));
+                        self.fail(active, error, events);
+                        return (remaining, PreparedOutcome::Faulted);
                     }
                     active
                 }
             };
             let invocation = match active.invoke(
-                &self.position,
+                &mut self.position,
                 self.execution_time,
                 remaining,
-                &self.validation_pipeline,
+                &mut self.validation_pipeline,
+                self.prepared
+                    .as_mut()
+                    .map(|workspace| &mut workspace.proposals),
             ) {
                 Ok(invocation) => invocation,
-                Err(error) => return Err(self.fail(active, error, events, budget, remaining)),
+                Err(error) => {
+                    self.fail(active, error, events);
+                    return (remaining, PreparedOutcome::Faulted);
+                }
             };
             remaining -= invocation.consumed_time;
             self.execution_time = invocation.execution_time;
-            self.position = invocation.position;
-
             if invocation.status == PrimitiveStatus::Running {
                 active.snapshot.elapsed_time = invocation.elapsed_time;
-                active.snapshot.diagnostics = invocation.diagnostics;
                 self.active = Some(active);
                 break;
             }
-
-            events.push(ExecutionEvent::PrimitiveCompleted {
-                primitive_id: active.queued.identifier,
-                execution_time: self.execution_time,
-                position: self.position.clone(),
-            });
+            let primitive_id = active.queued.identifier;
+            let execution_time = self.execution_time;
+            if let Some(workspace) = &mut self.prepared {
+                workspace.positions[workspace.events.len()].copy_coordinates_from(&self.position);
+                workspace.events.push(PreparedEvent::PrimitiveCompleted {
+                    primitive_id,
+                    execution_time,
+                });
+                workspace.retired.push(active);
+            } else {
+                events.push(ExecutionEvent::PrimitiveCompleted {
+                    primitive_id,
+                    execution_time,
+                    position: self.position.clone(),
+                });
+            }
             if self.queue.len() == 0 {
-                self.complete(&mut events);
+                self.complete(events);
                 break;
             }
-            zero_time_completions += usize::from(invocation.consumed_time.is_zero());
-            if zero_time_completions == MAX_ZERO_TIME_COMPLETIONS_PER_TICK
+            transitions += 1;
+            zero_time += usize::from(invocation.consumed_time.is_zero());
+            if (self.prepared.is_none() && zero_time == MAX_ZERO_TIME_COMPLETIONS_PER_TICK)
                 || (remaining.is_zero() && !budget.is_zero())
             {
                 break;
             }
         }
-        Ok(self.step(events, budget, remaining))
+        (remaining, PreparedOutcome::Complete)
     }
 
     /**
-     * Build an immutable view with exact consumed and remaining budget.
+     * Publish the terminal event exactly once.
      */
-    fn step(
-        &self,
-        events: Vec<ExecutionEvent>,
-        budget: Duration,
-        remaining: Duration,
-    ) -> ExecutionStep {
-        ExecutionStep {
-            snapshot: self.snapshot(),
-            events,
-            consumed_time: budget - remaining,
-            remaining_time: remaining,
+    fn complete(&mut self, events: &mut Vec<ExecutionEvent>) {
+        self.state = ExecutionState::Completed;
+        let execution_time = self.execution_time;
+        if let Some(workspace) = &mut self.prepared {
+            workspace
+                .events
+                .push(PreparedEvent::ExecutionCompleted { execution_time });
+        } else {
+            events.push(ExecutionEvent::ExecutionCompleted { execution_time });
         }
     }
 
     /**
-     * Publish an execution-completion event after the queue has drained.
-     */
-    fn complete(&mut self, events: &mut Vec<ExecutionEvent>) {
-        self.state = ExecutionState::Completed;
-        events.push(ExecutionEvent::ExecutionCompleted {
-            execution_time: self.execution_time,
-        });
-    }
-
-    /**
-     * Discard the failed primitive and retain its diagnostic and any earlier committed events.
+     * Abort against the prior command and retain the accepted prefix and cause.
      */
     fn fail(
         &mut self,
         mut active: ActivePrimitive<'execution>,
         error: PrimitiveError,
-        mut events: Vec<ExecutionEvent>,
-        budget: Duration,
-        remaining: Duration,
-    ) -> ExecutionError {
+        events: &mut Vec<ExecutionEvent>,
+    ) {
         let primitive_id = active.queued.identifier;
+        let execution_time = self.execution_time;
         active
             .queued
             .primitive
-            .abort(&ExecutionContext::new(&self.position, self.execution_time));
-        let fault = error.into_fault(primitive_id, self.execution_time);
+            .abort(&ExecutionContext::for_lifecycle(
+                &self.position,
+                execution_time,
+                self.prepared.is_some(),
+            ));
         self.state = ExecutionState::Faulted;
-        self.fault = Some(fault.clone());
-        events.push(ExecutionEvent::PrimitiveFaulted {
-            primitive_id,
-            execution_time: self.execution_time,
-        });
-        ExecutionError::Faulted {
-            fault: Box::new(fault),
-            step: Box::new(self.step(events, budget, remaining)),
-        }
+        let reserve = if let Some(workspace) = &mut self.prepared {
+            workspace.events.push(PreparedEvent::PrimitiveFaulted {
+                primitive_id,
+                execution_time,
+            });
+            workspace.retired.push(active);
+            Some(&mut workspace.fault)
+        } else {
+            events.push(ExecutionEvent::PrimitiveFaulted {
+                primitive_id,
+                execution_time,
+            });
+            None
+        };
+        self.fault = Some(error.into_fault(primitive_id, execution_time, reserve));
     }
 
     /**

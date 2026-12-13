@@ -26,8 +26,9 @@ pub use cursor::{CursorBoundary, CursorError, CursorStep, PathCursor};
 pub use diagnostics::{FaultCode, FaultDetails, FaultSource, MotionFault};
 pub use error::MotionError;
 pub use execution::{
-    ExecutionContext, ExecutionError, ExecutionEvent, ExecutionSnapshot, ExecutionState,
-    ExecutionStep, MotionDiagnostics, MotionExecutor, MotionExecutorBuilder,
+    ExecutionCapacities, ExecutionContext, ExecutionError, ExecutionEvent, ExecutionSnapshot,
+    ExecutionState, ExecutionStep, MotionDiagnostics, MotionExecutor, MotionExecutorBuilder,
+    PreparationError, PreparedEvent, PreparedOutcome, PreparedStep,
 };
 pub use geometry::{ArcLengthPath, DerivativeBounds, Geometry, PathDerivatives};
 pub use kinematics::{

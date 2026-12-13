@@ -6,7 +6,7 @@ use std::{
     time::Duration,
 };
 
-use crate::{AxisLimitViolation, PrimitiveId};
+use crate::{AxisLimitViolation, AxisLimitsCheckError, PrimitiveId};
 
 /// Extensible diagnostic code identifying a motion fault category.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -28,6 +28,14 @@ impl FaultCode {
      */
     pub fn as_str(&self) -> &str {
         &self.0
+    }
+
+    /**
+     * Replace the code with a static value using its reserved string storage.
+     */
+    pub(crate) fn set_static(&mut self, value: &'static str) {
+        self.0.clear();
+        self.0.push_str(value);
     }
 }
 
@@ -75,6 +83,14 @@ impl FaultSource {
      */
     pub fn as_str(&self) -> &str {
         &self.0
+    }
+
+    /**
+     * Replace the source with a static value using its reserved string storage.
+     */
+    pub(crate) fn set_static(&mut self, value: &'static str) {
+        self.0.clear();
+        self.0.push_str(value);
     }
 }
 
@@ -204,6 +220,13 @@ impl MotionFault {
     }
 
     /**
+     * Transfer the prepared interpolation error without allocating a new cause.
+     */
+    pub(crate) fn attach_sampling_cause(&mut self, cause: Arc<crate::MotionError>) {
+        self.cause = Some(cause);
+    }
+
+    /**
      * Borrow the underlying source error, if one was attached.
      */
     pub fn cause(&self) -> Option<&(dyn Error + Send + Sync + 'static)> {
@@ -221,6 +244,29 @@ impl MotionFault {
         self.primitive_id = primitive_id;
         self.execution_time = execution_time;
         self
+    }
+
+    /**
+     * Update prepared position-limit coordinates in the detail and typed cause.
+     *
+     * This hidden bridge supports standard validators that move a prebuilt
+     * diagnostic out of preparation storage on a terminal execution failure.
+     */
+    pub(crate) fn set_prepared_position_value(&mut self, value: boundless_math::Scalar) -> bool {
+        let Some(detail) = self.details.position_violation.as_mut() else {
+            return false;
+        };
+        let Some(AxisLimitsCheckError::Violation(violation)) = self
+            .cause
+            .as_mut()
+            .and_then(Arc::get_mut)
+            .and_then(|cause| cause.downcast_mut::<AxisLimitsCheckError>())
+        else {
+            return false;
+        };
+        violation.value = value;
+        detail.value = value;
+        true
     }
 }
 

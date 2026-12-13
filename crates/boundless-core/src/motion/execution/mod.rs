@@ -19,3 +19,8 @@ pub use execution_step::ExecutionStep;
 pub use motion_diagnostics::MotionDiagnostics;
 pub use motion_executor::MotionExecutor;
 pub use motion_executor_builder::MotionExecutorBuilder;
+mod prepared;
+mod proposal_storage;
+pub use prepared::{
+    ExecutionCapacities, PreparationError, PreparedEvent, PreparedOutcome, PreparedStep,
+};

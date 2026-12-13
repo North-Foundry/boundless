@@ -28,6 +28,42 @@ impl MotionValidator for RejectingValidator {
     }
 }
 
+struct PreparedRecord<'calls> {
+    calls: &'calls std::cell::RefCell<Vec<u8>>,
+}
+
+impl MotionValidator for PreparedRecord<'_> {
+    /**
+     * Accept ordinary validation without recording it.
+     */
+    fn validate(
+        &self,
+        _context: &ValidationContext<'_>,
+        _proposed: &ProposedMotion<'_>,
+    ) -> Result<(), ValidationError> {
+        Ok(())
+    }
+
+    /**
+     * Record preparation through the validation pipeline callback.
+     */
+    fn prepare(&mut self) {
+        self.calls.borrow_mut().push(1);
+    }
+
+    /**
+     * Record prepared validation and accept the supplied proposal.
+     */
+    fn validate_prepared(
+        &mut self,
+        _context: &ValidationContext<'_>,
+        _proposed: &ProposedMotion<'_>,
+    ) -> Result<(), ValidationError> {
+        self.calls.borrow_mut().push(2);
+        Ok(())
+    }
+}
+
 /**
  * Build a one-dimensional millimeter coordinate space for validation tests.
  */
@@ -127,4 +163,38 @@ fn pipeline_short_circuits_in_registration_order() {
     let hold = ProposedMotion::new(&position, &[], Duration::from_secs(1));
     assert!(pipeline.validate(&context, &hold).is_err());
     assert_eq!(*calls.borrow(), [1, 2]);
+}
+
+/**
+ * Verify preparation and prepared validation invoke callbacks in order.
+ */
+#[test]
+fn pipeline_prepares_then_runs_prepared_callbacks_in_order() {
+    let calls = std::cell::RefCell::new(Vec::new());
+    let mut pipeline = ValidationPipeline::new();
+    pipeline.push(PreparedRecord { calls: &calls });
+    pipeline.prepare();
+
+    let position = linear_space().position([0.0]).unwrap();
+    let context = ValidationContext::new(&position, Duration::ZERO, None);
+    let hold = ProposedMotion::new(&position, &[], Duration::from_secs(1));
+    pipeline.validate_prepared(&context, &hold).unwrap();
+    assert_eq!(*calls.borrow(), [1, 2]);
+}
+
+/**
+ * Verify a validation error can transfer its existing fault box without copying.
+ */
+#[test]
+fn validation_error_transfers_boxed_fault() {
+    let error = ValidationError::new(MotionFault::new(
+        "test.validation",
+        "test",
+        "rejected",
+        None,
+        Duration::ZERO,
+        FaultDetails::new(),
+    ));
+    let fault = error.into_boxed_fault();
+    assert_eq!(fault.code.as_str(), "test.validation");
 }

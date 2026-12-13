@@ -6,6 +6,7 @@ use boundless_sdk::*;
 pub struct Dwell {
     duration: Duration,
     remaining: Duration,
+    initialized: bool,
     velocity: Option<CommandedVelocity>,
 }
 
@@ -23,6 +24,7 @@ impl Dwell {
         Ok(Self {
             duration,
             remaining: duration,
+            initialized: false,
             velocity: None,
         })
     }
@@ -44,13 +46,18 @@ impl MotionPrimitive for Dwell {
     }
 
     /**
+     * Use executor-provided position and diagnostic storage when prepared.
+     */
+    fn supports_prepared(&self) -> bool {
+        true
+    }
+
+    /**
      * Start the dwell clock from zero at activation.
      */
-    fn initialize(&mut self, context: &ExecutionContext<'_>) -> Result<(), PrimitiveError> {
+    fn initialize(&mut self, _context: &ExecutionContext<'_>) -> Result<(), PrimitiveError> {
         self.remaining = self.duration;
-        self.velocity = Some(CommandedVelocity::stationary(
-            context.axis_space().dimension(),
-        ));
+        self.initialized = true;
         Ok(())
     }
 
@@ -63,15 +70,22 @@ impl MotionPrimitive for Dwell {
         available_time: Duration,
     ) -> Result<PrimitiveResult, PrimitiveError> {
         let consumed = available_time.min(self.remaining);
-        let velocity = self.velocity.as_ref().ok_or_else(|| {
-            PrimitiveError::new(
+        if !self.initialized {
+            return Err(PrimitiveError::new(
                 "boundless.motion.primitive.not_initialized",
                 "dwell must be initialized before it can tick",
-            )
-        })?;
-        context.report_diagnostics(
-            MotionDiagnostics::new().with_commanded_velocity(velocity.clone()),
-        )?;
+            ));
+        }
+        if context.is_prepared() {
+            context.report_stationary()?;
+        } else {
+            let velocity = self.velocity.get_or_insert_with(|| {
+                CommandedVelocity::stationary(context.axis_space().dimension())
+            });
+            context.report_diagnostics(
+                MotionDiagnostics::new().with_commanded_velocity(velocity.clone()),
+            )?;
+        }
         self.remaining -= consumed;
         Ok(if self.remaining.is_zero() {
             PrimitiveResult::completed(consumed)

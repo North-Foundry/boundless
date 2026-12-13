@@ -74,24 +74,17 @@ impl MotionPrimitive for TimedMovementPrimitive<'_> {
     }
 
     /**
+     * Use executor-provided position and diagnostic storage when prepared.
+     */
+    fn supports_prepared(&self) -> bool {
+        true
+    }
+
+    /**
      * Reset execution to the validated beginning of the movement.
      */
     fn initialize(&mut self, context: &ExecutionContext<'_>) -> Result<(), PrimitiveError> {
-        if !context
-            .axis_space()
-            .is_compatible(self.movement().axis_space())
-        {
-            return Err(PrimitiveError::new(
-                "boundless.motion.incompatible_axis_space",
-                "the timed movement uses an incompatible axis space",
-            ));
-        }
-        if context.commanded_position() != self.movement().start() {
-            return Err(PrimitiveError::new(
-                "boundless.motion.discontinuous_path",
-                "the timed movement start must match the current commanded position",
-            ));
-        }
+        context.check_movement_start(self.movement())?;
         self.elapsed = Duration::ZERO;
         Ok(())
     }
@@ -108,13 +101,7 @@ impl MotionPrimitive for TimedMovementPrimitive<'_> {
         let remaining = duration - self.elapsed;
         let consumed = available_time.min(remaining);
         self.elapsed += consumed;
-        let (position, profile_sample, velocity) =
-            self.movement().sample_at(self.elapsed)?.into_parts();
-        let mut diagnostics = MotionDiagnostics::new().with_progress(profile_sample.progress());
-        if let Some(velocity) = velocity {
-            diagnostics = diagnostics.with_commanded_velocity(velocity);
-        }
-        context.command_position_with_diagnostics(position, diagnostics)?;
+        context.command_movement(self.movement(), self.elapsed)?;
         Ok(if self.elapsed == duration {
             PrimitiveResult::completed(consumed)
         } else {

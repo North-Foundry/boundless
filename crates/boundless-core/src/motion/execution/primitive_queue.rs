@@ -75,6 +75,13 @@ impl<'execution> PrimitiveQueue<'execution> {
     }
 
     /**
+     * Inspect pending capabilities and capture names in activation order.
+     */
+    pub(super) fn entries(&self) -> impl Iterator<Item = &QueuedPrimitive<'execution>> {
+        self.pending.iter()
+    }
+
+    /**
      * Remove the oldest pending primitive for activation.
      */
     pub(super) fn pop(&mut self) -> Option<QueuedPrimitive<'execution>> {
