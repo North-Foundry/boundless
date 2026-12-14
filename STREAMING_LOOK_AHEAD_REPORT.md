@@ -353,6 +353,10 @@ reported in the comparison. The worker definition is
 
 ### Offline baseline and regressions
 
+The following measurements describe the initial streaming implementation.
+See the [subsequent paired investigation](#affine-join-follow-up) for the
+optimized traversal and its comparison with the pre-streaming planner.
+
 Median wall time in ms for selected finite plans follows. All matched
 trajectory durations agreed exactly. In all 20 allocation pairs at 1,000
 blocks the plan heap counters were identical. A three-axis plan used 7,005
@@ -381,6 +385,80 @@ that the streaming transaction must reject. Fusing this check with existing
 per-axis traversal deserves future measurement. Other changes included a
 10.8% decrease for the S-curve feed case. No general offline speedup is
 claimed.
+
+### Affine join follow-up
+
+The original 18% observation compared separate runs. To isolate the cause,
+I alternated the archived pre-streaming planner (`41719ec`), the initial
+streaming implementation (`5d62997`) and a diagnostic build of that same
+implementation with the post-fit vector check limited to curved joins.
+The diagnostic build existed only in a disposable copy. It would miss lost
+moving axes on lines and is unsuitable for production.
+
+With 1,000 collinear trapezoidal blocks, six rounds of 31 measured plans per
+build yielded the following medians of run medians. At 32 axes the three
+times were 3.201, 3.548 and 3.194 ms. At 64 axes they were 4.307, 5.063
+and 4.345 ms. The slowdown reproduced at 10.8% and 17.6% respectively.
+Removing the new affine check in isolation accounted for nearly all the
+difference. The exact percentage varies between runs.
+
+The two necessary passes share the same source of signed derivatives.
+Previously both passes selected a geometry representation and retrieved
+endpoints for each side of each axis. A simple inline hint helped only
+partially. In an exploratory 32-axis trial it reduced 3.595 ms to 3.366 ms.
+The retained change selects ordinary endpoint lines once per pass per
+junction and traverses their coordinate slices together. Trimmed lines
+keep their authoritative displacement. Curves keep their one-sided
+derivatives. The first pass still checks tangents. The second still checks
+every realized velocity product after quantization. Equal affine products
+on moving axes pass only when finite and nonzero, including equal
+subnormals. Unequal products still require two normal values within the
+existing 64-epsilon tolerance. A scalar-only check would lose this guarantee.
+No cache, new allocation, API change or change to the executor was needed.
+
+A separate comparison of all three production versions used the same
+release harness, alternating order through all six permutations. Each
+case ran in a fresh process per version per round. Each process measured
+25 warm calls. The table shows medians of the six run medians in ms.
+Percent changes compare times within this series. Absolute times should
+not be mixed with the earlier series.
+
+| Law | Axes | Pre-streaming | Initial streaming | Optimized | Change from initial streaming | Change from pre-streaming |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Trapezoidal | 3 | 1.854 | 1.896 | 1.825 | −3.8% | −1.6% |
+| Trapezoidal | 12 | 2.327 | 2.431 | 2.287 | −5.9% | −1.7% |
+| Trapezoidal | 32 | 3.245 | 3.582 | 3.121 | −12.9% | −3.8% |
+| Trapezoidal | 64 | 4.339 | 5.033 | 4.075 | −19.0% | −6.1% |
+| S-curve | 32 | 5.280 | 5.625 | 5.191 | −7.7% | −1.7% |
+| S-curve | 64 | 6.591 | 7.308 | 6.327 | −13.4% | −4.0% |
+
+In all six rounds at both 32 and 64 axes, the optimized collinear cases
+beat both references for both laws. At 32 axes the optimized trapezoidal
+P95 fell from 3.728 to 3.258 ms and at 64 axes from 5.270 to 4.227 ms.
+The [12-case comparison](testing/benchmarks/streaming/affine_joins.csv)
+also includes changing feeds, CAM corners, long-range braking and stops.
+Every paired trajectory duration and every separately measured plan heap
+counter agreed exactly. At 32 axes the trapezoidal plan retained 1,504,008
+bytes with 10,005 allocations across all versions. A 0.12% increase versus
+pre-streaming on the 12-axis S-curve case is within observed variation.
+These are finite planning measurements on one machine. The earlier
+streaming throughput tables have not been remeasured for this follow-up.
+
+To reproduce, build the [offline harness](crates/boundless-benchmark/examples/streaming_compare/README.md#reproduce-the-report-tables)
+against each revision. For each CSV case run
+`streaming_baseline timing 1000 AXES LAW WORKLOAD 25 batch` once per
+permutation and `streaming_baseline allocations 1000 AXES LAW WORKLOAD 1 batch`
+once per version. The CSV records medians of the run medians, run P95s and
+per-plan mean thread CPU times, all in ns. Wins count rounds with a lower
+median. The additional 32- and 64-axis historical worker definitions under
+`testing/benchmarks/motion_sequence` include plan destruction and use a
+different machine fixture. They support ongoing regression checks separately.
+
+The follow-up passed the workspace checks, 705 all-target tests, both
+doctests, the core and standard release suites, the release CAM stress
+suite including 100,000 blocks, and both new historical worker definitions.
+The dedicated tests cover 64- and 65-epsilon comparisons, subnormal and
+lost products, overflow, retained displacements and last-axis mismatches.
 
 ### Recomputed versus incremental windows
 
@@ -532,7 +610,8 @@ No timing of a removed experimental build is presented as a final result.
 
 ## Verification and remaining scope
 
-The following checks passed locally on macOS with the locked graph.
+The initial streaming implementation passed the following checks locally
+on macOS with the locked graph.
 
 - `cargo fmt --all -- --check`, workspace all-target/all-feature check,
   Clippy with warnings denied, debug and release builds and tests. Each
@@ -575,5 +654,4 @@ Linux and Windows were not run locally. Host scheduling, physical safety,
 replanning the active segment, concurrent handoff, mixed-unit defaults,
 streamed curves and blending, feed override, hardware and interpreter
 semantics remain outside this implementation. Future work should prioritize
-allocation fallibility, reducing the cost of vector validation at high axis
-counts, and tighter proven barriers on long S-curve chains.
+allocation fallibility and tighter proven barriers on long S-curve chains.

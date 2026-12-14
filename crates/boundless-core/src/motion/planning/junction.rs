@@ -36,11 +36,6 @@ pub(super) fn assess(
     {
         return JunctionCondition::UnrepresentableTangent;
     }
-    let dimension = left.axis_space().dimension();
-    if dimension != right.axis_space().dimension() {
-        return JunctionCondition::UnrepresentableTangent;
-    }
-
     // Only allow component differences attributable to derivative and length
     // rounding; an angular tolerance could admit a physically large jump.
     // Curves add basis construction, endpoint translation and arc-length
@@ -51,35 +46,67 @@ pub(super) fn assess(
         16.0
     };
     let tolerance = Tolerance::new(0.0, ulps * Scalar::EPSILON).expect("constant tolerance");
-    for axis in 0..dimension {
-        let (Some(a), Some(b)) = (
-            endpoint_tangent(left, left_length, axis, false),
-            endpoint_tangent(right, right_length, axis, true),
-        ) else {
-            return JunctionCondition::UnrepresentableTangent;
+    let invalid = JunctionCondition::UnrepresentableTangent;
+    let result = check_derivatives(left, right, invalid, |a, b| {
+        let (Some(a), Some(b)) = (tangent(a, left_length), tangent(b, right_length)) else {
+            return Err(invalid);
         };
         if (a == 0.0) != (b == 0.0)
             || (a != 0.0
                 && (a.is_sign_negative() != b.is_sign_negative() || !tolerance.matches(a, b)))
         {
-            return JunctionCondition::IncompatibleTangents;
+            return Err(JunctionCondition::IncompatibleTangents);
         }
-    }
-    JunctionCondition::Continuous
+        Ok(())
+    });
+    result.err().unwrap_or(JunctionCondition::Continuous)
 }
 
 /**
- * Return the signed unit tangent at one endpoint using measured physical length.
+ * Return the signed unit tangent using the measured physical length.
  */
-fn endpoint_tangent(
-    geometry: &Geometry,
-    length: Scalar,
-    axis: usize,
-    at_start: bool,
-) -> Option<Scalar> {
-    let derivative = endpoint_derivative(geometry, axis, at_start)?;
+fn tangent(derivative: Scalar, length: Scalar) -> Option<Scalar> {
     let tangent = derivative / length;
     (derivative == 0.0 || tangent.is_normal()).then_some(tangent)
+}
+
+/**
+ * Select ordinary endpoint differences once per join. Trimmed lines
+ * retain their local displacement and curves use one-sided derivatives.
+ */
+fn check_derivatives<E>(
+    left: &Geometry,
+    right: &Geometry,
+    unavailable: E,
+    check: impl Fn(Scalar, Scalar) -> Result<(), E>,
+) -> Result<(), E> {
+    let dimension = left.axis_space().dimension();
+    if dimension != right.axis_space().dimension() {
+        return Err(unavailable);
+    }
+    if let (Some(left), Some(right)) = (left.linear(), right.linear())
+        && left.local_displacement().is_none()
+        && right.local_displacement().is_none()
+    {
+        let (left_start, left_end) = left.endpoints();
+        let (right_start, right_end) = right.endpoints();
+        let left = left_start.as_slice().iter().zip(left_end.as_slice());
+        let right = right_start.as_slice().iter().zip(right_end.as_slice());
+        for ((start, end), (next_start, next_end)) in left.zip(right) {
+            check(end - start, next_end - next_start)?;
+        }
+    } else {
+        for axis in 0..dimension {
+            let (Some(a), Some(b)) = (
+                endpoint_derivative(left, axis, false),
+                endpoint_derivative(right, axis, true),
+            ) else {
+                return Err(unavailable);
+            };
+            check(a, b)?;
+        }
+    }
+    Ok(())
 }
 
 /**
@@ -110,23 +137,27 @@ pub(super) fn velocities_match(
     entry: Scalar,
 ) -> bool {
     let tolerance = Tolerance::new(0.0, 64.0 * Scalar::EPSILON).expect("constant tolerance");
-    (0..left.axis_space().dimension()).all(|axis| {
-        let Some(a) = endpoint_derivative(left, axis, false) else {
-            return false;
+    let affine = left.linear().is_some() && right.linear().is_some();
+    check_derivatives(left, right, (), |a, b| {
+        let matches = if a == 0.0 || b == 0.0 {
+            a == b
+        } else {
+            let (v, w) = (a * exit, b * entry);
+            // An affine product can be representable below the normal range.
+            // Require exact agreement there, and reject a lost moving axis.
+            if affine && v == w {
+                v != 0.0 && v.is_finite()
+            } else {
+                v.is_normal() && w.is_normal() && tolerance.matches(v, w)
+            }
         };
-        let Some(b) = endpoint_derivative(right, axis, true) else {
-            return false;
-        };
-        if a == 0.0 || b == 0.0 {
-            return a == b;
-        }
-        let (v, w) = (a * exit, b * entry);
-        // An affine product can be representable below the normal range.
-        // Require exact agreement there, and reject a lost moving axis.
-        (v.is_normal() && w.is_normal() && tolerance.matches(v, w))
-            || (v.is_subnormal() && v == w && left.linear().is_some() && right.linear().is_some())
+        matches.then_some(()).ok_or(())
     })
+    .is_ok()
 }
+
+#[cfg(test)]
+mod velocity_tests;
 
 #[cfg(test)]
 mod tests {

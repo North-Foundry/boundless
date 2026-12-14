@@ -560,6 +560,11 @@ and confirms that the caller's checkout is unchanged.
 
 ## Motion sequence workloads
 
+The 1,000-segment forward/backward definitions at 32 and 64 axes exercise
+the cost of per-axis junction validation. Use the regular measurement profile
+for timing comparisons. The [affine join investigation](../../STREAMING_LOOK_AHEAD_REPORT.md#affine-join-follow-up)
+also measures planning without plan destruction on the original offline fixture.
+
 The version-one definitions under `testing/benchmarks/motion_sequence`
 measure the single constrained planner, exact-stop and forward/backward
 batches, isolated nonzero profile construction, and steady and transition
