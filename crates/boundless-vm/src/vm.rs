@@ -8,6 +8,23 @@ use crate::execution::{RunOutcome, StepOutcome, StopReason};
 use crate::state::VmStatus;
 
 /// A bounded, resumable virtual machine for one immutable bytecode program.
+///
+/// # Invariants
+///
+/// The VM preserves these properties across public execution boundaries:
+///
+/// - The loaded program is immutable and structurally validated.
+/// - The program counter addresses an existing instruction.
+/// - The operand stack never exceeds `config.max_stack_depth`.
+/// - Local storage length equals the program's declared local count and never
+///   changes during execution.
+/// - Stack and local storage capacities do not grow after initialization and
+///   are retained by [`VirtualMachine::reset`].
+/// - Halted and faulted VMs cannot advance until reset.
+/// - Failing instructions leave the program counter, stack, and locals
+///   unchanged; successful instructions commit their effects exactly once.
+/// - Bounded execution never exceeds its instruction budget, and a zero budget
+///   leaves ready or suspended execution state unchanged.
 pub struct VirtualMachine {
     program: Arc<Program>,
     program_counter: usize,
@@ -221,6 +238,10 @@ impl VirtualMachine {
     /**
      * Execute the instruction addressed by the current program counter.
      */
+    // `run` invokes this for every instruction. Without inlining, release
+    // builds emit a function call and callee-save frame per instruction; the
+    // single implementation is kept inline at the two public entry points.
+    #[inline(always)]
     fn execute_current_instruction(&mut self) -> Result<StepOutcome, VmError> {
         let Some(instruction) = self
             .program
@@ -236,7 +257,7 @@ impl VirtualMachine {
 
         match instruction {
             Instruction::Nop => {
-                let next = self.next_program_counter()?;
+                let next = next_program_counter(self.program_counter, self.program.as_ref())?;
                 self.program_counter = next;
                 Ok(StepOutcome::Advanced)
             }
@@ -247,7 +268,6 @@ impl VirtualMachine {
                         max_stack_depth: self.config.max_stack_depth,
                     });
                 }
-                let constant_count = self.program.constants().len();
                 let Some(value) = usize::try_from(constant_index)
                     .ok()
                     .and_then(|index| self.program.constants().get(index))
@@ -256,16 +276,15 @@ impl VirtualMachine {
                     return Err(VmError::InvalidConstantReference {
                         program_counter: self.program_counter,
                         constant_index,
-                        constant_count,
+                        constant_count: self.program.constants().len(),
                     });
                 };
-                let next = self.next_program_counter()?;
+                let next = next_program_counter(self.program_counter, self.program.as_ref())?;
                 self.stack.push(value);
                 self.program_counter = next;
                 Ok(StepOutcome::Advanced)
             }
             Instruction::LoadLocal(local_index) => {
-                let local_count = self.locals.len();
                 let Some(local) = usize::try_from(local_index)
                     .ok()
                     .and_then(|index| self.locals.get(index))
@@ -273,7 +292,7 @@ impl VirtualMachine {
                     return Err(VmError::InvalidLocalReference {
                         program_counter: self.program_counter,
                         local_index,
-                        local_count,
+                        local_count: self.locals.len(),
                     });
                 };
                 let Some(value) = *local else {
@@ -288,18 +307,20 @@ impl VirtualMachine {
                         max_stack_depth: self.config.max_stack_depth,
                     });
                 }
-                let next = self.next_program_counter()?;
+                let next = next_program_counter(self.program_counter, self.program.as_ref())?;
                 self.stack.push(value);
                 self.program_counter = next;
                 Ok(StepOutcome::Advanced)
             }
             Instruction::StoreLocal(local_index) => {
+                // Underflow takes precedence over local-reference validation.
+                // The later checked `pop` prevents panic paths; the optimizer
+                // may merge these length checks in release builds.
                 if self.stack.is_empty() {
                     return Err(VmError::StackUnderflow {
                         program_counter: self.program_counter,
                     });
                 }
-                let local_count = self.locals.len();
                 let Some(local) = usize::try_from(local_index)
                     .ok()
                     .and_then(|index| self.locals.get_mut(index))
@@ -307,13 +328,10 @@ impl VirtualMachine {
                     return Err(VmError::InvalidLocalReference {
                         program_counter: self.program_counter,
                         local_index,
-                        local_count,
+                        local_count: self.locals.len(),
                     });
                 };
-                let next = checked_next_program_counter(
-                    self.program_counter,
-                    self.program.instructions().len(),
-                )?;
+                let next = next_program_counter(self.program_counter, self.program.as_ref())?;
                 let Some(value) = self.stack.pop() else {
                     return Err(VmError::StackUnderflow {
                         program_counter: self.program_counter,
@@ -343,7 +361,7 @@ impl VirtualMachine {
                     }
                 };
                 let next = if condition {
-                    self.next_program_counter()?
+                    next_program_counter(self.program_counter, self.program.as_ref())?
                 } else {
                     self.jump_target(target_index)?
                 };
@@ -353,18 +371,6 @@ impl VirtualMachine {
             }
             Instruction::Halt => Ok(StepOutcome::Halted),
         }
-    }
-
-    /**
-     * Return the next sequential program counter or a typed error on overflow.
-     */
-    fn next_program_counter(&self) -> Result<usize, VmError> {
-        self.program_counter
-            .checked_add(1)
-            .ok_or_else(|| VmError::InvalidProgramCounter {
-                program_counter: self.program_counter,
-                instruction_count: self.program.instructions().len(),
-            })
     }
 
     /**
@@ -384,17 +390,14 @@ impl VirtualMachine {
 }
 
 /**
- * Advance a program counter with an explicit overflow error.
+ * Advance a program counter, constructing overflow metadata only on failure.
  */
-fn checked_next_program_counter(
-    program_counter: usize,
-    instruction_count: usize,
-) -> Result<usize, VmError> {
+fn next_program_counter(program_counter: usize, program: &Program) -> Result<usize, VmError> {
     program_counter
         .checked_add(1)
-        .ok_or(VmError::InvalidProgramCounter {
+        .ok_or_else(|| VmError::InvalidProgramCounter {
             program_counter,
-            instruction_count,
+            instruction_count: program.instructions().len(),
         })
 }
 
@@ -443,11 +446,17 @@ mod tests {
         assert!(stack_capacity >= 8);
         assert!(locals_capacity >= 4);
 
-        vm.run(3).unwrap();
-        assert_eq!(vm.stack(), &[Value::Integer(1)]);
-        assert_eq!(vm.locals()[0], Some(Value::Integer(1)));
-        assert_eq!(vm.stack.capacity(), stack_capacity);
-        assert_eq!(vm.locals.capacity(), locals_capacity);
+        for _ in 0..64 {
+            vm.reset();
+            assert_eq!(vm.stack.capacity(), stack_capacity);
+            assert_eq!(vm.locals.capacity(), locals_capacity);
+
+            vm.run(3).unwrap();
+            assert_eq!(vm.stack(), &[Value::Integer(1)]);
+            assert_eq!(vm.locals()[0], Some(Value::Integer(1)));
+            assert_eq!(vm.stack.capacity(), stack_capacity);
+            assert_eq!(vm.locals.capacity(), locals_capacity);
+        }
 
         vm.reset();
         assert_eq!(vm.stack.capacity(), stack_capacity);

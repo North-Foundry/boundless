@@ -5,6 +5,21 @@ use boundless_vm::{StepOutcome, VmStatus};
 
 use support::{config, machine, program};
 
+const FLOAT_TEST_BITS: [u64; 12] = [
+    0x0000_0000_0000_0000,
+    0x8000_0000_0000_0000,
+    0x7ff0_0000_0000_0000,
+    0xfff0_0000_0000_0000,
+    0x0000_0000_0000_0001,
+    0x7fef_ffff_ffff_ffff,
+    0xffef_ffff_ffff_ffff,
+    0x7ff8_0000_0000_0001,
+    0x7ff8_0000_0000_1234,
+    0x3ff4_0000_0000_0000,
+    0xc00c_0000_0000_0000,
+    0x3fb9_9999_9999_999a,
+];
+
 /**
  * Verifies `Nop` advances the program counter without changing data.
  */
@@ -129,17 +144,12 @@ fn halt_preserves_program_counter_and_stack() {
  */
 #[test]
 fn floating_point_values_are_transported_unchanged() {
-    let raw_values = [
-        1.25_f64,
-        f64::INFINITY,
-        f64::NEG_INFINITY,
-        f64::from_bits(0x7ff8_0000_0000_1234),
-        -0.0,
-    ];
-    let expected_bits = raw_values.map(|value| value.to_bits());
-    let constants = raw_values.into_iter().map(Value::Float).collect();
-    let mut instructions = Vec::with_capacity(raw_values.len() + 1);
-    for index in 0..raw_values.len() {
+    let constants = FLOAT_TEST_BITS
+        .iter()
+        .map(|bits| Value::Float(f64::from_bits(*bits)))
+        .collect();
+    let mut instructions = Vec::with_capacity(FLOAT_TEST_BITS.len() + 1);
+    for index in 0..FLOAT_TEST_BITS.len() {
         instructions.push(Instruction::PushConstant(
             u32::try_from(index).expect("test index fits u32"),
         ));
@@ -147,17 +157,58 @@ fn floating_point_values_are_transported_unchanged() {
     instructions.push(Instruction::Halt);
     let mut vm = machine(
         program(instructions, constants, 0),
-        config(raw_values.len(), 0),
+        config(FLOAT_TEST_BITS.len(), 0),
     );
 
-    vm.run(6).unwrap();
+    vm.run(FLOAT_TEST_BITS.len() + 1).unwrap();
 
     let values = vm.stack();
-    assert_eq!(values.len(), raw_values.len());
-    for (value, expected_bits) in values.iter().zip(expected_bits) {
+    assert_eq!(values.len(), FLOAT_TEST_BITS.len());
+    for (value, expected_bits) in values.iter().zip(FLOAT_TEST_BITS) {
         let Value::Float(actual) = *value else {
             panic!("expected floating-point value");
         };
         assert_eq!(actual.to_bits(), expected_bits);
+    }
+}
+
+/**
+ * Verifies float bits survive constants, stack, locals, and incremental calls.
+ */
+#[test]
+fn floating_point_bits_survive_locals_and_incremental_execution() {
+    for bits in FLOAT_TEST_BITS {
+        let value = f64::from_bits(bits);
+        let mut vm = machine(
+            program(
+                vec![
+                    Instruction::PushConstant(0),
+                    Instruction::StoreLocal(0),
+                    Instruction::LoadLocal(0),
+                    Instruction::Halt,
+                ],
+                vec![Value::Float(value)],
+                1,
+            ),
+            config(1, 1),
+        );
+
+        vm.run(1).unwrap();
+        assert!(matches!(vm.stack()[0], Value::Float(actual) if actual.to_bits() == bits));
+        assert_eq!(vm.locals(), &[None]);
+
+        vm.run(1).unwrap();
+        assert!(vm.stack().is_empty());
+        assert!(matches!(vm.locals()[0], Some(Value::Float(actual)) if actual.to_bits() == bits));
+
+        vm.run(1).unwrap();
+        assert!(matches!(vm.stack()[0], Value::Float(actual) if actual.to_bits() == bits));
+        assert!(matches!(vm.locals()[0], Some(Value::Float(actual)) if actual.to_bits() == bits));
+
+        let halted = vm.run(1).unwrap();
+        assert_eq!(halted.reason, boundless_vm::StopReason::Halted);
+        assert_eq!(vm.status(), VmStatus::Halted);
+        assert!(matches!(vm.stack()[0], Value::Float(actual) if actual.to_bits() == bits));
+        assert!(matches!(vm.locals()[0], Some(Value::Float(actual)) if actual.to_bits() == bits));
     }
 }

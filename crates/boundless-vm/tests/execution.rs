@@ -41,6 +41,12 @@ fn halt_only_program_counts_one_instruction() {
     assert_eq!(outcome.reason, StopReason::Halted);
     assert_eq!(vm.program_counter(), 0);
     assert_eq!(vm.status(), VmStatus::Halted);
+
+    vm.reset();
+    let huge_budget = vm.run(usize::MAX).unwrap();
+    assert_eq!(huge_budget.executed_instructions, 1);
+    assert_eq!(huge_budget.reason, StopReason::Halted);
+    assert_eq!(vm.program_counter(), 0);
 }
 
 /**

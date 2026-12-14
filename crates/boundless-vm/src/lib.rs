@@ -36,7 +36,8 @@
 //! one executed instruction. Budgets bound instruction counts rather than
 //! elapsed wall-clock time. Execution contexts survive across calls, so a
 //! suspended VM resumes at its current program counter with its existing stack
-//! and locals.
+//! and locals. Suspension here is a synchronous return from a bounded call, not
+//! asynchronous host-call suspension or background execution.
 //!
 //! # Execution states
 //!
@@ -52,6 +53,9 @@
 //! [`VmError`]. A failing instruction preserves the program counter, operand
 //! stack, and locals, then marks the VM faulted. Checks occur before mutation,
 //! so instruction atomicity does not require cloning execution state.
+//! Structural bytecode validity guarantees in-bounds references, but runtime
+//! stack depth, local initialization, and condition types remain execution-time
+//! concerns.
 //!
 //! # Reset
 //!

@@ -70,6 +70,31 @@ fn zero_stack_limit_supports_non_pushing_program() {
 }
 
 /**
+ * Verifies stack depth exactly equal to its configured limit is accepted.
+ */
+#[test]
+fn stack_depth_equal_to_limit_is_accepted() {
+    let mut vm = machine(
+        program(
+            vec![
+                Instruction::PushConstant(0),
+                Instruction::PushConstant(0),
+                Instruction::Halt,
+            ],
+            vec![Value::Integer(9)],
+            0,
+        ),
+        config(2, 0),
+    );
+
+    let outcome = vm.run(3).unwrap();
+
+    assert_eq!(outcome.executed_instructions, 3);
+    assert_eq!(outcome.reason, boundless_vm::StopReason::Halted);
+    assert_eq!(vm.stack(), &[Value::Integer(9), Value::Integer(9)]);
+}
+
+/**
  * Verifies `PushConstant` reports overflow without mutating execution data.
  */
 #[test]

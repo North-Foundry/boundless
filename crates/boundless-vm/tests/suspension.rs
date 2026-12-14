@@ -160,4 +160,10 @@ fn infinite_loop_executes_exact_budget_and_resumes() {
     assert_eq!(second.reason, StopReason::BudgetExhausted);
     assert_eq!(vm.program_counter(), 0);
     assert_eq!(vm.status(), VmStatus::Suspended);
+
+    let large = vm.run(100_000).unwrap();
+    assert_eq!(large.executed_instructions, 100_000);
+    assert_eq!(large.reason, StopReason::BudgetExhausted);
+    assert_eq!(vm.program_counter(), 0);
+    assert_eq!(vm.status(), VmStatus::Suspended);
 }
