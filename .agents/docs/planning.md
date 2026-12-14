@@ -209,8 +209,8 @@ defers activation until the next tick without adding logical time.
 Opaque behaviors and dwells separate batches. A logical pause freezes time
 without generating a physical braking curve.
 
-Batch planning has no streaming horizon. A bounded window would need a
-stopping guarantee for the known suffix, explicit committed and revisable
-blocks, refill policy and replanning. Block, time and distance horizons are
-distinct future options. Dynamic overrides and hardware-safe hold are outside
-this contract.
+Batch planning sees the entire sequence. [Streaming](streaming.md) shares
+segment preparation, physical caps, law bounds and validated fitting with
+the batch API. Both check realized signed velocity components across moving
+joins. A moving affine component below the normal range must be nonzero
+and match exactly on both sides. A lost moving component fails validation.

@@ -131,3 +131,12 @@ mandatory stops, and traversal through generated arcs are checked separately.
 Protected counts include every corner denied geometric modification. Mandatory
 stops may overlap this count. Incompatible tangents at unmodified corners
 can legitimately force rest. Elapsed planning time is informational only.
+
+## Incremental streaming
+
+Run `cargo test --locked -p boundless-standard --test streaming_window --test streaming_differential --test streaming_execution` and the core queue tests.
+Compare identical pinned windows and rounded fits against batch. Check
+certificates after adversarial extensions, ring wrap, stale candidates,
+failed reservations and fitting, minimum workspace sizes, prepared heap
+traffic, and the [streaming example](simulation.md#streaming-example).
+For performance changes rerun the [matrix](benchmarking.md#streaming).

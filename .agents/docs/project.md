@@ -11,7 +11,8 @@ Boundless provides motion geometry, interpolation, extensible temporal motion pr
 The executor supports owned snapshots and [prepared interpolation](prepared-execution.md).
 Prepared standard movements use reusable command and diagnostic storage,
 bounded events and deferred reclamation. The caller supplies logical time
-and handles capacity stops.
+and handles capacity stops. [Streaming](streaming.md) admits resolved affine
+blocks into a bounded window and replaces future motion between ticks.
 
 An independent `boundless-kinematics` crate provides generic mechanical graphs, joint models, frames, transmissions, constraints, forward frame evaluation, tasks, numerical Jacobians, bounded inverse solving, and reference bed-slinger and XYZC builders. Its mathematical least-squares implementation is selectable among normal-equations Cholesky, Householder QR and SVD. It depends only on `boundless-math` and is not wired into motion execution, simulation, G-code, or hardware.
 
@@ -21,7 +22,7 @@ Extensions are ordinary trusted Rust code with access to the host process. The k
 
 ## Non-goals
 
-Real-time guarantees or scheduling, hardware drivers and fieldbuses, PLC logic, machine inputs and outputs, process control, general machine alarms, G-code, motion-executor integration of mechanical kinematics, dedicated gantry, CoreXY, six-axis robot, hexapod or closed-chain inverse solvers, nonlinear physical jerk certification, streaming look-ahead, dynamic feed override, online replanning, a default mixed-unit metric and arbitrary-parameter nonlinear path projection, spline fitting, fixed-point or arbitrary-precision mathematics, GUIs, and binary trace formats are outside the current scope. Do not add placeholder crates or speculative subsystems for them.
+Real-time guarantees or scheduling, hardware drivers and fieldbuses, PLC logic, machine inputs and outputs, process control, general machine alarms, G-code, motion-executor integration of mechanical kinematics, dedicated gantry, CoreXY, six-axis robot, hexapod or closed-chain inverse solvers, nonlinear physical jerk certification, streamed blending, dynamic feed override, changes to active motion, a default mixed-unit metric and arbitrary-parameter nonlinear path projection, spline fitting, fixed-point or arbitrary-precision mathematics, GUIs, and binary trace formats are outside the current scope. Do not add placeholder crates or speculative subsystems for them.
 
 ## Long-term direction
 

@@ -21,6 +21,10 @@ validators, and on standard for ready-made implementations they use.
 
 ## Execution flow
 
+[Streaming](streaming.md) in core owns the bounded window and one prepared
+executor. Standard supplies incremental selectors and publication policies
+through the SDK. No executor tick calls a planning strategy.
+
 [Geometric planning](path-planning.md) resolves per-block permissions and
 certificates before temporal planning. Core owns the contracts and validation.
 Standard supplies exact and circular policies through the SDK. Neither

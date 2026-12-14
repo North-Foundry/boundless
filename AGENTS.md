@@ -14,6 +14,7 @@ This is the single project instruction entry point. Read the applicable document
 
 - [s-curve.md](.agents/docs/s-curve.md) — affine jerk-limited profiles, quantized fitting and reachability.
 - [planning.md](.agents/docs/planning.md) — coordinated batches, motion laws, look-ahead, junctions and execution.
+- [streaming.md](.agents/docs/streaming.md) — bounded affine windows, incremental selection, certification, and publication.
 - [execution.md](.agents/docs/execution.md) — executor lifecycle, states, time accounting, and snapshots.
 - [prepared-execution.md](.agents/docs/prepared-execution.md) — prepared workspace, capacities, borrowed observations, event continuation, and verified allocation boundaries.
 - [primitives.md](.agents/docs/primitives.md) — execution contracts, lifecycle, and standard primitive crate boundary.

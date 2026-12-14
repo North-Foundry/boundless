@@ -686,3 +686,12 @@ Generate definitions once and use the same files from each matching
 revision's checkout. Run each binary from its own source root. The worker
 records the build revision. For order controls, pass one definition path
 per invocation and alternate the interfaces on successive passes.
+
+## Streaming
+
+`testing/benchmarks/streaming/publication.bldb` measures a bounded
+selection and publication through the historical worker. Use the
+[standalone matrix](../../crates/boundless-benchmark/examples/streaming_compare/README.md)
+for offline, recomputed, incremental, certified and adaptive comparisons.
+Timing and heap runs are separate. See the [report](../../STREAMING_LOOK_AHEAD_REPORT.md)
+for inputs, measurement boundaries and limitations.

@@ -52,3 +52,11 @@ code returns.
 
 Run `cargo run -p boundless-sim --example prepared_interpolation` to compare each prepared XYZ command and velocity against drive_executor for an affine S-curve and a circularly blended trapezoid.
 See [prepared execution](prepared-execution.md) for the full contract.
+
+## Streaming example
+
+Run `cargo run --locked -p boundless-sim --example streaming`. The virtual
+host supplies 100 affine blocks in groups of up to four, uses a 16-slot
+adaptive S-curve window and ticks in 10 ms cycles. Check starvation at 31,
+synchronization at 65, final completion at 100 and X = 25 mm. The example
+checks each completion position and the cumulative logical clock.

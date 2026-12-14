@@ -180,3 +180,12 @@ submissions can release their backing storage immediately. Validator
 `prepare` runs outside the cycle. The default `validate_prepared` delegates
 to `validate`. Test each extension with its actual allocator and runtime.
 A zero count on the measurement thread establishes no physical deadline.
+
+## Stream-owned workspaces
+
+[StreamingPlanner](streaming.md) takes an empty idle executor and reserves
+the workspace once. It requires at least three event slots and one proposal,
+retirement and transition slot. An ordinary executor may still use smaller
+capacities. Only the private validated suffix transaction may replace future
+stream entries and their prepared names between ticks. Normal queue edits
+still invalidate preparation. Reclaim outside the borrowed step lifetime.

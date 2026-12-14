@@ -132,3 +132,11 @@ and exclude extra zero-budget calls. Intermediate samples, per-tick event
 batches and validator call counts can differ. This property does not extend
 to feedback-dependent primitives or validators whose decisions depend on
 which intermediate proposals they see.
+
+## Streaming ownership
+
+An exclusive [streaming session](streaming.md) can publish a validated
+rest-ending suffix between ticks. The existing active primitive and frozen
+queue prefix retain their identities. An empty queue can mean starvation
+or synchronization. Check input state and drain reclamation before treating
+a program as complete.

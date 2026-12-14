@@ -289,6 +289,14 @@ mandatory stops and explicitly bounded circular blends. Run the
 `cargo run -p boundless-standard --example contour`. Compare different
 tolerances with `cargo run -p boundless-sim --example contour_comparison`.
 
+## Streaming affine motion
+
+Use [StreamingPlanner](.agents/docs/streaming.md) to feed a bounded window
+of exact linear blocks into a prepared executor. Run
+`cargo run --locked -p boundless-sim --example streaming` to see starvation,
+synchronization and permanent completion. The [implementation report](STREAMING_LOOK_AHEAD_REPORT.md)
+covers the prefix proof, stopping invariant and measured trade-offs.
+
 ## Current limits
 
 Trace coordinates and velocities are ideal commands. The default metric
@@ -300,7 +308,7 @@ upward to integer nanoseconds. Constant-velocity progression still permits
 velocity discontinuities. The trapezoidal profile limits acceleration and
 deceleration but has discontinuous acceleration and undefined jerk at phase
 boundaries. Nonlinear jerk-limited planning, curvature-continuous blending,
-dynamic feed override, online replanning,
+dynamic feed override, changes to active motion,
 real-time execution, hardware integration, G-code, and machine kinematics
 remain outside this milestone.
 

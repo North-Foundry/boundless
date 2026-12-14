@@ -178,3 +178,13 @@ cargo run -p boundless-sim --example profiled_linear_movement
 
 Execution examples from standard print or assert results. Simulation examples
 write CSV and JSON trace pairs under `output/`.
+
+## Streaming extensions
+
+The prelude exports `StreamingPlanner`, its configuration, lifecycle,
+errors, counters and the [streaming contracts](streaming.md). An existing
+finite strategy needs no changes. Implement `LookAheadStrategy::incremental`
+to create private per-session state or `certified_prefix` to prove a finite
+selection. Incremental strategies return their own proof length. Zero always
+declines certification. Opt into `MotionLaw::deterministic` only for repeatable
+bounds, durations, fits and endpoint derivatives under unchanged inputs.

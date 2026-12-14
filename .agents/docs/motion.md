@@ -103,8 +103,8 @@ curve projection. For affine motion, `SCurveMotionLaw` generates an
 boundary acceleration. `TimedMovement::axis_jerk_at` returns the signed affine
 products of local displacements and normalized jerk. It returns `None` if
 the derivative is unavailable, the geometry is nonlinear, or a product is
-unrepresentable. Dynamic feed override
-and online replanning are future work.
+unrepresentable. [Streaming](streaming.md) reuses both generators for affine exact paths.
+Dynamic feed override and active-motion replanning are future work.
 
 ## Numerical construction and duration quantization
 
