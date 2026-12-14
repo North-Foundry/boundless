@@ -441,8 +441,7 @@ Every paired trajectory duration and every separately measured plan heap
 counter agreed exactly. At 32 axes the trapezoidal plan retained 1,504,008
 bytes with 10,005 allocations across all versions. A 0.12% increase versus
 pre-streaming on the 12-axis S-curve case is within observed variation.
-These are finite planning measurements on one machine. The earlier
-streaming throughput tables have not been remeasured for this follow-up.
+These are finite planning measurements on one machine. The following section measures streaming separately on these revisions.
 
 To reproduce, build the [offline harness](crates/boundless-benchmark/examples/streaming_compare/README.md#reproduce-the-report-tables)
 against each revision. For each CSV case run
@@ -459,6 +458,112 @@ doctests, the core and standard release suites, the release CAM stress
 suite including 100,000 blocks, and both new historical worker definitions.
 The dedicated tests cover 64- and 65-epsilon comparisons, subnormal and
 lost products, overflow, retained displacements and last-axis mismatches.
+
+### Streaming after the affine join optimization
+
+The [paired streaming results](testing/benchmarks/streaming/affine_streaming.csv)
+compare `5d62997` before the junction change with `f2534bb` after it.
+Both release binaries came from separate Git archives with the locked
+dependency graph, Rust 1.99.0 and the same benchmark source on this arm64
+Mac. The original streaming matrix further below remains a historical record.
+
+#### Method
+
+- Run `cargo build --locked --release -p boundless-benchmark --example streaming_compare`
+  in each checkout. Use separate target directories. Run one fresh process
+  at a time, alternating which revision goes first on each successive pair
+  for a given case. Each CSV row specifies the arguments to
+  `streaming_compare timing VARIANT BLOCKS AXES LAW WORKLOAD CAPACITY MICROBATCH`.
+  Use the default adaptive horizons of 2 s and 50 ms. Repeat with
+  `allocations` once per revision outside timing.
+- The [matrix](testing/benchmarks/streaming/run_matrix.py) supplies 48
+  representative cases. Compare all three production policies on those
+  inputs. The finite recomputation model has no executor and is excluded.
+  Add four adaptive 10,000-block cases at 32 and 64 axes with 64 slots and
+  groups of eight. Each of these 148 configurations has six timing pairs.
+  The scaling and overlap profiles add 19 configurations with two pairs
+  each, a smaller sample for the long runs.
+- For each row, compare the two medians of the complete program timings.
+  Percentage changes are 100 × (after / before − 1). Negative time changes indicate
+  savings. Throughput change uses the reciprocal ratio. Faster pairs count
+  strict individual planning wins. When aggregating cases, weight each
+  configuration equally and take the median percentage change.
+- Planning wall time covers block preparation plus staging. CPU covers
+  those same operations on the calling thread. Combined time sums planning,
+  publication, explicit reclamation and four timed executor probes per
+  movement. Exclude fixture setup, input generation, teardown, untimed host
+  logic and verification. The probes include a skip through the middle of
+  a move. The sum describes this benchmark schedule. A controller interpolating
+  every millisecond would have a different cost profile. Startup overlaps other phases.
+  Per-update and steady tick percentiles are medians of run percentiles.
+  Blank cells indicate too few observations.
+
+#### Adaptive results
+
+These are collinear workloads. Times are planning wall times in ms. The
+window column gives capacity and input group size. The machine fixture moves
+all axes, so changing the dimension also changes the measured path length.
+Compare the two revisions within a row.
+
+| Law | Axes | Blocks | Window | Before | After | Planning | Blocks/s | Combined | Faster pairs |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Trapezoidal | 3 | 1,000 | 64/1 | 2.464 | 2.428 | −1.4% | +1.5% | −1.2% | 4/6 |
+| S-curve | 3 | 1,000 | 64/1 | 49.588 | 50.569 | +2.0% | −1.9% | +2.2% | 2/6 |
+| Trapezoidal | 32 | 1,000 | 64/1 | 4.133 | 3.554 | −14.0% | +16.3% | −10.1% | 6/6 |
+| S-curve | 32 | 1,000 | 64/1 | 6.033 | 5.600 | −7.2% | +7.7% | −5.2% | 6/6 |
+| Trapezoidal | 64 | 1,000 | 64/1 | 5.539 | 4.555 | −17.8% | +21.6% | −11.3% | 6/6 |
+| S-curve | 64 | 1,000 | 64/1 | 7.740 | 6.618 | −14.5% | +17.0% | −11.0% | 6/6 |
+| Trapezoidal | 3 | 10,000 | 64/8 | 22.136 | 21.641 | −2.2% | +2.3% | −1.2% | 4/6 |
+| S-curve | 3 | 10,000 | 64/8 | 106.060 | 104.799 | −1.2% | +1.2% | −1.1% | 3/6 |
+| Trapezoidal | 32 | 10,000 | 64/8 | 38.661 | 34.203 | −11.5% | +13.0% | −7.5% | 6/6 |
+| S-curve | 32 | 10,000 | 64/8 | 58.277 | 53.128 | −8.8% | +9.7% | −7.1% | 6/6 |
+| Trapezoidal | 64 | 10,000 | 64/8 | 53.543 | 43.655 | −18.5% | +22.7% | −12.2% | 6/6 |
+| S-curve | 64 | 10,000 | 64/8 | 75.321 | 65.660 | −12.8% | +14.7% | −9.5% | 6/6 |
+
+At 32 and 64 axes all 48 adaptive pairs favored the new traversal. For
+10,000 trapezoidal blocks on 64 axes, preparation fell from 21.75 to
+18.00 ms and staging from 31.69 to 25.65 ms. The four executor probes
+together took 25.40 ms in both versions. Publication took roughly 0.5 ms.
+The median P99 update latency for the 1,000-block adaptive high-axis cases
+fell by 5.1–17.4%. The interpolation algorithm is unchanged. The P99 measurements
+are observations on this host.
+
+Across the original 48 configurations per policy, median planning time fell
+0.45% for adaptive, 0.85% for immediate incremental and 0.40% for immediate
+certified publication. Combined times fell 0.35%, 0.58% and 0.41%.
+Thirty-eight of the 48 fixtures use three axes. For these, adaptive
+preparation took a median 5.3% of the original planning time. Preparation
+improved 5.4%, staging was nearly unchanged and the net median planning
+change was −0.37%. Only 23 of those 38 cases improved. The measured
+three-axis differences are too small and variable to claim a general
+speedup. The gain at high axis counts is much more consistent.
+
+#### Rechecks and scale
+
+The two largest initial increases in adaptive planning time among the
+representative cases were on three-axis S-curves. For 1,000 blocks with
+changing feeds at 256/32 the initial +3.6% became +0.8% in 24 additional
+pairs. For 1,000 collinear blocks at 64/1, +2.0% became −0.1% with 12 wins
+in 24 pairs. The CSV keeps these rechecks in separate `repeat` rows, excluded
+from the original aggregates. The initial two pairs at one million blocks
+showed mixed or slower results for the overlapping adaptive and whole-window
+incremental trapezoidal runs. Both were extended to six pairs.
+
+With one million three-axis blocks, the 64/8 adaptive trapezoidal run went
+from 2.150 to 2.122 s of planning (−1.3%, five of six pairs faster).
+Combined measured time fell 1.1%. Retained and peak live requested bytes
+remained 71,926 and 77,366. The 16/16 immediate trapezoidal run went from
+2.007 to 1.993 s (−0.7%, four of six faster). The other million-block
+16/16 cases ranged from +0.1% to +1.25% on two pairs apiece. Draining
+the entire window differs from running with overlapping continuations.
+
+There were 167 distinct configurations and two independent rechecks.
+All 2,302 measured processes agreed within their respective configurations
+on trajectory duration, work counters and source progress. Paired heap
+measurements matched across revisions, including per-phase allocation
+counts, retained bytes and peaks. All 48,440,000 allocation-mode tick
+probes recorded zero heap activity. The results describe these fixtures
+on one host. No production code was changed during this comparison.
 
 ### Recomputed versus incremental windows
 
