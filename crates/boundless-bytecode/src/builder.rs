@@ -1,4 +1,5 @@
-use crate::limits::{checked_constant_index, checked_instruction_index};
+use crate::host::{HostFunctionSignature, HostImport};
+use crate::limits::{checked_constant_index, checked_host_import_index, checked_instruction_index};
 use crate::{Instruction, Program, ValidationError, Value};
 
 /// Mutable construction state for a [`Program`].
@@ -7,6 +8,7 @@ pub struct ProgramBuilder {
     instructions: Vec<Instruction>,
     constants: Vec<Value>,
     local_count: u32,
+    host_imports: Vec<HostImport>,
 }
 
 impl ProgramBuilder {
@@ -34,6 +36,7 @@ impl ProgramBuilder {
             instructions: Vec::with_capacity(instruction_capacity),
             constants: Vec::with_capacity(constant_capacity),
             local_count: 0,
+            host_imports: Vec::new(),
         }
     }
 
@@ -62,12 +65,43 @@ impl ProgramBuilder {
     }
 
     /**
+     * Register a symbolic host function import and return its table index.
+     *
+     * Returns [`ValidationError::EmptyHostFunctionName`] for an empty name or
+     * [`ValidationError::HostImportIndexOverflow`] when the next index is not
+     * representable as `u32`.
+     */
+    pub fn add_host_import(
+        &mut self,
+        name: impl Into<String>,
+        signature: HostFunctionSignature,
+    ) -> Result<u32, ValidationError> {
+        let import_index = self.host_imports.len();
+        let index = checked_host_import_index(import_index)?;
+        let name = name.into();
+        if name.is_empty() {
+            return Err(ValidationError::EmptyHostFunctionName { import_index });
+        }
+        self.host_imports.push(HostImport::new(name, signature));
+        Ok(index)
+    }
+
+    /**
      * Append an instruction and return its absolute index.
      */
     pub fn push(&mut self, instruction: Instruction) -> Result<u32, ValidationError> {
         let index = self.next_instruction_index()?;
         self.instructions.push(instruction);
         Ok(index)
+    }
+
+    /**
+     * Append a host call instruction for a program-local import index.
+     *
+     * Final program validation rejects an index outside the import table.
+     */
+    pub fn push_host_call(&mut self, import_index: u32) -> Result<u32, ValidationError> {
+        self.push(Instruction::CallHost(import_index))
     }
 
     /**
@@ -87,7 +121,12 @@ impl ProgramBuilder {
      * program without copying.
      */
     pub fn build(self) -> Result<Program, ValidationError> {
-        Program::new(self.instructions, self.constants, self.local_count)
+        Program::new_with_host_imports(
+            self.instructions,
+            self.constants,
+            self.local_count,
+            self.host_imports,
+        )
     }
 }
 

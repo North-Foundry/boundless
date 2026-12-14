@@ -14,6 +14,8 @@ pub enum Instruction {
     /// Pops a boolean operand and continues at the absolute instruction index
     /// when the operand is false.
     JumpIfFalse(u32),
+    /// Invokes the host function imported at the given program-local index.
+    CallHost(u32),
     /// Terminates program execution.
     Halt,
 }

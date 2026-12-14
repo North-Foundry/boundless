@@ -44,6 +44,17 @@ pub(crate) fn validate_constant_count(count: usize) -> Result<(), ValidationErro
 }
 
 /**
+ * Verify that every host import in a collection can be addressed by a `u32`.
+ */
+pub(crate) fn validate_host_import_count(count: usize) -> Result<(), ValidationError> {
+    if count > maximum_indexed_collection_length() {
+        Err(ValidationError::HostImportCollectionTooLarge { count })
+    } else {
+        Ok(())
+    }
+}
+
+/**
  * Convert the next instruction index to `u32` without truncation.
  */
 pub(crate) fn checked_instruction_index(count: usize) -> Result<u32, ValidationError> {
@@ -55,6 +66,13 @@ pub(crate) fn checked_instruction_index(count: usize) -> Result<u32, ValidationE
  */
 pub(crate) fn checked_constant_index(count: usize) -> Result<u32, ValidationError> {
     u32::try_from(count).map_err(|_| ValidationError::ConstantIndexOverflow { count })
+}
+
+/**
+ * Convert the next host import index to `u32` without truncation.
+ */
+pub(crate) fn checked_host_import_index(count: usize) -> Result<u32, ValidationError> {
+    u32::try_from(count).map_err(|_| ValidationError::HostImportIndexOverflow { count })
 }
 
 #[cfg(test)]
@@ -70,6 +88,7 @@ mod tests {
 
         assert_eq!(validate_instruction_count(maximum), Ok(()));
         assert_eq!(validate_constant_count(maximum), Ok(()));
+        assert_eq!(validate_host_import_count(maximum), Ok(()));
     }
 
     /**
@@ -89,6 +108,10 @@ mod tests {
             validate_constant_count(count),
             Err(ValidationError::ConstantCollectionTooLarge { count })
         );
+        assert_eq!(
+            validate_host_import_count(count),
+            Err(ValidationError::HostImportCollectionTooLarge { count })
+        );
     }
 
     /**
@@ -101,6 +124,7 @@ mod tests {
         };
 
         assert_eq!(checked_instruction_index(maximum_index), Ok(u32::MAX));
+        assert_eq!(checked_host_import_index(maximum_index), Ok(u32::MAX));
     }
 
     /**
@@ -130,6 +154,10 @@ mod tests {
         assert_eq!(
             checked_instruction_index(count),
             Err(ValidationError::InstructionIndexOverflow { count })
+        );
+        assert_eq!(
+            checked_host_import_index(count),
+            Err(ValidationError::HostImportIndexOverflow { count })
         );
     }
 

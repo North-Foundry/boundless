@@ -36,12 +36,18 @@
 //! # }
 //! ```
 //!
+//! Programs may also carry an immutable host import table. [`Instruction::CallHost`]
+//! refers to an entry by its program-local index rather than a globally
+//! hardcoded identifier. Import names and [`HostFunctionSignature`] metadata are
+//! intended for future linking; this crate performs no host binding.
+//!
 //! The example constructs the instruction sequence `PUSH_CONSTANT 0`,
 //! `STORE_LOCAL 0`, `HALT`.
 #![forbid(unsafe_code)]
 
 mod builder;
 mod error;
+mod host;
 mod instruction;
 mod limits;
 mod program;
@@ -49,6 +55,7 @@ mod value;
 
 pub use builder::ProgramBuilder;
 pub use error::ValidationError;
+pub use host::{HostFunctionSignature, HostImport};
 pub use instruction::Instruction;
 pub use program::Program;
-pub use value::Value;
+pub use value::{Value, ValueType};

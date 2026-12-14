@@ -5,6 +5,8 @@ pub enum StepOutcome {
     Advanced,
     /// `Halt` completed or the VM was already halted.
     Halted,
+    /// A host call returned `WouldBlock`; the instruction remains uncommitted.
+    HostWouldBlock,
 }
 
 /// Why a bounded execution call returned.
@@ -14,6 +16,8 @@ pub enum StopReason {
     BudgetExhausted,
     /// The VM was already halted or `Halt` executed during this call.
     Halted,
+    /// A host call returned `WouldBlock`; its instruction was not counted.
+    HostWouldBlock,
 }
 
 /// The number of instructions executed and why bounded execution stopped.

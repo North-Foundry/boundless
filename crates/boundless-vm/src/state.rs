@@ -5,7 +5,8 @@ use std::fmt::{Display, Formatter};
 pub enum VmStatus {
     /// Initialized or reset and not yet executed.
     Ready,
-    /// A successful non-terminal instruction executed and context is preserved.
+    /// Execution is suspended with preserved context after a successful
+    /// non-terminal instruction or host backpressure.
     Suspended,
     /// `Halt` executed successfully; no instruction may execute until reset.
     Halted,

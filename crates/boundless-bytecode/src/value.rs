@@ -13,3 +13,14 @@ pub enum Value {
     /// Double-precision floating-point value, including NaN and infinities.
     Float(f64),
 }
+
+/// The type category of a [`Value`] used in host function signatures.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum ValueType {
+    /// Boolean value.
+    Bool,
+    /// Signed 64-bit integer value.
+    Integer,
+    /// Double-precision floating-point value.
+    Float,
+}

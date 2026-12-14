@@ -108,7 +108,9 @@ impl Coverage {
         let Some(instruction) = program.instructions().get(program_counter).copied() else {
             return;
         };
-        self.instructions[instruction_slot(instruction)] = true;
+        if let Some(slot) = instruction_slot(instruction) {
+            self.instructions[slot] = true;
+        }
         match instruction {
             Instruction::PushConstant(_) => {
                 if reference.stack().len() >= config.max_stack_depth {
@@ -148,6 +150,7 @@ impl Coverage {
                 }
             }
             Instruction::Nop => {}
+            Instruction::CallHost(_) => {}
             Instruction::Halt => {
                 if program_counter + 1 < program.instructions().len() {
                     self.early_halts = true;
@@ -267,15 +270,16 @@ fn assert_same_state(
 /**
  * Return a stable instruction slot for coverage tracking.
  */
-fn instruction_slot(instruction: Instruction) -> usize {
+fn instruction_slot(instruction: Instruction) -> Option<usize> {
     match instruction {
-        Instruction::Nop => 0,
-        Instruction::PushConstant(_) => 1,
-        Instruction::LoadLocal(_) => 2,
-        Instruction::StoreLocal(_) => 3,
-        Instruction::Jump(_) => 4,
-        Instruction::JumpIfFalse(_) => 5,
-        Instruction::Halt => 6,
+        Instruction::Nop => Some(0),
+        Instruction::PushConstant(_) => Some(1),
+        Instruction::LoadLocal(_) => Some(2),
+        Instruction::StoreLocal(_) => Some(3),
+        Instruction::Jump(_) => Some(4),
+        Instruction::JumpIfFalse(_) => Some(5),
+        Instruction::CallHost(_) => None,
+        Instruction::Halt => Some(6),
     }
 }
 

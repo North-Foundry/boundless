@@ -3,7 +3,7 @@
 //! This crate executes programs produced by `boundless-bytecode`. It owns no
 //! source-language, CNC, motion, hardware, or planner concepts. The current
 //! instruction set consists only of `Nop`, `PushConstant`, `LoadLocal`,
-//! `StoreLocal`, `Jump`, `JumpIfFalse`, and `Halt`.
+//! `StoreLocal`, `Jump`, `JumpIfFalse`, `CallHost`, and `Halt`.
 //!
 //! # Execution model
 //!
@@ -39,13 +39,22 @@
 //! and locals. Suspension here is a synchronous return from a bounded call, not
 //! asynchronous host-call suspension or background execution.
 //!
+//! Programs containing `CallHost` use [`VirtualMachine::step_with_host`] or
+//! [`VirtualMachine::run_with_host`] with a [`Host`] implementation matching
+//! the program's import table by numeric program-local index. A host returning
+//! [`HostOutcome::WouldBlock`] leaves the call uncommitted, keeps arguments and
+//! locals intact, suspends the VM, and causes `run_with_host` to return
+//! [`StopReason::HostWouldBlock`] immediately. Calling the non-host methods on
+//! a host instruction returns [`VmError::MissingHost`].
+//!
 //! # Execution states
 //!
 //! [`VmStatus::Ready`] means initialized or reset and not yet executed.
-//! [`VmStatus::Suspended`] means a successful non-terminal instruction was
-//! executed and execution can continue. [`VmStatus::Halted`] means `Halt`
-//! completed successfully. [`VmStatus::Faulted`] means an execution error
-//! occurred. Halted and faulted VMs cannot execute further until reset.
+//! [`VmStatus::Suspended`] means a successful non-terminal instruction executed
+//! or a host call returned backpressure, and execution can continue.
+//! [`VmStatus::Halted`] means `Halt` completed successfully.
+//! [`VmStatus::Faulted`] means an execution error occurred. Halted and faulted
+//! VMs cannot execute further until reset.
 //!
 //! # Errors and atomicity
 //!
@@ -55,7 +64,19 @@
 //! so instruction atomicity does not require cloning execution state.
 //! Structural bytecode validity guarantees in-bounds references, but runtime
 //! stack depth, local initialization, and condition types remain execution-time
-//! concerns.
+//! concerns. Host failures and invalid host results preserve the VM's
+//! instruction-level state, but VM instruction atomicity does not roll back
+//! externally observable host side effects.
+//!
+//! # Host calls
+//!
+//! [`Host`] receives a numeric [`HostFunctionId`], arguments in declared order
+//! borrowed from the operand stack, and a preallocated result slice. The VM
+//! performs no name-based lookup. Reusable result storage is reserved during
+//! construction from the maximum declared return count and validated against
+//! the configured stack limit before allocation; arguments are passed without a
+//! temporary vector. External hosts are arbitrary user code and are not
+//! guaranteed to be allocation-free or hard real-time safe.
 //!
 //! # Reset
 //!
@@ -66,10 +87,10 @@
 //! # Streaming compatibility
 //!
 //! Bounded calls and preserved execution context are the mechanisms a future
-//! runtime can use to interleave VM execution with downstream capacity. This
-//! crate does not currently implement streaming execution, operation
-//! production, downstream queues, backpressure, or integration with a planner
-//! or motion kernel.
+//! runtime can use to interleave VM execution with downstream capacity, using
+//! host backpressure to stop at an uncommitted call. This crate does not
+//! implement a host registry or linker, streaming operation production,
+//! downstream queues, or integration with a planner or motion kernel.
 //!
 //! After successful initialization, normal instruction execution and reset do
 //! not allocate because stack and local capacities are reserved up front. This
@@ -123,11 +144,13 @@
 mod config;
 mod error;
 mod execution;
+mod host;
 mod state;
 mod vm;
 
 pub use config::VmConfig;
 pub use error::{ValueKind, VmError, VmInitError, VmResource};
 pub use execution::{RunOutcome, StepOutcome, StopReason};
+pub use host::{Host, HostError, HostFunctionId, HostOutcome};
 pub use state::VmStatus;
 pub use vm::VirtualMachine;

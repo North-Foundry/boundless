@@ -6,6 +6,9 @@
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct VmConfig {
     /// Maximum number of values permitted on the operand stack.
+    ///
+    /// This limit also bounds the preallocated host result buffer because host
+    /// return values are pushed onto the operand stack.
     pub max_stack_depth: usize,
     /// Maximum number of local variable slots permitted by the program.
     pub max_locals: usize,

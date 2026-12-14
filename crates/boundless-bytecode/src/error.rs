@@ -24,6 +24,12 @@ pub enum ValidationError {
         /// Number of constants in the rejected collection.
         count: usize,
     },
+    /// The host import collection exceeds the addressable `u32` index range.
+    #[error("host import count {count} exceeds the u32-indexed collection limit")]
+    HostImportCollectionTooLarge {
+        /// Number of host imports in the rejected collection.
+        count: usize,
+    },
     /// A constant operand refers outside the constant pool.
     #[error(
         "instruction {instruction_index} references constant {constant_index}, but the pool contains {constant_count} constants"
@@ -35,6 +41,24 @@ pub enum ValidationError {
         constant_index: u32,
         /// Number of constants in the pool.
         constant_count: usize,
+    },
+    /// A host call refers outside the program host import table.
+    #[error(
+        "instruction {instruction_index} references host import {host_import_index}, but the table contains {host_import_count} imports"
+    )]
+    HostImportIndexOutOfBounds {
+        /// Index of the instruction containing the reference.
+        instruction_index: usize,
+        /// Referenced program-local host import index.
+        host_import_index: u32,
+        /// Number of host imports in the program.
+        host_import_count: usize,
+    },
+    /// A host function import has an empty symbolic name.
+    #[error("host import {import_index} has an empty function name")]
+    EmptyHostFunctionName {
+        /// Index of the invalid import in the host import table.
+        import_index: usize,
     },
     /// A local operand refers outside the declared local slots.
     #[error(
@@ -70,6 +94,12 @@ pub enum ValidationError {
     #[error("cannot represent constant index {count} as u32")]
     ConstantIndexOverflow {
         /// Number of constants already stored.
+        count: usize,
+    },
+    /// The builder cannot assign another host import index representable as `u32`.
+    #[error("cannot represent host import index {count} as u32")]
+    HostImportIndexOverflow {
+        /// Number of host imports already stored.
         count: usize,
     },
     /// The builder cannot declare another local slot.

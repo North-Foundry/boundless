@@ -1,10 +1,11 @@
 use std::sync::Arc;
 
-use boundless_bytecode::{Instruction, Program, Value};
+use boundless_bytecode::{Instruction, Program, Value, ValueType};
 
 use crate::VmConfig;
 use crate::error::{ValueKind, VmError, VmInitError, VmResource};
 use crate::execution::{RunOutcome, StepOutcome, StopReason};
+use crate::host::{Host, HostFunctionId, HostOutcome};
 use crate::state::VmStatus;
 
 /// A bounded, resumable virtual machine for one immutable bytecode program.
@@ -20,9 +21,13 @@ use crate::state::VmStatus;
 ///   changes during execution.
 /// - Stack and local storage capacities do not grow after initialization and
 ///   are retained by [`VirtualMachine::reset`].
+/// - Host result storage is preallocated from the program's maximum declared
+///   return count, reused across invocations, and does not grow at runtime.
 /// - Halted and faulted VMs cannot advance until reset.
 /// - Failing instructions leave the program counter, stack, and locals
 ///   unchanged; successful instructions commit their effects exactly once.
+///   Host backpressure leaves the call uncommitted, while host failures do not
+///   roll back external side effects.
 /// - Bounded execution never exceeds its instruction budget, and a zero budget
 ///   leaves ready or suspended execution state unchanged.
 pub struct VirtualMachine {
@@ -30,6 +35,7 @@ pub struct VirtualMachine {
     program_counter: usize,
     stack: Vec<Value>,
     locals: Vec<Option<Value>>,
+    host_results: Vec<Value>,
     status: VmStatus,
     config: VmConfig,
 }
@@ -40,13 +46,16 @@ impl VirtualMachine {
      *
      * The program's declared local count is checked before local storage is
      * allocated. Every local is initialized to `None`. Operand-stack storage is
-     * reserved according to `config.max_stack_depth` but begins empty.
+     * reserved according to `config.max_stack_depth` but begins empty. Host
+     * result storage is reserved from the program's maximum declared return
+     * count and reset to its placeholder before every invocation.
      *
      * # Errors
      *
      * Returns [`VmInitError::LocalLimitExceeded`] when the program declares more
-     * locals than configured, or [`VmInitError::AllocationFailed`] when initial
-     * storage cannot be reserved.
+     * locals than configured, [`VmInitError::HostResultLimitExceeded`] when a
+     * declared host return count exceeds the stack limit, or
+     * [`VmInitError::AllocationFailed`] when initial storage cannot be reserved.
      */
     pub fn new(program: Arc<Program>, config: VmConfig) -> Result<Self, VmInitError> {
         let declared_local_count = program.local_count();
@@ -62,6 +71,19 @@ impl VirtualMachine {
             });
         }
 
+        let max_host_results = program
+            .host_imports()
+            .iter()
+            .map(|import| import.signature().return_count())
+            .max()
+            .unwrap_or(0);
+        if max_host_results > config.max_stack_depth {
+            return Err(VmInitError::HostResultLimitExceeded {
+                result_count: max_host_results,
+                max_stack_depth: config.max_stack_depth,
+            });
+        }
+
         let mut locals = Vec::new();
         locals
             .try_reserve_exact(local_count)
@@ -70,6 +92,15 @@ impl VirtualMachine {
                 requested: local_count,
             })?;
         locals.resize(local_count, None);
+
+        let mut host_results = Vec::new();
+        host_results
+            .try_reserve_exact(max_host_results)
+            .map_err(|_| VmInitError::AllocationFailed {
+                resource: VmResource::HostResults,
+                requested: max_host_results,
+            })?;
+        host_results.resize(max_host_results, Value::Bool(false));
 
         let mut stack = Vec::new();
         stack
@@ -84,6 +115,7 @@ impl VirtualMachine {
             program_counter: 0,
             stack,
             locals,
+            host_results,
             status: VmStatus::Ready,
             config,
         })
@@ -97,8 +129,31 @@ impl VirtualMachine {
      * halted. Calling this method on a halted VM returns
      * [`StepOutcome::Halted`] without modifying state. Calling it on a faulted
      * VM returns [`VmError::InvalidExecutionState`] without modifying state.
+     * A host call has no host available through this method and faults with
+     * [`VmError::MissingHost`].
      */
     pub fn step(&mut self) -> Result<StepOutcome, VmError> {
+        let mut host = NoHost;
+        self.step_with_invoker(&mut host)
+    }
+
+    /**
+     * Execute at most one instruction with a host for `CallHost`.
+     *
+     * A host call returning [`HostOutcome::WouldBlock`] leaves the instruction
+     * uncommitted, keeps the VM suspended, and returns
+     * [`StepOutcome::HostWouldBlock`]. A failed or invalid host invocation
+     * faults the VM.
+     */
+    pub fn step_with_host(&mut self, host: &mut dyn Host) -> Result<StepOutcome, VmError> {
+        let mut invoker = HostAdapter { host };
+        self.step_with_invoker(&mut invoker)
+    }
+
+    /**
+     * Execute one instruction through the selected host access strategy.
+     */
+    fn step_with_invoker<H: HostInvoker>(&mut self, host: &mut H) -> Result<StepOutcome, VmError> {
         match self.status {
             VmStatus::Halted => return Ok(StepOutcome::Halted),
             VmStatus::Faulted => {
@@ -109,13 +164,18 @@ impl VirtualMachine {
             VmStatus::Ready | VmStatus::Suspended => {}
         }
 
-        match self.execute_current_instruction() {
-            Ok(outcome) => {
-                self.status = match outcome {
-                    StepOutcome::Advanced => VmStatus::Suspended,
-                    StepOutcome::Halted => VmStatus::Halted,
-                };
-                Ok(outcome)
+        match self.execute_current_instruction(host) {
+            Ok(StepOutcome::Advanced) => {
+                self.status = VmStatus::Suspended;
+                Ok(StepOutcome::Advanced)
+            }
+            Ok(StepOutcome::HostWouldBlock) => {
+                self.status = VmStatus::Suspended;
+                Ok(StepOutcome::HostWouldBlock)
+            }
+            Ok(StepOutcome::Halted) => {
+                self.status = VmStatus::Halted;
+                Ok(StepOutcome::Halted)
             }
             Err(error) => {
                 self.status = VmStatus::Faulted;
@@ -133,9 +193,42 @@ impl VirtualMachine {
      * an error. A halted VM returns
      * [`StopReason::Halted`] with zero executed instructions. A faulted VM
      * returns [`VmError::InvalidExecutionState`]. A zero budget leaves ready or
-     * suspended execution state unchanged.
+     * suspended execution state unchanged. Host calls require
+     * [`VirtualMachine::run_with_host`]; encountering one through this method
+     * faults with [`VmError::MissingHost`].
      */
     pub fn run(&mut self, instruction_budget: usize) -> Result<RunOutcome, VmError> {
+        let mut host = NoHost;
+        self.run_with_invoker(instruction_budget, &mut host)
+    }
+
+    /**
+     * Execute a bounded instruction sequence with a host for `CallHost`.
+     *
+     * The budget bounds instruction counts, not elapsed time. A host call
+     * returning [`HostOutcome::WouldBlock`] stops the call immediately, is not
+     * counted as executed, and leaves the VM suspended at that instruction.
+     * Previously completed instructions remain committed and are not repeated
+     * when execution resumes. A host failure or invalid invocation faults the
+     * VM and returns the typed error.
+     */
+    pub fn run_with_host(
+        &mut self,
+        instruction_budget: usize,
+        host: &mut dyn Host,
+    ) -> Result<RunOutcome, VmError> {
+        let mut invoker = HostAdapter { host };
+        self.run_with_invoker(instruction_budget, &mut invoker)
+    }
+
+    /**
+     * Execute a bounded loop through the selected host access strategy.
+     */
+    fn run_with_invoker<H: HostInvoker>(
+        &mut self,
+        instruction_budget: usize,
+        host: &mut H,
+    ) -> Result<RunOutcome, VmError> {
         match self.status {
             VmStatus::Halted => {
                 return Ok(RunOutcome {
@@ -153,7 +246,7 @@ impl VirtualMachine {
 
         let mut executed_instructions = 0;
         while executed_instructions < instruction_budget {
-            match self.execute_current_instruction() {
+            match self.execute_current_instruction(host) {
                 Ok(StepOutcome::Advanced) => executed_instructions += 1,
                 Ok(StepOutcome::Halted) => {
                     executed_instructions += 1;
@@ -161,6 +254,13 @@ impl VirtualMachine {
                     return Ok(RunOutcome {
                         executed_instructions,
                         reason: StopReason::Halted,
+                    });
+                }
+                Ok(StepOutcome::HostWouldBlock) => {
+                    self.status = VmStatus::Suspended;
+                    return Ok(RunOutcome {
+                        executed_instructions,
+                        reason: StopReason::HostWouldBlock,
                     });
                 }
                 Err(error) => {
@@ -181,12 +281,13 @@ impl VirtualMachine {
 
     /**
      * Reset execution state while preserving the program, configuration, and
-     * allocated capacities.
+     * allocated capacities, and clearing host result scratch values in place.
      */
     pub fn reset(&mut self) {
         self.program_counter = 0;
         self.stack.clear();
         self.locals.fill(None);
+        self.host_results.fill(Value::Bool(false));
         self.status = VmStatus::Ready;
     }
 
@@ -240,9 +341,12 @@ impl VirtualMachine {
      */
     // `run` invokes this for every instruction. Without inlining, release
     // builds emit a function call and callee-save frame per instruction; the
-    // single implementation is kept inline at the two public entry points.
+    // single implementation is kept inline at the public execution entry points.
     #[inline(always)]
-    fn execute_current_instruction(&mut self) -> Result<StepOutcome, VmError> {
+    fn execute_current_instruction<H: HostInvoker>(
+        &mut self,
+        host: &mut H,
+    ) -> Result<StepOutcome, VmError> {
         let Some(instruction) = self
             .program
             .instructions()
@@ -369,7 +473,138 @@ impl VirtualMachine {
                 self.program_counter = next;
                 Ok(StepOutcome::Advanced)
             }
+            Instruction::CallHost(host_import_index) => {
+                self.execute_host_call(host, host_import_index)
+            }
             Instruction::Halt => Ok(StepOutcome::Halted),
+        }
+    }
+
+    /**
+     * Validate and execute a host call without committing it before all checks pass.
+     */
+    // Keep host validation inline with the interpreter: an out-of-line call in
+    // the dispatch loop prevented LLVM from hoisting hot-loop state and caused
+    // a measured 50-190% regression on non-host instruction workloads.
+    #[inline(always)]
+    fn execute_host_call<H: HostInvoker>(
+        &mut self,
+        host: &mut H,
+        host_import_index: u32,
+    ) -> Result<StepOutcome, VmError> {
+        let program_counter = self.program_counter;
+        let host_import_count = self.program.host_imports().len();
+        let Some(import) = usize::try_from(host_import_index)
+            .ok()
+            .and_then(|index| self.program.host_imports().get(index))
+        else {
+            return Err(VmError::InvalidHostImport {
+                program_counter,
+                function_index: host_import_index,
+                host_import_count,
+            });
+        };
+        let signature = import.signature();
+        let parameter_types = signature.parameter_types();
+        let return_types = signature.return_types();
+        let argument_count = parameter_types.len();
+        let result_count = return_types.len();
+
+        let stack_len = self.stack.len();
+        if stack_len < argument_count {
+            return Err(VmError::InsufficientHostArguments {
+                program_counter,
+                function_index: host_import_index,
+                required: argument_count,
+                available: stack_len,
+            });
+        }
+        let argument_start = stack_len - argument_count;
+        let Some(arguments) = self.stack.get(argument_start..) else {
+            return Err(VmError::InsufficientHostArguments {
+                program_counter,
+                function_index: host_import_index,
+                required: argument_count,
+                available: stack_len,
+            });
+        };
+        for (argument_index, (&argument, &expected)) in
+            arguments.iter().zip(parameter_types.iter()).enumerate()
+        {
+            let actual = value_type(argument);
+            if actual != expected {
+                return Err(VmError::InvalidHostArgumentType {
+                    program_counter,
+                    function_index: host_import_index,
+                    argument_index,
+                    expected,
+                    actual,
+                });
+            }
+        }
+
+        let result_stack_depth =
+            argument_start
+                .checked_add(result_count)
+                .ok_or(VmError::StackOverflow {
+                    program_counter,
+                    max_stack_depth: self.config.max_stack_depth,
+                })?;
+        if result_stack_depth > self.config.max_stack_depth {
+            return Err(VmError::StackOverflow {
+                program_counter,
+                max_stack_depth: self.config.max_stack_depth,
+            });
+        }
+
+        let next_program_counter = next_program_counter(program_counter, self.program.as_ref())?;
+
+        let Some(results) = self.host_results.get_mut(..result_count) else {
+            return Err(VmError::InvalidHostResultStorage {
+                program_counter,
+                required: result_count,
+                capacity: self.host_results.len(),
+            });
+        };
+        results.fill(Value::Bool(false));
+
+        let Some(outcome) = host.invoke(HostFunctionId::new(host_import_index), arguments, results)
+        else {
+            return Err(VmError::MissingHost {
+                program_counter,
+                function_index: host_import_index,
+            });
+        };
+
+        match outcome {
+            HostOutcome::WouldBlock => Ok(StepOutcome::HostWouldBlock),
+            HostOutcome::Failed(error) => Err(VmError::HostFailed {
+                program_counter,
+                function_index: host_import_index,
+                error,
+            }),
+            HostOutcome::Completed => {
+                for (result_index, (&result, &expected)) in
+                    results.iter().zip(return_types.iter()).enumerate()
+                {
+                    let actual = value_type(result);
+                    if actual != expected {
+                        return Err(VmError::InvalidHostResultType {
+                            program_counter,
+                            function_index: host_import_index,
+                            result_index,
+                            expected,
+                            actual,
+                        });
+                    }
+                }
+                self.stack.truncate(argument_start);
+                for &result in results.iter() {
+                    self.stack.push(result);
+                }
+                self.program_counter = next_program_counter;
+                Ok(StepOutcome::Advanced)
+            }
         }
     }
 
@@ -386,6 +621,61 @@ impl VirtualMachine {
                 target_index,
                 instruction_count,
             })
+    }
+}
+
+/**
+ * Host access strategy used by the shared instruction execution engine.
+ */
+trait HostInvoker {
+    /**
+     * Invoke a host function, returning `None` when no host is available.
+     */
+    fn invoke(
+        &mut self,
+        function: HostFunctionId,
+        arguments: &[Value],
+        results: &mut [Value],
+    ) -> Option<HostOutcome>;
+}
+
+/**
+ * Host access strategy for execution methods that do not accept a host.
+ */
+struct NoHost;
+
+impl HostInvoker for NoHost {
+    /**
+     * Report that no host implementation is available.
+     */
+    fn invoke(
+        &mut self,
+        _function: HostFunctionId,
+        _arguments: &[Value],
+        _results: &mut [Value],
+    ) -> Option<HostOutcome> {
+        None
+    }
+}
+
+/**
+ * Host access strategy that forwards to a borrowed host implementation.
+ */
+struct HostAdapter<'host> {
+    host: &'host mut dyn Host,
+}
+
+impl HostInvoker for HostAdapter<'_> {
+    /**
+     * Forward a validated invocation to the borrowed host.
+     */
+    fn invoke(
+        &mut self,
+        function: HostFunctionId,
+        arguments: &[Value],
+        results: &mut [Value],
+    ) -> Option<HostOutcome> {
+        Some(self.host.invoke(function, arguments, results))
     }
 }
 
@@ -412,10 +702,21 @@ fn value_kind(value: Value) -> ValueKind {
     }
 }
 
+/**
+ * Return the host-signature type category of a runtime value.
+ */
+fn value_type(value: Value) -> ValueType {
+    match value {
+        Value::Bool(_) => ValueType::Bool,
+        Value::Integer(_) => ValueType::Integer,
+        Value::Float(_) => ValueType::Float,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use boundless_bytecode::{Instruction, Value};
+    use boundless_bytecode::{HostFunctionSignature, HostImport, Instruction, Value, ValueType};
 
     /**
      * Verifies execution and reset retain preallocated vector capacities.
@@ -461,5 +762,40 @@ mod tests {
         vm.reset();
         assert_eq!(vm.stack.capacity(), stack_capacity);
         assert_eq!(vm.locals.capacity(), locals_capacity);
+    }
+
+    /**
+     * Verifies host result storage is preallocated, cleared in place, and reused.
+     */
+    #[test]
+    fn host_result_storage_is_preallocated_and_reset_in_place() {
+        let signature =
+            HostFunctionSignature::new(Vec::new(), vec![ValueType::Integer, ValueType::Bool]);
+        let import = HostImport::new("result_pair", signature);
+        let program = Arc::new(
+            Program::new_with_host_imports(vec![Instruction::Halt], Vec::new(), 0, vec![import])
+                .unwrap(),
+        );
+        let mut vm = VirtualMachine::new(
+            program,
+            VmConfig {
+                max_stack_depth: 2,
+                max_locals: 0,
+            },
+        )
+        .unwrap();
+        let capacity = vm.host_results.capacity();
+        assert_eq!(vm.host_results.len(), 2);
+        assert!(capacity >= 2);
+
+        vm.host_results[0] = Value::Integer(5);
+        vm.host_results[1] = Value::Bool(true);
+        vm.reset();
+
+        assert_eq!(
+            vm.host_results,
+            vec![Value::Bool(false), Value::Bool(false)]
+        );
+        assert_eq!(vm.host_results.capacity(), capacity);
     }
 }

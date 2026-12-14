@@ -87,6 +87,10 @@ impl<'program> ReferenceMachine<'program> {
                 self.status = VmStatus::Suspended;
                 Ok(StepOutcome::Advanced)
             }
+            Ok(StepOutcome::HostWouldBlock) => {
+                self.status = VmStatus::Suspended;
+                Ok(StepOutcome::HostWouldBlock)
+            }
             Ok(StepOutcome::Halted) => {
                 self.status = VmStatus::Halted;
                 Ok(StepOutcome::Halted)
@@ -126,6 +130,13 @@ impl<'program> ReferenceMachine<'program> {
                     return Ok(RunOutcome {
                         executed_instructions,
                         reason: StopReason::Halted,
+                    });
+                }
+                StepOutcome::HostWouldBlock => {
+                    self.status = VmStatus::Suspended;
+                    return Ok(RunOutcome {
+                        executed_instructions,
+                        reason: StopReason::HostWouldBlock,
                     });
                 }
             }
@@ -263,6 +274,10 @@ impl<'program> ReferenceMachine<'program> {
                 self.program_counter = next;
                 Ok(StepOutcome::Advanced)
             }
+            Instruction::CallHost(function_index) => Err(VmError::MissingHost {
+                program_counter: self.program_counter,
+                function_index,
+            }),
             Instruction::Halt => Ok(StepOutcome::Halted),
         }
     }

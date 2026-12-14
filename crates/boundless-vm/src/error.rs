@@ -1,7 +1,9 @@
 use std::fmt::{Display, Formatter};
 
+use boundless_bytecode::ValueType;
 use thiserror::Error;
 
+use crate::host::HostError;
 use crate::state::VmStatus;
 
 /// The runtime category of a bytecode value.
@@ -35,6 +37,8 @@ pub enum VmResource {
     Stack,
     /// Local-variable storage.
     Locals,
+    /// Reusable host result storage.
+    HostResults,
 }
 
 impl Display for VmResource {
@@ -45,6 +49,7 @@ impl Display for VmResource {
         match self {
             Self::Stack => formatter.write_str("operand stack"),
             Self::Locals => formatter.write_str("local storage"),
+            Self::HostResults => formatter.write_str("host result storage"),
         }
     }
 }
@@ -61,6 +66,16 @@ pub enum VmInitError {
         local_count: u32,
         /// Configured local-slot limit.
         max_locals: usize,
+    },
+    /// A host function declares more results than the configured stack limit can hold.
+    #[error(
+        "host result count {result_count} exceeds the configured stack limit of {max_stack_depth}"
+    )]
+    HostResultLimitExceeded {
+        /// Maximum declared return count across the import table.
+        result_count: usize,
+        /// Configured maximum stack depth.
+        max_stack_depth: usize,
     },
     /// Initial storage could not be reserved.
     #[error("could not reserve {requested} slots for {resource}")]
@@ -134,6 +149,96 @@ pub enum VmError {
         constant_index: u32,
         /// Number of constants in the program.
         constant_count: usize,
+    },
+    /// A host call references an import outside the program import table.
+    #[error(
+        "instruction {program_counter} references host import {function_index}, but the program contains {host_import_count} imports"
+    )]
+    InvalidHostImport {
+        /// Program counter of the failing instruction.
+        program_counter: usize,
+        /// Referenced program-local host import index.
+        function_index: u32,
+        /// Number of imports in the program.
+        host_import_count: usize,
+    },
+    /// A host call has fewer operands than its declared arguments.
+    #[error(
+        "host call at instruction {program_counter} requires {required} arguments, but the stack contains {available}"
+    )]
+    InsufficientHostArguments {
+        /// Program counter of the failing instruction.
+        program_counter: usize,
+        /// Program-local host import index.
+        function_index: u32,
+        /// Required number of arguments.
+        required: usize,
+        /// Available number of operand-stack values.
+        available: usize,
+    },
+    /// A host call argument has a type different from its signature.
+    #[error(
+        "host call at instruction {program_counter} argument {argument_index} expected {expected:?}, received {actual:?}"
+    )]
+    InvalidHostArgumentType {
+        /// Program counter of the failing instruction.
+        program_counter: usize,
+        /// Program-local host import index.
+        function_index: u32,
+        /// Zero-based argument position.
+        argument_index: usize,
+        /// Declared parameter type.
+        expected: ValueType,
+        /// Actual operand type.
+        actual: ValueType,
+    },
+    /// A host call returned a value with the wrong declared type.
+    #[error(
+        "host call at instruction {program_counter} result {result_index} expected {expected:?}, received {actual:?}"
+    )]
+    InvalidHostResultType {
+        /// Program counter of the failing instruction.
+        program_counter: usize,
+        /// Program-local host import index.
+        function_index: u32,
+        /// Zero-based result position.
+        result_index: usize,
+        /// Declared return type.
+        expected: ValueType,
+        /// Actual returned value type.
+        actual: ValueType,
+    },
+    /// Host result storage is smaller than a validated import signature requires.
+    #[error(
+        "host call at instruction {program_counter} requires {required} result slots, but only {capacity} are available"
+    )]
+    InvalidHostResultStorage {
+        /// Program counter of the failing instruction.
+        program_counter: usize,
+        /// Required result-buffer length.
+        required: usize,
+        /// Available result-buffer capacity.
+        capacity: usize,
+    },
+    /// A host call was executed without a host implementation.
+    #[error(
+        "instruction {program_counter} calls host import {function_index}, but no host is available"
+    )]
+    MissingHost {
+        /// Program counter of the failing instruction.
+        program_counter: usize,
+        /// Program-local host import index.
+        function_index: u32,
+    },
+    /// A host function reported a typed failure.
+    #[error("host function {function_index} failed at instruction {program_counter}: {error}")]
+    HostFailed {
+        /// Program counter of the failing instruction.
+        program_counter: usize,
+        /// Program-local host import index.
+        function_index: u32,
+        /// Host-defined typed error.
+        error: HostError,
     },
     /// A local operand does not address the allocated local storage.
     #[error(
