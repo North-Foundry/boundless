@@ -68,8 +68,10 @@ dependencies = [
 name = "boundless-sdk"
 version = "0.1.0"
 dependencies = [
+ "boundless-bytecode",
  "boundless-core",
  "boundless-math",
+ "boundless-vm",
 ]
 
 [[package]]

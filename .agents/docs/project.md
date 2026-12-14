@@ -18,10 +18,15 @@ An independent `boundless-kinematics` crate provides generic mechanical graphs, 
 
 An independent `boundless-bytecode` crate defines the typed in-memory target
 for compiled programs: boolean, integer and floating-point constants, a small
-absolute-index instruction set, a consuming builder, and structural validation.
-It is independent of the motion kernel, G-code, hardware and any virtual
-machine. Execution, binary encoding and source-language compilation remain
-future work.
+absolute-index instruction set, symbolic host import metadata, a consuming
+builder, and structural validation. `boundless-vm` executes programs
+incrementally with bounded resources and a generic host-call contract.
+Applications can define their own execution context and host functions, register
+arbitrary non-empty names in independent `HostRegistry` values, link immutable
+programs into program-local dispatch tables, and execute through the SDK. Host
+linking has no predefined functions or CNC concepts and preserves direct `Host`
+implementations and backpressure semantics. Binary encoding and source-language
+compilation remain future work.
 
 Boundless is motion-only. Host applications own PLC logic, process control, machine automation, alarms, and the HMI. Callers supply elapsed time and numerical inputs explicitly.
 
@@ -33,4 +38,4 @@ Real-time guarantees or scheduling, hardware drivers and fieldbuses, PLC logic, 
 
 ## Long-term direction
 
-Preserve a small, composable kernel and public extension points so applications can add geometry and motion behavior. Future integrations may use the same core from simulators, desktop software, or real-time hosts, without making real-time execution part of this foundation.
+Preserve a small, composable kernel and public extension points so applications can add geometry, motion behavior, and host functions. Future integrations may use the same core from simulators, desktop software, or real-time hosts, without making real-time execution part of this foundation.

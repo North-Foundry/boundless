@@ -21,6 +21,7 @@ Every implemented crate must have meaningful automated tests, added with its mil
 - **Generic execution observation** covers positive cycle validation, the nonzero tick limit, unused cycle-time carryover, successful and partial error observations, and typed access to the partial executor step.
 - **Diagnostics and validation** cover extension-defined source and code strings, preserved error causes, structured axis-limit violations, fault context, automatic validation before commit, and unchanged committed positions after rejection.
 - **Bytecode** covers typed constants, ordered instruction and local indices, forward and backward jumps, minimal and multi-constant programs, every structural rejection, builder finalization, and checked index overflow.
+- **VM host linking** covers independent empty registries, arbitrary names, rejection of empty and duplicate registration, unchanged state after failed registration, exact parameter and return signature matching (count, type, and order), missing functions, registration order versus program-local import order, multiple programs sharing functions at different indices, non-invocation during linking, snapshot independence after registry changes, exact program-allocation binding and incompatible-program rejection, mixed-type linked dispatch, context access, host failures and atomicity, preserved direct `Host` implementations, and 100-operation bounded-queue backpressure across instruction budgets and consumer schedules. A release-only ignored performance profile measures non-host, direct-host, linked-host, typed multi-argument, `WouldBlock`, registration, linking, and linked memory layout.
 - **Trace and CLI** cover dynamic CSV headers, axis order, timestamps, round-trip precision, optional velocity fields, programming metadata, output-path failures, overwrite policy, both timing modes, invalid flags and negative coordinates.
 - **SDK** covers consumer construction of math types and axis spaces, custom paths, interpolation, execution contracts, and external geometry.
 - **Standard** covers first-party primitives, metrics, validation, and extension-compatible execution.
@@ -47,6 +48,11 @@ Every implemented crate must have meaningful automated tests, added with its mil
 - **Interchangeable kinematic solvers** run the bed-slinger, `CartesianXYZCHead`, `CartesianXYZCTable`, synthetic six-revolute and redundant mechanisms with normal equations, Householder QR and SVD; verify convergence, residuals, joint limits, workspace reuse, boxed dynamic selection and external-solver error propagation; and require no kinematic code change when the mathematical implementation is replaced.
 
 Keep tests independent of external services, physical hardware and wall-clock delays. Use explicit elapsed time and deterministic virtual execution.
+For host dispatch, the ignored release profile runs with
+`cargo test -p boundless-vm --release --test host_registry_performance -- --ignored --nocapture`
+and prints non-host, direct-host, linked-host, typed multi-argument,
+`WouldBlock`, registration, linking, and memory measurements without introducing
+benchmark dependencies.
 
 Exercise the [contour scenarios](path-planning.md) with
 `cargo test -p boundless-standard --test contour` and

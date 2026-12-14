@@ -1,9 +1,10 @@
 # SDK
 
-`boundless-sdk` is the public extension API over `boundless-core` and
-`boundless-math`. Import `boundless_sdk::prelude::*` for axis spaces, paths,
-temporal profiles, kinematic constraints, planning, execution, validation
-contracts, diagnostics, and reusable cursors.
+`boundless-sdk` is the public extension API over `boundless-core`,
+`boundless-math`, `boundless-bytecode`, and `boundless-vm`. Import
+`boundless_sdk::prelude::*` for axis spaces, paths, temporal profiles,
+kinematic constraints, planning, execution, validation contracts, diagnostics,
+reusable cursors, bytecode program construction, and host function linking.
 The SDK has no simulation feature and does not depend on the standard
 implementations.
 
@@ -151,6 +152,90 @@ borrowed primitives, so an extension may borrow application state without a
 For inclusive machine-coordinate bounds, configure `AxisLimits` from the SDK
 and construct `boundless_standard::PositionLimitValidator`. The validator
 checks initial positions and every proposal automatically.
+
+## Host functions and linking
+
+Bytecode host functions use the same public extension path as other Boundless
+contracts. A `HostRegistry<C>` is independent and starts empty, with no
+predefined or mandatory functions. Applications define their own mutable
+context `C` and non-capturing `HostHandler<C>` function pointers. Handlers
+cannot capture environments or closures; mutable state shared across handlers
+belongs in `C`, which is shared by every function in that registry. Registration
+associates an arbitrary non-empty symbolic name with an immutable
+`HostFunctionSignature` and a handler. Empty names and duplicate names are
+rejected without modifying the registry, as `HostRegistrationError` values.
+
+`HostRegistry::link(&Arc<Program>)` resolves every import by symbolic name in
+program import order and validates exact parameter and return counts, types,
+and order with no implicit conversions. Linking invokes no handler and returns
+an immutable `LinkedHost<C>` containing one resolved handler pointer per
+program-local import index, independent of registry registration order. The
+linked snapshot remains valid after later registry changes or after the
+registry is dropped. `LinkedHost::virtual_machine(config)` creates a
+`LinkedVirtualMachine` using the exact linked program allocation;
+`LinkedVirtualMachine::from_virtual_machine` checks program allocation identity
+once and returns `HostBindingError::IncompatibleProgram` for a different
+program. During execution, the wrapper forwards to the existing generic `Host`
+contract and indexes the resolved handlers directly with no symbolic lookup,
+hash-map access, or allocation. Direct `Host` implementations remain available.
+`HostLinkError` distinguishes missing functions, parameter mismatches, and
+return mismatches, including the expected and registered type lists.
+
+Host backpressure is preserved: when a handler returns `WouldBlock`, the call
+is uncommitted, arguments and program counter are preserved, the instruction is
+not counted, and no automatic retry occurs. A handler returning `WouldBlock`
+must not have committed externally observable effects for that invocation;
+context mutations or other side effects performed by a handler are not rolled
+back by the VM. Registration and linking may allocate. VM construction and
+execution allocation boundaries are unchanged; the linked wrapper adds only a
+borrowed stack reference. Handlers remain trusted code and are not
+automatically allocation-free or real-time safe.
+
+```rust
+use std::sync::Arc;
+use boundless_sdk::prelude::*;
+
+#[derive(Default)]
+struct ApplicationContext {
+    accepted_operations: i64,
+}
+
+fn emit(
+    context: &mut ApplicationContext,
+    arguments: &[Value],
+    results: &mut [Value],
+) -> HostOutcome {
+    let ([Value::Integer(operation)], [result]) = (arguments, results) else {
+        return HostOutcome::Failed(HostError::new(1));
+    };
+    context.accepted_operations += operation;
+    *result = Value::Integer(context.accepted_operations);
+    HostOutcome::Completed
+}
+
+let mut builder = Program::builder();
+let operation = builder.add_constant(Value::Integer(2))?;
+let signature = HostFunctionSignature::new(
+    vec![ValueType::Integer],
+    vec![ValueType::Integer],
+);
+let import = builder.add_host_import("application.emit", signature.clone())?;
+builder.push(Instruction::PushConstant(operation))?;
+builder.push_host_call(import)?;
+builder.push(Instruction::Halt)?;
+let program = Arc::new(builder.build()?);
+
+let mut registry = HostRegistry::<ApplicationContext>::new();
+registry.register("application.emit", signature, emit)?;
+let linked = registry.link(&program)?;
+let mut runtime = linked.virtual_machine(VmConfig::default())?;
+let mut context = ApplicationContext::default();
+let outcome = runtime.run(100, &mut context)?;
+assert_eq!(outcome.reason, StopReason::Halted);
+assert_eq!(context.accepted_operations, 2);
+assert_eq!(runtime.stack(), &[Value::Integer(2)]);
+Ok::<(), Box<dyn std::error::Error>>(())
+```
 
 ## Simulation
 

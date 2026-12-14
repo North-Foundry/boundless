@@ -330,6 +330,13 @@ impl VirtualMachine {
     }
 
     /**
+     * Report whether this VM executes the supplied immutable program allocation.
+     */
+    pub(crate) fn shares_program_arc(&self, program: &Arc<Program>) -> bool {
+        Arc::ptr_eq(&self.program, program)
+    }
+
+    /**
      * Borrow this VM's configured resource limits.
      */
     pub fn config(&self) -> &VmConfig {

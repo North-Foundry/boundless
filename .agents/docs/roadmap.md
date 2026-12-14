@@ -61,11 +61,13 @@ Prepared position-limit failures preserve structured typed causes without heap
 activity. Allocation and equivalence tests, paired release benchmarks, a
 prepared simulation example and an engineering report cover the milestone.
 
-The bytecode foundation now defines a domain-independent constant and local
-representation, the initial absolute-index instruction set, a consuming
-program builder, immutable validated programs, and structural checks for
-constant, local, jump, halt and index-overflow errors. Virtual-machine
-execution and binary encoding remain deferred.
+The bytecode layer now defines a domain-independent typed program
+representation, incremental bounded virtual-machine execution, and generic
+host calls. Applications can register arbitrarily named typed host functions
+with their own mutable execution context, link immutable programs into
+program-local dispatch tables, and execute through the SDK without predefined
+or CNC concepts. Direct `Host` implementations and host backpressure remain
+supported. Binary encoding and source-language compilation remain deferred.
 
 The next execution increment is a hardware-independent cyclic runtime and
 Hardware Abstraction Layer exercised through a virtual backend. It should own
