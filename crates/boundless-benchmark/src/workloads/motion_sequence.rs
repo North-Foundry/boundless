@@ -7,6 +7,7 @@ mod planning;
 mod profile_cases;
 mod reachability;
 mod sampling;
+mod streaming;
 mod support;
 
 /**
@@ -17,6 +18,7 @@ pub fn register(
     registry: &mut crate::registry::BenchmarkRegistry,
 ) -> Result<(), crate::registry::RegistryError> {
     planning::register(registry)?;
+    registry.register(streaming::StreamingWorkload)?;
     generation::register(registry)?;
     profile_cases::register(registry)?;
     reachability::register(registry)?;
