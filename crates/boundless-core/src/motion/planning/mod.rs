@@ -14,6 +14,7 @@ mod motion_planner;
 mod path_control;
 mod path_planner;
 mod sequence;
+mod stages;
 
 pub use boundary::MotionBoundary;
 pub use error::PlanningError;

@@ -1,13 +1,11 @@
-use super::{JunctionCondition, PlanningDiagnostics};
-use std::time::Duration;
+use super::PlanningDiagnostics;
 
-use boundless_math::{Scalar, Tolerance};
+use boundless_math::Scalar;
 
 use super::{
     LookAheadStrategy, MotionBlock, MotionBoundary, MotionFragment, MotionLaw, MotionPlan,
     MotionPlanner, PlanningError, PlanningSegment, junction,
 };
-use crate::{MotionError, MotionTiming, TimedMovement};
 
 impl MotionPlanner {
     /**
@@ -96,54 +94,10 @@ impl MotionPlanner {
         let mut segments: Vec<PlanningSegment> = Vec::with_capacity(blocks.len());
         let mut caps = vec![0.0; blocks.len() + 1];
         for (index, block) in blocks.iter().enumerate() {
-            let (start, _) = block.path.endpoints();
-            if index > 0 {
-                let previous = blocks[index - 1].path.endpoints().1;
-                if !previous.axis_space().is_compatible(start.axis_space()) {
-                    return Err(MotionError::IncompatibleAxisSpace.into());
-                }
-                if previous != start {
-                    return Err(PlanningError::Disconnected { index });
-                }
-            }
-            let (length, constraints) = self.prepare_geometry(&block.path, block.feed, limits)?;
-            if segments
-                .first()
-                .is_some_and(|first| first.path_length().unit() != length.unit())
-            {
-                return Err(PlanningError::IncompatibleUnits { index });
-            }
-            let segment = PlanningSegment {
-                length,
-                constraints,
-            };
-            let speed = segment
-                .physical(
-                    constraints
-                        .max_velocity()
-                        .expect("feed always supplies a velocity"),
-                )?
-                .min(block.feed.per_second());
-            let condition = if index == 0 {
-                caps[0] = speed;
-                JunctionCondition::Endpoint
-            } else if blocks[index - 1].requires_stop() {
-                JunctionCondition::MandatoryStop
-            } else {
-                junction::assess(
-                    &blocks[index - 1].path,
-                    segments[index - 1].length(),
-                    &block.path,
-                    segment.length(),
-                )
-            };
-            if index > 0 {
-                caps[index] = if condition == JunctionCondition::Continuous {
-                    speed.min(caps[index])
-                } else {
-                    0.0
-                };
-            }
+            let previous = index.checked_sub(1).map(|i| (&blocks[i], &segments[i]));
+            let (segment, speed, condition) =
+                self.prepare_segment(block, limits, index, previous)?;
+            caps[index] = condition.cap(caps[index], speed);
             if let Some(report) = diagnostics.as_deref_mut() {
                 report.record_segment(block, &segment, speed, condition);
             }
@@ -174,17 +128,13 @@ impl MotionPlanner {
         let mut movements = Vec::with_capacity(blocks.len());
         let mut previous_exit = 0.0;
         for (index, (block, segment)) in blocks.iter().zip(segments).enumerate() {
-            let entry = segment.normalized(speeds[index])?;
-            let exit = segment.normalized(speeds[index + 1])?;
-            let profile = law.generate_between(&segment.constraints, entry, exit)?;
-            let movement = TimedMovement::from_plan_with_profile(
-                block.path.clone(),
-                profile,
-                MotionTiming::FeedRate(block.feed),
-                Some(segment.length),
+            let (movement, [actual_entry, actual_exit]) = segment.fit(
+                block,
+                law,
+                index,
+                [speeds[index], speeds[index + 1]],
+                zero_acceleration,
             )?;
-            let [actual_entry, actual_exit] =
-                validate_endpoints(&movement, index, &speeds, zero_acceleration)?;
             if index > 0 && speeds[index] > 0.0 {
                 let previous = &blocks[index - 1].path;
                 if (previous.curve().is_some() || block.path.curve().is_some())
@@ -261,51 +211,9 @@ fn check_boundary_cap(
 }
 
 /**
- * Check one-sided derivatives against the authoritative physical junction
- * velocities. Relative-only tolerance preserves exact stops.
- */
-fn validate_endpoints(
-    movement: &TimedMovement,
-    index: usize,
-    speeds: &[Scalar],
-    zero_acceleration: bool,
-) -> Result<[Scalar; 2], PlanningError> {
-    let mut velocities = [0.0; 2];
-    let tolerance = Tolerance::new(0.0, 16.0 * Scalar::EPSILON).expect("constant tolerance");
-    let length = movement
-        .path_length()
-        .expect("feed motion is measured")
-        .value();
-    for (boundary, time) in [(index, Duration::ZERO), (index + 1, movement.duration())] {
-        let expected = speeds[boundary];
-        let sample = movement.profile_sample_at(time)?;
-        if zero_acceleration && sample.acceleration() != Some(0.0) {
-            return Err(crate::ProfileError::InfeasibleProfile {
-                reason: "motion law did not supply guaranteed zero boundary acceleration",
-            }
-            .into());
-        }
-        let velocity = sample
-            .velocity()
-            .ok_or(PlanningError::InvalidBoundary { index: boundary })?;
-        velocities[boundary - index] = velocity;
-        let physical_velocity = velocity * length;
-        if !velocity.is_finite()
-            || velocity < 0.0
-            || !physical_velocity.is_finite()
-            || (velocity == 0.0) != (expected == 0.0)
-            || !tolerance.matches(physical_velocity, expected)
-        {
-            return Err(PlanningError::InvalidBoundary { index: boundary });
-        }
-    }
-    Ok(velocities)
-}
-
-/**
  * Check external strategy output before indexing or invoking a generator.
  */
-fn validate_boundaries(speeds: &[Scalar], caps: &[Scalar]) -> Result<(), PlanningError> {
+pub(super) fn validate_boundaries(speeds: &[Scalar], caps: &[Scalar]) -> Result<(), PlanningError> {
     if speeds.len() != caps.len() {
         return Err(PlanningError::BoundaryCount {
             expected: caps.len(),
