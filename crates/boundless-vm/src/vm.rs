@@ -1,0 +1,430 @@
+use std::sync::Arc;
+
+use boundless_bytecode::{Instruction, Program, Value};
+
+use crate::VmConfig;
+use crate::error::{ValueKind, VmError, VmInitError, VmResource};
+use crate::execution::{RunOutcome, StepOutcome, StopReason};
+use crate::state::VmStatus;
+
+/// A bounded, resumable virtual machine for one immutable bytecode program.
+pub struct VirtualMachine {
+    program: Arc<Program>,
+    program_counter: usize,
+    stack: Vec<Value>,
+    locals: Vec<Option<Value>>,
+    status: VmStatus,
+    config: VmConfig,
+}
+
+impl VirtualMachine {
+    /**
+     * Create a ready VM and reserve all configured execution storage.
+     *
+     * The program's declared local count is checked before local storage is
+     * allocated. Every local is initialized to `None`. Operand-stack storage is
+     * reserved according to `config.max_stack_depth` but begins empty.
+     *
+     * # Errors
+     *
+     * Returns [`VmInitError::LocalLimitExceeded`] when the program declares more
+     * locals than configured, or [`VmInitError::AllocationFailed`] when initial
+     * storage cannot be reserved.
+     */
+    pub fn new(program: Arc<Program>, config: VmConfig) -> Result<Self, VmInitError> {
+        let declared_local_count = program.local_count();
+        let local_count =
+            usize::try_from(declared_local_count).map_err(|_| VmInitError::LocalLimitExceeded {
+                local_count: declared_local_count,
+                max_locals: config.max_locals,
+            })?;
+        if local_count > config.max_locals {
+            return Err(VmInitError::LocalLimitExceeded {
+                local_count: declared_local_count,
+                max_locals: config.max_locals,
+            });
+        }
+
+        let mut locals = Vec::new();
+        locals
+            .try_reserve_exact(local_count)
+            .map_err(|_| VmInitError::AllocationFailed {
+                resource: VmResource::Locals,
+                requested: local_count,
+            })?;
+        locals.resize(local_count, None);
+
+        let mut stack = Vec::new();
+        stack
+            .try_reserve_exact(config.max_stack_depth)
+            .map_err(|_| VmInitError::AllocationFailed {
+                resource: VmResource::Stack,
+                requested: config.max_stack_depth,
+            })?;
+
+        Ok(Self {
+            program,
+            program_counter: 0,
+            stack,
+            locals,
+            status: VmStatus::Ready,
+            config,
+        })
+    }
+
+    /**
+     * Execute at most one instruction.
+     *
+     * A successful non-terminal instruction leaves the VM suspended. Executing
+     * `Halt` leaves the program counter on the halt instruction and marks the VM
+     * halted. Calling this method on a halted VM returns
+     * [`StepOutcome::Halted`] without modifying state. Calling it on a faulted
+     * VM returns [`VmError::InvalidExecutionState`] without modifying state.
+     */
+    pub fn step(&mut self) -> Result<StepOutcome, VmError> {
+        match self.status {
+            VmStatus::Halted => return Ok(StepOutcome::Halted),
+            VmStatus::Faulted => {
+                return Err(VmError::InvalidExecutionState {
+                    status: self.status,
+                });
+            }
+            VmStatus::Ready | VmStatus::Suspended => {}
+        }
+
+        match self.execute_current_instruction() {
+            Ok(outcome) => {
+                self.status = match outcome {
+                    StepOutcome::Advanced => VmStatus::Suspended,
+                    StepOutcome::Halted => VmStatus::Halted,
+                };
+                Ok(outcome)
+            }
+            Err(error) => {
+                self.status = VmStatus::Faulted;
+                Err(error)
+            }
+        }
+    }
+
+    /**
+     * Execute no more than the supplied instruction budget.
+     *
+     * Execution stops immediately after the budget is consumed, after `Halt`
+     * executes, or after an error. A halted VM returns
+     * [`StopReason::Halted`] with zero executed instructions. A faulted VM
+     * returns [`VmError::InvalidExecutionState`]. A zero budget leaves ready or
+     * suspended execution state unchanged.
+     */
+    pub fn run(&mut self, instruction_budget: usize) -> Result<RunOutcome, VmError> {
+        match self.status {
+            VmStatus::Halted => {
+                return Ok(RunOutcome {
+                    executed_instructions: 0,
+                    reason: StopReason::Halted,
+                });
+            }
+            VmStatus::Faulted => {
+                return Err(VmError::InvalidExecutionState {
+                    status: self.status,
+                });
+            }
+            VmStatus::Ready | VmStatus::Suspended => {}
+        }
+
+        let mut executed_instructions = 0;
+        while executed_instructions < instruction_budget {
+            match self.step()? {
+                StepOutcome::Advanced => executed_instructions += 1,
+                StepOutcome::Halted => {
+                    executed_instructions += 1;
+                    return Ok(RunOutcome {
+                        executed_instructions,
+                        reason: StopReason::Halted,
+                    });
+                }
+            }
+        }
+
+        Ok(RunOutcome {
+            executed_instructions,
+            reason: StopReason::BudgetExhausted,
+        })
+    }
+
+    /**
+     * Reset execution state while preserving the program, configuration, and
+     * allocated capacities.
+     */
+    pub fn reset(&mut self) {
+        self.program_counter = 0;
+        self.stack.clear();
+        self.locals.fill(None);
+        self.status = VmStatus::Ready;
+    }
+
+    /**
+     * Return the current execution status.
+     */
+    pub fn status(&self) -> VmStatus {
+        self.status
+    }
+
+    /**
+     * Return the index of the next instruction to execute.
+     */
+    pub fn program_counter(&self) -> usize {
+        self.program_counter
+    }
+
+    /**
+     * Borrow the operand stack from bottom to top.
+     */
+    pub fn stack(&self) -> &[Value] {
+        &self.stack
+    }
+
+    /**
+     * Borrow every local slot, including uninitialized slots.
+     */
+    pub fn locals(&self) -> &[Option<Value>] {
+        &self.locals
+    }
+
+    /**
+     * Borrow the immutable program shared by this VM.
+     */
+    pub fn program(&self) -> &Program {
+        self.program.as_ref()
+    }
+
+    /**
+     * Borrow this VM's configured resource limits.
+     */
+    pub fn config(&self) -> &VmConfig {
+        &self.config
+    }
+
+    /**
+     * Execute the instruction addressed by the current program counter.
+     */
+    fn execute_current_instruction(&mut self) -> Result<StepOutcome, VmError> {
+        let instruction_count = self.program.instructions().len();
+        let Some(instruction) = self
+            .program
+            .instructions()
+            .get(self.program_counter)
+            .copied()
+        else {
+            return Err(VmError::InvalidProgramCounter {
+                program_counter: self.program_counter,
+                instruction_count,
+            });
+        };
+
+        match instruction {
+            Instruction::Nop => {
+                let next = self.next_program_counter()?;
+                self.program_counter = next;
+                Ok(StepOutcome::Advanced)
+            }
+            Instruction::PushConstant(constant_index) => {
+                if self.stack.len() >= self.config.max_stack_depth {
+                    return Err(VmError::StackOverflow {
+                        program_counter: self.program_counter,
+                        max_stack_depth: self.config.max_stack_depth,
+                    });
+                }
+                let constant_count = self.program.constants().len();
+                let Some(value) = checked_index(constant_index, constant_count)
+                    .and_then(|index| self.program.constants().get(index).copied())
+                else {
+                    return Err(VmError::InvalidConstantReference {
+                        program_counter: self.program_counter,
+                        constant_index,
+                        constant_count,
+                    });
+                };
+                let next = self.next_program_counter()?;
+                self.stack.push(value);
+                self.program_counter = next;
+                Ok(StepOutcome::Advanced)
+            }
+            Instruction::LoadLocal(local_index) => {
+                let local_count = self.locals.len();
+                let Some(index) = checked_index(local_index, local_count) else {
+                    return Err(VmError::InvalidLocalReference {
+                        program_counter: self.program_counter,
+                        local_index,
+                        local_count,
+                    });
+                };
+                let Some(value) = self.locals.get(index).copied().flatten() else {
+                    return Err(VmError::UninitializedLocal {
+                        program_counter: self.program_counter,
+                        local_index,
+                    });
+                };
+                if self.stack.len() >= self.config.max_stack_depth {
+                    return Err(VmError::StackOverflow {
+                        program_counter: self.program_counter,
+                        max_stack_depth: self.config.max_stack_depth,
+                    });
+                }
+                let next = self.next_program_counter()?;
+                self.stack.push(value);
+                self.program_counter = next;
+                Ok(StepOutcome::Advanced)
+            }
+            Instruction::StoreLocal(local_index) => {
+                if self.stack.is_empty() {
+                    return Err(VmError::StackUnderflow {
+                        program_counter: self.program_counter,
+                    });
+                }
+                let local_count = self.locals.len();
+                let Some(index) = checked_index(local_index, local_count) else {
+                    return Err(VmError::InvalidLocalReference {
+                        program_counter: self.program_counter,
+                        local_index,
+                        local_count,
+                    });
+                };
+                let next = self.next_program_counter()?;
+                let Some(local) = self.locals.get_mut(index) else {
+                    return Err(VmError::InvalidLocalReference {
+                        program_counter: self.program_counter,
+                        local_index,
+                        local_count,
+                    });
+                };
+                let Some(value) = self.stack.pop() else {
+                    return Err(VmError::StackUnderflow {
+                        program_counter: self.program_counter,
+                    });
+                };
+                *local = Some(value);
+                self.program_counter = next;
+                Ok(StepOutcome::Advanced)
+            }
+            Instruction::Jump(target_index) => {
+                self.program_counter = self.jump_target(target_index)?;
+                Ok(StepOutcome::Advanced)
+            }
+            Instruction::JumpIfFalse(target_index) => {
+                let Some(value) = self.stack.last().copied() else {
+                    return Err(VmError::StackUnderflow {
+                        program_counter: self.program_counter,
+                    });
+                };
+                let condition = match value {
+                    Value::Bool(condition) => condition,
+                    other => {
+                        return Err(VmError::InvalidConditionType {
+                            program_counter: self.program_counter,
+                            actual: value_kind(other),
+                        });
+                    }
+                };
+                let target = self.jump_target(target_index)?;
+                let next = if condition {
+                    self.next_program_counter()?
+                } else {
+                    target
+                };
+                let _ = self.stack.pop();
+                self.program_counter = next;
+                Ok(StepOutcome::Advanced)
+            }
+            Instruction::Halt => Ok(StepOutcome::Halted),
+        }
+    }
+
+    /**
+     * Return the next sequential program counter or a typed error on overflow.
+     */
+    fn next_program_counter(&self) -> Result<usize, VmError> {
+        self.program_counter
+            .checked_add(1)
+            .ok_or(VmError::InvalidProgramCounter {
+                program_counter: self.program_counter,
+                instruction_count: self.program.instructions().len(),
+            })
+    }
+
+    /**
+     * Resolve an absolute jump target against the instruction sequence.
+     */
+    fn jump_target(&self, target_index: u32) -> Result<usize, VmError> {
+        let instruction_count = self.program.instructions().len();
+        checked_index(target_index, instruction_count).ok_or(VmError::InvalidJumpTarget {
+            program_counter: self.program_counter,
+            target_index,
+            instruction_count,
+        })
+    }
+}
+
+/**
+ * Convert a bytecode index to a storage index without truncation.
+ */
+fn checked_index(index: u32, length: usize) -> Option<usize> {
+    usize::try_from(index).ok().filter(|index| *index < length)
+}
+
+/**
+ * Return the runtime category of a value.
+ */
+fn value_kind(value: Value) -> ValueKind {
+    match value {
+        Value::Bool(_) => ValueKind::Bool,
+        Value::Integer(_) => ValueKind::Integer,
+        Value::Float(_) => ValueKind::Float,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use boundless_bytecode::{Instruction, Value};
+
+    /**
+     * Verifies execution and reset retain preallocated vector capacities.
+     */
+    #[test]
+    fn reset_preserves_allocated_capacities() {
+        let program = Arc::new(
+            Program::new(
+                vec![
+                    Instruction::PushConstant(0),
+                    Instruction::StoreLocal(0),
+                    Instruction::PushConstant(0),
+                    Instruction::Halt,
+                ],
+                vec![Value::Integer(1)],
+                4,
+            )
+            .unwrap(),
+        );
+        let config = VmConfig {
+            max_stack_depth: 8,
+            max_locals: 4,
+        };
+        let mut vm = VirtualMachine::new(program, config).unwrap();
+        let stack_capacity = vm.stack.capacity();
+        let locals_capacity = vm.locals.capacity();
+
+        assert!(stack_capacity >= 8);
+        assert!(locals_capacity >= 4);
+
+        vm.run(3).unwrap();
+        assert_eq!(vm.stack(), &[Value::Integer(1)]);
+        assert_eq!(vm.locals()[0], Some(Value::Integer(1)));
+        assert_eq!(vm.stack.capacity(), stack_capacity);
+        assert_eq!(vm.locals.capacity(), locals_capacity);
+
+        vm.reset();
+        assert_eq!(vm.stack.capacity(), stack_capacity);
+        assert_eq!(vm.locals.capacity(), locals_capacity);
+    }
+}

@@ -1,0 +1,10 @@
+[package]
+name = "boundless-vm"
+description = "Domain-independent incremental bytecode virtual machine"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+
+[dependencies]
+boundless-bytecode.workspace = true
+thiserror.workspace = true

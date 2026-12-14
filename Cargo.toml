@@ -4,6 +4,7 @@ members = [
     "crates/boundless-kinematics",
     "crates/boundless-core",
     "crates/boundless-bytecode",
+    "crates/boundless-vm",
     "crates/boundless-standard",
     "crates/boundless-sim",
     "crates/boundless-sdk",
@@ -22,6 +23,7 @@ boundless-sdk = { path = "crates/boundless-sdk" }
 boundless-sim = { path = "crates/boundless-sim" }
 boundless-core = { path = "crates/boundless-core" }
 boundless-bytecode = { path = "crates/boundless-bytecode" }
+boundless-vm = { path = "crates/boundless-vm" }
 boundless-standard = { path = "crates/boundless-standard" }
 boundless-math = { path = "crates/boundless-math" }
 boundless-kinematics = { path = "crates/boundless-kinematics" }
