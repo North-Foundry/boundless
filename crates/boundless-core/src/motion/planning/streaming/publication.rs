@@ -47,6 +47,9 @@ impl StreamingPlanner<'_> {
      * Successful staging keeps the old continuation executable until publish.
      */
     pub fn stage(&mut self) -> Result<bool, StreamingError> {
+        if self.candidate.is_some() && !self.stale {
+            return Ok(true);
+        }
         self.candidate = None;
         if self.len() == self.published.len() {
             self.check_state()?;
@@ -187,7 +190,7 @@ impl StreamingPlanner<'_> {
             .retain
             .checked_sub(usize::from(candidate.active.is_some()))
             .ok_or(StreamingError::Stale)?;
-        let ids = self.executor.stream_replace(
+        let (ids, displaced) = self.executor.stream_replace(
             candidate.active,
             candidate.pending,
             retained_pending,
@@ -212,6 +215,9 @@ impl StreamingPlanner<'_> {
             self.executor.start()?;
         }
         self.freeze_horizon();
+        // Keep the last reference to displaced user profiles until both
+        // metadata and executable queue describe the new continuation.
+        drop(displaced);
         Ok(())
     }
 }

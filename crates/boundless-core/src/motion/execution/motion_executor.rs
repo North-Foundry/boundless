@@ -145,7 +145,8 @@ impl<'execution> MotionExecutor<'execution> {
     /**
      * Publish a validated suffix for the exclusive stream owner between ticks.
      * The owner checks plan generation, commitment, source, and motion continuity.
-     * Return identities for newly inserted movements in queue order.
+     * Return new identities and keep displaced entries alive until the
+     * session has finished updating its own publication metadata.
      */
     pub(crate) fn stream_replace(
         &mut self,
@@ -153,7 +154,7 @@ impl<'execution> MotionExecutor<'execution> {
         expected_pending: usize,
         retain_pending: usize,
         movements: Vec<Rc<TimedMovement>>,
-    ) -> Result<Vec<PrimitiveId>, StreamingError> {
+    ) -> Result<(Vec<PrimitiveId>, impl Sized + use<'execution>), StreamingError> {
         if self.stream_active() != expected_active
             || self.pending_count() != expected_pending
             || retain_pending > expected_pending
@@ -182,8 +183,7 @@ impl<'execution> MotionExecutor<'execution> {
             Cow::Borrowed(StreamPrimitive::NAME),
             identifiers.len(),
         ));
-        drop(displaced);
-        Ok(identifiers)
+        Ok((identifiers, displaced))
     }
 
     /**

@@ -70,7 +70,7 @@ fn replacement_requires_preparation() {
     ));
     assert_eq!(executor.pending_count(), 0);
     executor.prepare(CAPACITIES).unwrap();
-    let ids = executor.stream_replace(None, 0, 0, vec![next]).unwrap();
+    let (ids, _) = executor.stream_replace(None, 0, 0, vec![next]).unwrap();
     assert_eq!(ids[0].value(), 0);
 }
 
@@ -87,7 +87,7 @@ fn stale_replacements_preserve_the_prepared_prefix_and_next_identity() {
     let old_tail = movement(&axes, 2., 3.);
     let middle_owner = Rc::downgrade(&middle);
     let old_tail_owner = Rc::downgrade(&old_tail);
-    let ids = executor
+    let (ids, _) = executor
         .stream_replace(None, 0, 0, vec![movement(&axes, 0., 1.), middle, old_tail])
         .unwrap();
     executor.start().unwrap();
@@ -107,7 +107,7 @@ fn stale_replacements_preserve_the_prepared_prefix_and_next_identity() {
         assert!(old_tail_owner.upgrade().is_some());
     }
 
-    let replacements = executor
+    let (replacements, _) = executor
         .stream_replace(Some(ids[0]), 2, 1, vec![movement(&axes, 2., 5.)])
         .unwrap();
     assert_eq!(replacements.len(), 1);

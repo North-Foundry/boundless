@@ -291,3 +291,212 @@ fn adaptive_service_defers_fits_until_requested_and_rejects_stale_input() {
     assert!(matches!(stream.publish(), Err(StreamingError::Stale)));
     assert_eq!(stream.published(), 3);
 }
+
+/**
+ * A fixed workspace must allow the last movement to activate and finish.
+ * Disconnected input must leave the next source slot untouched.
+ */
+#[test]
+fn rejects_unusable_reservations_and_disconnected_input() {
+    let f = Fixture::new(false);
+    let policy = FixedWindow { blocks: 1 };
+    for index in 0..6 {
+        let mut cfg = config(2);
+        match index {
+            0 => cfg.capacity = 0,
+            1 => cfg.capacity = usize::MAX,
+            2 => cfg.execution.events = 2,
+            3 => cfg.execution.transitions = 0,
+            4 => cfg.execution.retirements = 0,
+            _ => cfg.execution.proposals = 0,
+        }
+        assert!(matches!(
+            StreamingPlanner::new(
+                MotionExecutor::new(f.axes.position([0.0, 0.0]).unwrap()).unwrap(),
+                &f.planner,
+                &f.limits,
+                &TrapezoidalProfileGenerator,
+                &ForwardBackwardLookAhead,
+                &policy,
+                cfg,
+            ),
+            Err(StreamingError::Capacity)
+        ));
+    }
+    let mut stream = f.stream(
+        &TrapezoidalProfileGenerator,
+        &ForwardBackwardLookAhead,
+        &policy,
+        2,
+    );
+    for i in 0..2 {
+        assert!(matches!(stream.push(f.block(i + 1)),
+            Err(StreamingError::Planning(PlanningError::Disconnected{index})) if index == i));
+        assert_eq!(stream.push(f.block(i)).unwrap(), i as u64);
+    }
+}
+
+/**
+ * Require exact agreement on a represented subnormal velocity component.
+ */
+#[test]
+fn batch_and_stream_apply_the_same_vector_check_at_underflow() {
+    let f = Fixture::new(false);
+    let blocks = [0.0, 1.0].map(|x| {
+        let at = |i| f.axes.position([i, i * 1e-305]).unwrap();
+        MotionBlock::new(
+            LinearPath::new(at(x), at(x + 1.0)).unwrap(),
+            FeedRate::millimeters_per_second(1e-4).unwrap(),
+        )
+    });
+    let plan = f
+        .planner
+        .plan_sequence(
+            &blocks,
+            &f.limits,
+            &TrapezoidalProfileGenerator,
+            &ForwardBackwardLookAhead,
+        )
+        .unwrap();
+    let mut stream = f.stream(
+        &TrapezoidalProfileGenerator,
+        &ForwardBackwardLookAhead,
+        &FixedWindow { blocks: 1 },
+        2,
+    );
+    for block in blocks {
+        stream.push(block).unwrap();
+    }
+    assert!(stream.service().unwrap());
+    assert!(stream.velocities().iter().eq(plan.boundary_velocities()));
+    assert!((stream.velocities()[1] * 1e-305).is_subnormal());
+}
+
+/**
+ * A speculative proof cannot certify an earlier published stop. Repeated
+ * staging of an unchanged generation must keep its exact fitted profiles.
+ */
+#[test]
+fn commitment_counts_only_the_accepted_certificate() {
+    let f = Fixture::new(false);
+    let mut stream = f.stream(
+        &TrapezoidalProfileGenerator,
+        &ForwardBackwardLookAhead,
+        &FixedWindow { blocks: 1 },
+        5,
+    );
+    let block = |i| {
+        MotionBlock::new(
+            f.block(i).geometry().clone(),
+            FeedRate::millimeters_per_second(1.0).unwrap(),
+        )
+    };
+    stream.push(block(0)).unwrap();
+    assert!(stream.stage().unwrap());
+    assert!(stream.stage().unwrap());
+    assert_eq!(stream.stats().generated_profiles, 1);
+    stream.publish().unwrap();
+    stream.push(block(1)).unwrap();
+    assert_eq!(stream.update().unwrap(), 1);
+    stream.tick_prepared(Duration::from_nanos(1)).unwrap();
+    stream.update().unwrap();
+    assert_eq!(stream.committed(), 1);
+    assert_eq!(stream.stats().conservative_commitments, 1);
+    assert_eq!(stream.velocities()[0], 0.0);
+}
+
+struct ExternalStops {
+    incremental: bool,
+}
+
+impl LookAheadStrategy for ExternalStops {
+    /**
+     * Delegate the finite selection independently of incremental state.
+     */
+    fn plan(
+        &self,
+        segments: &[PlanningSegment],
+        caps: &[Scalar],
+        law: &dyn MotionLaw,
+    ) -> Result<Vec<Scalar>, PlanningError> {
+        ExactStopLookAhead.plan(segments, caps, law)
+    }
+
+    /**
+     * Offer a proof for finite-only selection.
+     */
+    fn certified_prefix(
+        &self,
+        segments: &[PlanningSegment],
+        _: &[Scalar],
+        _: &[Scalar],
+        _: &dyn MotionLaw,
+    ) -> usize {
+        segments.len()
+    }
+
+    /**
+     * Exercise an external incremental strategy without any proof capability.
+     */
+    fn incremental(&self, _: &dyn MotionLaw) -> Option<Box<dyn IncrementalLookAhead + '_>> {
+        self.incremental
+            .then(|| Box::new(RetryStops(false)) as Box<dyn IncrementalLookAhead>)
+    }
+}
+
+struct RetryStops(bool);
+
+impl IncrementalLookAhead for RetryStops {
+    /**
+     * Write an invalid interior speed once to check the reset on retry.
+     */
+    fn update(
+        &mut self,
+        window: LookAheadWindow<'_>,
+        _: &dyn MotionLaw,
+        output: &mut BoundarySelection<'_>,
+    ) -> Result<usize, PlanningError> {
+        assert_eq!(window.retained, 0);
+        output.set(0, 0.0)?;
+        if !self.0 {
+            self.0 = true;
+            output.set(1, Scalar::NAN)?;
+        }
+        for i in 1..=window.segments.len() {
+            output.set(i, 0.0)?;
+        }
+        Ok(0)
+    }
+}
+
+/**
+ * Finite certification and incremental selection can each stand alone.
+ */
+#[test]
+fn checked_external_selection_resets_after_invalid_partial_writes() {
+    let f = Fixture::new(false);
+    for incremental in [true, false] {
+        let strategy = ExternalStops { incremental };
+        let mut stream = f.stream(
+            &TrapezoidalProfileGenerator,
+            &strategy,
+            &FixedWindow { blocks: 1 },
+            3,
+        );
+        for i in 0..3 {
+            stream.push(f.block(i)).unwrap();
+        }
+        if incremental {
+            assert!(matches!(
+                stream.update(),
+                Err(StreamingError::Planning(PlanningError::InvalidBoundary {
+                    index: 1
+                }))
+            ));
+            assert_eq!(stream.published(), 0);
+        }
+        assert_eq!(stream.update().unwrap(), if incremental { 0 } else { 3 });
+        assert!(stream.service().unwrap());
+        assert_eq!(stream.stats().generated_profiles, 3);
+    }
+}

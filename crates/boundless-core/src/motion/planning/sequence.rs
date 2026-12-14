@@ -137,14 +137,7 @@ impl MotionPlanner {
             )?;
             if index > 0 && speeds[index] > 0.0 {
                 let previous = &blocks[index - 1].path;
-                if (previous.curve().is_some() || block.path.curve().is_some())
-                    && !junction::velocities_match(
-                        previous,
-                        previous_exit,
-                        &block.path,
-                        actual_entry,
-                    )
-                {
+                if !junction::velocities_match(previous, previous_exit, &block.path, actual_entry) {
                     return Err(PlanningError::InvalidBoundary { index });
                 }
             }

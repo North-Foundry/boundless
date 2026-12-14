@@ -23,9 +23,9 @@ impl StreamingPlanner<'_> {
                 let left = self.blocks.pop_front().expect("completed block");
                 let published = self.published.pop_front().expect("completed movement");
                 self.previous = Some((left, published.fit.realized[1]));
+                self.committed -= 1;
+                self.dirty = self.dirty.saturating_sub(1);
             }
-            self.committed -= done;
-            self.dirty = self.dirty.saturating_sub(done);
         }
         self.freeze_horizon();
         retired

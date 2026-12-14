@@ -256,6 +256,14 @@ impl<'a> StreamingPlanner<'a> {
     }
 
     /**
+     * Number of frozen slots at the last service or reclamation. After a
+     * successful update this is the source offset of velocities()[0].
+     */
+    pub fn committed(&self) -> usize {
+        self.committed
+    }
+
+    /**
      * Borrow the executable movement for one outstanding source.
      */
     pub fn movement(&self, index: usize) -> Option<&TimedMovement> {

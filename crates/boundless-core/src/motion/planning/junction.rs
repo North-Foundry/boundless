@@ -121,7 +121,10 @@ pub(super) fn velocities_match(
             return a == b;
         }
         let (v, w) = (a * exit, b * entry);
-        v.is_normal() && w.is_normal() && tolerance.matches(v, w)
+        // An affine product can be representable below the normal range.
+        // Require exact agreement there, and reject a lost moving axis.
+        (v.is_normal() && w.is_normal() && tolerance.matches(v, w))
+            || (v.is_subnormal() && v == w && left.linear().is_some() && right.linear().is_some())
     })
 }
 
@@ -176,6 +179,17 @@ mod tests {
             &path([1.0, 0.0], [2.0, 1.0]),
             2.0_f64.sqrt()
         ));
+    }
+
+    /**
+     * A nonzero tangent cannot disappear when scaling the two velocities.
+     */
+    #[test]
+    fn rejects_lost_moving_axes_after_fitting() {
+        let left = path([0.0, 0.0], [1.0, 1e-305]);
+        let right = path([1.0, 1e-305], [2.0, 2e-305]);
+        assert!(!super::velocities_match(&left, 1e-20, &right, 1e-20));
+        assert!(!super::velocities_match(&left, 1e-4, &right, 2e-4));
     }
 
     /**
