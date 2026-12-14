@@ -50,6 +50,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "boundless-gcode"
+version = "0.1.0"
+dependencies = [
+ "thiserror",
+]
+
+[[package]]
 name = "boundless-kinematics"
 version = "0.1.0"
 dependencies = [

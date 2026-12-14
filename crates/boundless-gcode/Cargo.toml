@@ -1,0 +1,9 @@
+[package]
+name = "boundless-gcode"
+description = "Extensible word-address G-code parsing, resolution, and interpretation"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+
+[dependencies]
+thiserror.workspace = true

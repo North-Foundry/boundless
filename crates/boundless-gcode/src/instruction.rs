@@ -1,0 +1,85 @@
+use std::fmt::{Display, Formatter};
+
+use crate::{Arguments, InstructionDefinition};
+
+/// Consumer-defined execution behavior for one registered instruction.
+///
+/// Implementations are object-safe and may be composed into a [`crate::Dialect`].
+/// The definition is separate from execution so a manufacturer can reuse a
+/// standard definition with a proprietary handler.
+pub trait Instruction<C>: Send + Sync {
+    /**
+     * Borrow the declarative metadata registered with the dialect.
+     */
+    fn definition(&self) -> &InstructionDefinition;
+
+    /**
+     * Execute a fully resolved and validated instruction.
+     */
+    fn execute(&self, arguments: &Arguments, context: &mut C) -> Result<(), InstructionError>;
+}
+
+/// Structured failure raised by an instruction handler.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct InstructionError {
+    code: String,
+    message: String,
+    source: Option<String>,
+}
+
+impl InstructionError {
+    /**
+     * Create a handler failure with a stable diagnostic code.
+     */
+    pub fn new(code: impl Into<String>, message: impl Into<String>) -> Self {
+        Self {
+            code: code.into(),
+            message: message.into(),
+            source: None,
+        }
+    }
+
+    /**
+     * Retain a lower-level diagnostic as readable context.
+     */
+    pub fn with_source(mut self, source: impl Display) -> Self {
+        self.source = Some(source.to_string());
+        self
+    }
+
+    /**
+     * Borrow the stable diagnostic code.
+     */
+    pub fn code(&self) -> &str {
+        &self.code
+    }
+
+    /**
+     * Borrow the human-readable description.
+     */
+    pub fn message(&self) -> &str {
+        &self.message
+    }
+
+    /**
+     * Borrow optional lower-level context.
+     */
+    pub fn source_text(&self) -> Option<&str> {
+        self.source.as_deref()
+    }
+}
+
+impl Display for InstructionError {
+    /**
+     * Format the value for diagnostics and display.
+     */
+    fn fmt(&self, formatter: &mut Formatter<'_>) -> std::fmt::Result {
+        write!(formatter, "{}: {}", self.code, self.message)?;
+        if let Some(source) = &self.source {
+            write!(formatter, " ({source})")?;
+        }
+        Ok(())
+    }
+}
+
+impl std::error::Error for InstructionError {}

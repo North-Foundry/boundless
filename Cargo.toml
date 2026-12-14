@@ -5,6 +5,7 @@ members = [
     "crates/boundless-core",
     "crates/boundless-bytecode",
     "crates/boundless-vm",
+    "crates/boundless-gcode",
     "crates/boundless-standard",
     "crates/boundless-sim",
     "crates/boundless-sdk",
