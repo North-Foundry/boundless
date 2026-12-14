@@ -51,6 +51,51 @@ fn local_slots_receive_sequential_indices() {
 }
 
 /**
+ * Verifies preallocated storage preserves sequential constant and instruction indices.
+ */
+#[test]
+fn capacity_builder_assigns_sequential_indices() {
+    let mut builder = ProgramBuilder::with_capacity(4, 2);
+
+    assert_eq!(builder.add_constant(Value::Bool(false)), Ok(0));
+    assert_eq!(builder.add_constant(Value::Integer(8)), Ok(1));
+    assert_eq!(builder.declare_local(), Ok(0));
+    assert_eq!(builder.declare_local(), Ok(1));
+    assert_eq!(builder.push(Instruction::Nop), Ok(0));
+    assert_eq!(builder.push(Instruction::PushConstant(0)), Ok(1));
+    assert_eq!(builder.push(Instruction::StoreLocal(0)), Ok(2));
+    assert_eq!(builder.push(Instruction::Halt), Ok(3));
+
+    let program = builder.build().unwrap();
+    assert_eq!(
+        program.instructions(),
+        &[
+            Instruction::Nop,
+            Instruction::PushConstant(0),
+            Instruction::StoreLocal(0),
+            Instruction::Halt,
+        ]
+    );
+    assert_eq!(program.constants().len(), 2);
+    assert_eq!(program.local_count(), 2);
+}
+
+/**
+ * Verifies zero-capacity and default builders start without instructions.
+ */
+#[test]
+fn zero_capacity_and_default_builders_are_empty() {
+    assert_eq!(
+        ProgramBuilder::with_capacity(0, 0).build(),
+        Err(ValidationError::EmptyProgram)
+    );
+    assert_eq!(
+        ProgramBuilder::default().build(),
+        Err(ValidationError::EmptyProgram)
+    );
+}
+
+/**
  * Verifies appended instructions retain their order and return their indices.
  */
 #[test]

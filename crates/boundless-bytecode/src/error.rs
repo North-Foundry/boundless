@@ -12,6 +12,18 @@ pub enum ValidationError {
         /// Number of instructions in the rejected program.
         instruction_count: usize,
     },
+    /// The instruction collection exceeds the addressable `u32` index range.
+    #[error("instruction count {count} exceeds the u32-indexed collection limit")]
+    InstructionCollectionTooLarge {
+        /// Number of instructions in the rejected collection.
+        count: usize,
+    },
+    /// The constant collection exceeds the addressable `u32` index range.
+    #[error("constant count {count} exceeds the u32-indexed collection limit")]
+    ConstantCollectionTooLarge {
+        /// Number of constants in the rejected collection.
+        count: usize,
+    },
     /// A constant operand refers outside the constant pool.
     #[error(
         "instruction {instruction_index} references constant {constant_index}, but the pool contains {constant_count} constants"
@@ -48,13 +60,13 @@ pub enum ValidationError {
         /// Number of instructions in the program.
         instruction_count: usize,
     },
-    /// The builder cannot represent the next instruction index as `u32`.
+    /// The builder cannot assign another instruction index representable as `u32`.
     #[error("cannot represent instruction index {count} as u32")]
     InstructionIndexOverflow {
         /// Number of instructions already stored.
         count: usize,
     },
-    /// The builder cannot represent the next constant index as `u32`.
+    /// The builder cannot assign another constant index representable as `u32`.
     #[error("cannot represent constant index {count} as u32")]
     ConstantIndexOverflow {
         /// Number of constants already stored.

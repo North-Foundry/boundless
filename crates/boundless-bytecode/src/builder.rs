@@ -1,3 +1,4 @@
+use crate::limits::{checked_constant_index, checked_instruction_index};
 use crate::{Instruction, Program, ValidationError, Value};
 
 /// Mutable construction state for a [`Program`].
@@ -14,6 +15,26 @@ impl ProgramBuilder {
      */
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /**
+     * Create an empty builder with preallocated instruction and constant storage.
+     *
+     * Zero capacities do not allocate. Local slots are represented by a count
+     * and never allocate builder storage.
+     *
+     * # Panics
+     *
+     * Follows [`Vec::with_capacity`](std::vec::Vec::with_capacity): a capacity
+     * that exceeds `isize::MAX` bytes for its element type panics, and
+     * allocation failure may panic or abort the process.
+     */
+    pub fn with_capacity(instruction_capacity: usize, constant_capacity: usize) -> Self {
+        Self {
+            instructions: Vec::with_capacity(instruction_capacity),
+            constants: Vec::with_capacity(constant_capacity),
+            local_count: 0,
+        }
     }
 
     /**
@@ -61,63 +82,18 @@ impl ProgramBuilder {
 
     /**
      * Consume the builder and validate the resulting program.
+     *
+     * Ownership of the instruction and constant storage transfers to the
+     * program without copying.
      */
     pub fn build(self) -> Result<Program, ValidationError> {
         Program::new(self.instructions, self.constants, self.local_count)
     }
 }
 
-/**
- * Convert an instruction count to a bytecode index without truncation.
- */
-fn checked_instruction_index(count: usize) -> Result<u32, ValidationError> {
-    u32::try_from(count).map_err(|_| ValidationError::InstructionIndexOverflow { count })
-}
-
-/**
- * Convert a constant count to a bytecode index without truncation.
- */
-fn checked_constant_index(count: usize) -> Result<u32, ValidationError> {
-    u32::try_from(count).map_err(|_| ValidationError::ConstantIndexOverflow { count })
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    /**
-     * Verifies the largest representable index is accepted.
-     */
-    #[test]
-    fn checked_index_accepts_u32_maximum() {
-        assert_eq!(checked_instruction_index(u32::MAX as usize), Ok(u32::MAX));
-    }
-
-    /**
-     * Verifies an index beyond the u32 range is rejected instead of truncated.
-     */
-    #[cfg(target_pointer_width = "64")]
-    #[test]
-    fn checked_index_rejects_values_beyond_u32() {
-        let count = u32::MAX as usize + 1;
-        assert_eq!(
-            checked_instruction_index(count),
-            Err(ValidationError::InstructionIndexOverflow { count })
-        );
-    }
-
-    /**
-     * Verifies constant index overflow is reported separately.
-     */
-    #[cfg(target_pointer_width = "64")]
-    #[test]
-    fn checked_constant_index_rejects_values_beyond_u32() {
-        let count = u32::MAX as usize + 1;
-        assert_eq!(
-            checked_constant_index(count),
-            Err(ValidationError::ConstantIndexOverflow { count })
-        );
-    }
 
     /**
      * Verifies local declaration overflow is reported without wrapping.

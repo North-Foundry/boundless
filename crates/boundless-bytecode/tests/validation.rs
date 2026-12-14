@@ -260,3 +260,32 @@ fn program_not_ending_with_halt_is_rejected() {
         })
     );
 }
+
+/**
+ * Verifies direct construction and builder finalization report the same defect.
+ */
+#[test]
+fn direct_and_builder_validation_agree() {
+    let direct = Program::new(
+        vec![Instruction::Jump(3), Instruction::Nop, Instruction::Halt],
+        Vec::new(),
+        0,
+    )
+    .unwrap_err();
+
+    let mut builder = Program::builder();
+    builder.push(Instruction::Jump(3)).unwrap();
+    builder.push(Instruction::Nop).unwrap();
+    builder.push(Instruction::Halt).unwrap();
+    let built = builder.build().unwrap_err();
+
+    assert_eq!(
+        direct,
+        ValidationError::JumpTargetOutOfBounds {
+            instruction_index: 0,
+            target_index: 3,
+            instruction_count: 3,
+        }
+    );
+    assert_eq!(built, direct);
+}

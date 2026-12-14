@@ -12,6 +12,12 @@
 //! runtime conditions such as stack depth and local initialization are not
 //! analyzed.
 //!
+//! Values support the complete `f64` domain, including NaN, infinities, and
+//! signed zero. Floating-point equality follows standard Rust `f64` semantics:
+//! NaN is unequal to itself and `-0.0` equals `0.0`. Structural bytecode
+//! validity does not imply numerical validity for a specific application
+//! domain.
+//!
 //! ```
 //! use boundless_bytecode::{Instruction, Program, Value};
 //!
@@ -37,6 +43,7 @@
 mod builder;
 mod error;
 mod instruction;
+mod limits;
 mod program;
 mod value;
 

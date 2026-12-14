@@ -1,3 +1,4 @@
+use crate::limits::{u32_index_out_of_bounds, validate_constant_count, validate_instruction_count};
 use crate::{Instruction, ProgramBuilder, ValidationError, Value};
 
 /// An immutable, structurally validated bytecode program.
@@ -13,11 +14,12 @@ pub struct Program {
 
 impl Program {
     /**
-     * Create and validate a program from its constituent parts.
+     * Create and validate a program from its constituent owned parts.
      *
      * Returns a [`ValidationError`] when the instruction sequence is empty,
-     * does not end with [`Instruction::Halt`], or contains an out-of-range
-     * constant, local, or jump reference.
+     * does not end with [`Instruction::Halt`], contains a collection larger
+     * than a `u32` index can address, or contains an out-of-range constant,
+     * local, or jump reference. The supplied vectors move into the program.
      */
     pub fn new(
         instructions: Vec<Instruction>,
@@ -65,6 +67,9 @@ impl Program {
      * Check every structural constraint owned by this representation.
      */
     fn validate(&self) -> Result<(), ValidationError> {
+        validate_instruction_count(self.instructions.len())?;
+        validate_constant_count(self.constants.len())?;
+
         if self.instructions.is_empty() {
             return Err(ValidationError::EmptyProgram);
         }
@@ -78,7 +83,7 @@ impl Program {
         for (instruction_index, instruction) in self.instructions.iter().enumerate() {
             match *instruction {
                 Instruction::PushConstant(constant_index)
-                    if constant_index as usize >= self.constants.len() =>
+                    if u32_index_out_of_bounds(constant_index, self.constants.len()) =>
                 {
                     return Err(ValidationError::ConstantIndexOutOfBounds {
                         instruction_index,
@@ -96,7 +101,7 @@ impl Program {
                     });
                 }
                 Instruction::Jump(target_index) | Instruction::JumpIfFalse(target_index)
-                    if target_index as usize >= self.instructions.len() =>
+                    if u32_index_out_of_bounds(target_index, self.instructions.len()) =>
                 {
                     return Err(ValidationError::JumpTargetOutOfBounds {
                         instruction_index,
