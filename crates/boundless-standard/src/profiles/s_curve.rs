@@ -30,6 +30,28 @@ impl MotionProfileGenerator for SCurveMotionLaw {
 
 impl MotionLaw for SCurveMotionLaw {
     /**
+     * The law is stateless; identical constraints and boundary speeds produce
+     * identical fitted phases and integer-nanosecond durations.
+     */
+    fn deterministic(&self) -> bool {
+        true
+    }
+
+    /**
+     * The full propagation cap is a uniform backward floor only when a
+     * bound covering every known speed proves the cap's reachability test
+     * succeeds. Otherwise return zero, which is always a safe floor. The
+     * transition-time bound uses `T(d) <= 2*max(A/J, MIN_POSITIVE)+d/A`;
+     * distance is at most cap times that duration. `next_up` widens each
+     * positive floating operation used for the upper estimate, while the
+     * reserve term is evaluated by the exact production helper. This proof
+     * does not depend on monotonicity of `reachable` or its binary search.
+     */
+    fn guaranteed_entry(&self, constraints: &ProgressConstraints) -> Result<Scalar, ProfileError> {
+        Ok(Limits::new(constraints)?.guaranteed_entry())
+    }
+
+    /**
      * All generated transitions meet the zero acceleration boundary state.
      */
     fn guarantees_zero_boundary_acceleration(&self) -> bool {
@@ -137,6 +159,40 @@ impl Limits {
         };
         Transition::new((to - from).abs(), limit, self.jerk)
     }
+
+    /**
+     * Prove `fits(cap)` for every known speed in [0, cap] with an explicit
+     * upper bound on the actual binary64 transition calculation. A failed or
+     * unrepresentable bound disables the optimization rather than changing a
+     * reachable result or its tolerances.
+     */
+    fn guaranteed_entry(self) -> Scalar {
+        let cap = self.grid_limit();
+        if cap == 0.0 {
+            return 0.0;
+        }
+
+        let ramp = (self.deceleration / self.jerk).max(Scalar::MIN_POSITIVE);
+        let twice_ramp_upper = (2.0 * ramp).next_up();
+        let cap_over_deceleration_upper = (cap / self.deceleration).next_up();
+        let transition_time_upper = (twice_ramp_upper + cap_over_deceleration_upper).next_up();
+        let distance_upper = (cap * transition_time_upper).next_up();
+        let reserve_area = cap * self.reserve_time(cap);
+        let total_upper = (distance_upper + reserve_area).next_up();
+
+        if twice_ramp_upper.is_finite()
+            && cap_over_deceleration_upper.is_finite()
+            && transition_time_upper.is_finite()
+            && distance_upper.is_finite()
+            && reserve_area.is_finite()
+            && total_upper.is_finite()
+            && total_upper <= 1.0
+        {
+            cap
+        } else {
+            0.0
+        }
+    }
 }
 
 /// A symmetric change of velocity, including both finite-jerk ramps.
@@ -191,5 +247,33 @@ impl Transition {
      */
     fn distance(self, from: Scalar, to: Scalar) -> Scalar {
         from.midpoint(to) * self.time()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /**
+     * The cap proof succeeds for a high-jerk, high-acceleration profile, and
+     * the production backward calculation returns that cap for every sampled
+     * known speed. A tight transition falls back to the universally safe zero.
+     */
+    #[test]
+    fn guaranteed_entry_requires_a_uniform_binary64_fit_bound() {
+        let law = SCurveMotionLaw;
+        let generous =
+            ProgressConstraints::new(Some(10.0), Some(1_000.0), Some(1_000.0), Some(1_000_000.0))
+                .unwrap();
+        assert!(law.deterministic());
+        let cap = law.propagation_limit(&generous).unwrap();
+        assert_eq!(law.guaranteed_entry(&generous).unwrap(), cap);
+        for exit in [0.0, cap * 0.25, cap * 0.5, cap.next_down(), cap] {
+            assert!(exit <= cap);
+            assert_eq!(law.reachable_entry(&generous, exit).unwrap(), cap);
+        }
+
+        let tight = ProgressConstraints::new(Some(10.0), Some(1.0), Some(1.0), Some(1.0)).unwrap();
+        assert_eq!(law.guaranteed_entry(&tight).unwrap(), 0.0);
     }
 }

@@ -7,6 +7,24 @@ use boundless_math::Scalar;
 /// configured derivative limit, including transitions at shared boundaries.
 pub trait MotionLaw: MotionProfileGenerator {
     /**
+     * Opt into reuse of domain bounds, directional answers and profiles for
+     * identical inputs under immutable configuration, including rounded time
+     * and all endpoint derivatives. The default assumes no such guarantee.
+     */
+    fn deterministic(&self) -> bool {
+        false
+    }
+
+    /**
+     * Lower bound on every successful normalized reachable_entry result
+     * throughout this domain, including rounding. Zero disables nonzero
+     * backward independence proofs. This never selects a speed for execution.
+     */
+    fn guaranteed_entry(&self, _constraints: &ProgressConstraints) -> Result<Scalar, ProfileError> {
+        Ok(0.0)
+    }
+
+    /**
      * Promise that every generated segment supplies exactly zero one-sided
      * normalized acceleration at both ends, including moving junctions.
      * This permits explicit zero tangential acceleration requests. The
@@ -63,6 +81,32 @@ pub trait MotionLaw: MotionProfileGenerator {
 
 /// A finite batch strategy chooses one physical velocity per junction.
 pub trait LookAheadStrategy {
+    /**
+     * Optionally construct bounded, private state for one streaming session.
+     * Returning None uses the finite strategy on the mutable window.
+     */
+    fn incremental(
+        &self,
+        _law: &dyn MotionLaw,
+    ) -> Option<Box<dyn super::IncrementalLookAhead + '_>> {
+        None
+    }
+
+    /**
+     * Optional independent proof for a finite strategy, after selection.
+     * The claim covers both velocities of every indicated segment under
+     * every valid extension. Unknown successors may force an exact stop.
+     */
+    fn certified_prefix(
+        &self,
+        _segments: &[PlanningSegment],
+        _caps: &[Scalar],
+        _speeds: &[Scalar],
+        _law: &dyn MotionLaw,
+    ) -> usize {
+        0
+    }
+
     /**
      * Optionally report each strict reduction during selection. The return
      * value must match plan for identical inputs. The default makes no
@@ -125,6 +169,17 @@ impl PlanningSegment {
      */
     pub fn propagation_limit(&self, law: &dyn MotionLaw) -> Result<Scalar, PlanningError> {
         self.physical(law.propagation_limit(&self.constraints)?)
+    }
+
+    /**
+     * Convert the law's uniform lower bound using the same rounding as
+     * actual reachability. An unrepresentable bound proves nothing.
+     */
+    pub fn guaranteed_entry(&self, law: &dyn MotionLaw) -> Scalar {
+        law.guaranteed_entry(&self.constraints)
+            .ok()
+            .and_then(|floor| self.physical(floor).ok())
+            .unwrap_or(0.0)
     }
 
     /**

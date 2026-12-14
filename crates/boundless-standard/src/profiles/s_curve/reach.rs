@@ -22,7 +22,7 @@ impl Limits {
      * Two transitions of length t/2 each admit at least the smaller of
      * Jt²/16 and min(A,B)t/4. Reserve enough to remove v * GRID.
      */
-    fn reserve_time(self, speed: Scalar) -> Scalar {
+    pub(super) fn reserve_time(self, speed: Scalar) -> Scalar {
         let acceleration = self.acceleration.min(self.deceleration);
         (2.0 * GRID)
             .max((32.0 * GRID * speed / self.jerk).cbrt())

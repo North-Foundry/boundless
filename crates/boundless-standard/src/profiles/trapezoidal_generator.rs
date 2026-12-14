@@ -27,6 +27,44 @@ impl MotionProfileGenerator for TrapezoidalProfileGenerator {
 
 impl MotionLaw for TrapezoidalProfileGenerator {
     /**
+     * The unit law has no mutable configuration and returns the same result
+     * for identical constraints and boundary speeds.
+     */
+    fn deterministic(&self) -> bool {
+        true
+    }
+
+    /**
+     * Bound every backward result from below over the propagation domain.
+     * `upper` in `reachable_speed` is at most `grid_cap`; substituting that
+     * cap into the identical `powi(3)` reserve expression bounds its actual
+     * binary64 reserve from above. The resulting second hypot leg is thus a
+     * lower bound for every exit in-domain. `reachable_speed` checks that the
+     * actual hypot result is at least its second leg; this method returns the
+     * second leg directly, clipped to the output cap, without rounding it up.
+     */
+    fn guaranteed_entry(&self, constraints: &ProgressConstraints) -> Result<Scalar, ProfileError> {
+        let (velocity, acceleration, deceleration) = validate_constraints(constraints)?;
+        let grid_cap = grid_limit(deceleration, acceleration, velocity);
+        if grid_cap == 0.0 {
+            return Ok(0.0);
+        }
+
+        // Use the identical shared, explicitly multiplied cube expression as
+        // `reachable_speed`, so overflow or underflow is handled consistently.
+        let reserve_upper = grid_reserve(grid_cap, deceleration);
+        if !reserve_upper.is_finite() || !(0.0..1.0).contains(&reserve_upper) {
+            return Ok(0.0);
+        }
+        let increment = 2.0_f64.sqrt() * deceleration.sqrt();
+        let second_leg = increment * (1.0 - reserve_upper).sqrt();
+        if !second_leg.is_finite() || second_leg < 0.0 {
+            return Ok(0.0);
+        }
+        Ok(second_leg.min(grid_cap))
+    }
+
+    /**
      * Restrict both junctions to the monotone nanosecond-grid envelope.
      */
     fn propagation_limit(&self, constraints: &ProgressConstraints) -> Result<Scalar, ProfileError> {
@@ -124,10 +162,25 @@ fn reachable_speed(
     }
     let increment = 2.0_f64.sqrt() * limit.sqrt();
     let upper = known.hypot(increment).min(grid_cap);
-    let reserve = 2.0 * QUANTUM * upper.powi(3) / limit;
-    Ok(known
-        .hypot(increment * (1.0 - reserve).sqrt())
-        .min(grid_cap))
+    let reserve = grid_reserve(upper, limit);
+    let second_leg = increment * (1.0 - reserve).sqrt();
+    let reachable = known.hypot(second_leg);
+    if !reachable.is_finite() || reachable < second_leg {
+        return Err(ProfileError::NumericalFailure {
+            operation: "trapezoidal reachability hypot lower bound",
+        });
+    }
+    Ok(reachable.min(grid_cap))
+}
+
+/**
+ * Shared monotone reserve expression. The operation order is intentionally
+ * identical wherever the bound is evaluated.
+ */
+fn grid_reserve(speed: Scalar, limit: Scalar) -> Scalar {
+    let square = speed * speed;
+    let cube = square * speed;
+    2.0 * QUANTUM * cube / limit
 }
 
 /**
@@ -222,5 +275,23 @@ mod tests {
         assert_eq!(law.reachable_exit(&constraints, tolerated).unwrap(), 1.0);
         let rejected = Scalar::from_bits(1.0_f64.to_bits() + 9);
         assert!(law.reachable_exit(&constraints, rejected).is_err());
+    }
+
+    /**
+     * The advertised floor is respected throughout the closed propagation
+     * domain, including its zero, interior, and upper-endpoint cases.
+     */
+    #[test]
+    fn guaranteed_entry_is_a_lower_bound_for_every_sampled_domain_exit() {
+        let law = TrapezoidalProfileGenerator;
+        let constraints = constraints(Some(10.0));
+        assert!(law.deterministic());
+        let floor = law.guaranteed_entry(&constraints).unwrap();
+        let cap = law.propagation_limit(&constraints).unwrap();
+        assert!(floor > 0.0);
+        for exit in [0.0, cap * 0.25, cap * 0.5, cap.next_down(), cap] {
+            assert!(exit <= cap);
+            assert!(law.reachable_entry(&constraints, exit).unwrap() >= floor);
+        }
     }
 }

@@ -17,3 +17,6 @@ pub use profiles::{
     TrapezoidalVelocityProfile,
 };
 pub use validation::PositionLimitValidator;
+
+pub mod streaming;
+pub use streaming::{AdaptiveWindow, FixedWindow};

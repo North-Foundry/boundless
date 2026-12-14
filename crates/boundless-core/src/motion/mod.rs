@@ -40,11 +40,12 @@ pub use metric::{MetricError, PathLength, PathMetric, euclidean_linear_length};
 pub use movement_buffer::MovementBuffer;
 pub use path::{Path, validate_path_sample};
 pub use planning::{
-    BlendFallback, BoundaryDiagnostic, CornerAction, CornerDiagnostic, GeometricPlan,
-    JunctionCondition, LookAheadStrategy, MotionBlock, MotionBoundary, MotionFragment, MotionLaw,
-    MotionPlan, MotionPlanner, PathControl, PathPlanner, PathStrategy, PathTolerance,
-    PlanningDiagnostics, PlanningError, PlanningSegment, SegmentDiagnostic, SegmentSource,
-    VelocityReduction,
+    BlendFallback, BoundaryDiagnostic, BoundarySelection, CornerAction, CornerDiagnostic,
+    GeometricPlan, IncrementalLookAhead, JunctionCondition, LookAheadStrategy, LookAheadWindow,
+    MotionBlock, MotionBoundary, MotionFragment, MotionLaw, MotionPlan, MotionPlanner, PathControl,
+    PathPlanner, PathStrategy, PathTolerance, PlanningDiagnostics, PlanningError, PlanningSegment,
+    SegmentDiagnostic, SegmentSource, StreamInput, StreamingConfig, StreamingError,
+    StreamingPolicy, StreamingStats, VelocityReduction, WindowStatus,
 };
 pub use primitive::{
     MotionPrimitive, PrimitiveError, PrimitiveId, PrimitiveResult, PrimitiveStatus,

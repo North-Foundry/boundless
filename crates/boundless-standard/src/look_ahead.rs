@@ -1,12 +1,20 @@
 //! Standard look-ahead strategies and feed-programmed sequence planning.
 
-use boundless_sdk::VelocityReduction;
+use crate::streaming::{IncrementalStops, Propagation};
+use boundless_sdk::{IncrementalLookAhead, VelocityReduction};
 use boundless_sdk::{LookAheadStrategy, MotionLaw, PlanningError, PlanningSegment, Scalar};
 
 /// Assign a full stop to every boundary in a sequence.
 pub struct ExactStopLookAhead;
 
 impl LookAheadStrategy for ExactStopLookAhead {
+    /**
+     * Create independent state for each streaming session.
+     */
+    fn incremental(&self, _law: &dyn MotionLaw) -> Option<Box<dyn IncrementalLookAhead + '_>> {
+        Some(Box::new(IncrementalStops))
+    }
+
     /**
      * Return zero speed at all boundaries after validating the supplied caps.
      */
@@ -25,6 +33,14 @@ impl LookAheadStrategy for ExactStopLookAhead {
 pub struct ForwardBackwardLookAhead;
 
 impl LookAheadStrategy for ForwardBackwardLookAhead {
+    /**
+     * Create independent state for each streaming session.
+     */
+    fn incremental(&self, law: &dyn MotionLaw) -> Option<Box<dyn IncrementalLookAhead + '_>> {
+        law.deterministic()
+            .then(|| Box::<Propagation>::default() as Box<dyn IncrementalLookAhead>)
+    }
+
     /**
      * Compute conservative speeds consistent with each segment's
      * backward entry and forward exit reachability.
