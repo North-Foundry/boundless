@@ -31,5 +31,5 @@ pub use path_planner::{GeometricPlan, PathPlanner};
 mod streaming;
 pub use streaming::{
     BoundarySelection, IncrementalLookAhead, LookAheadWindow, StreamInput, StreamingConfig,
-    StreamingError, StreamingPolicy, StreamingStats, WindowStatus,
+    StreamingError, StreamingPlanner, StreamingPolicy, StreamingStats, WindowStatus,
 };

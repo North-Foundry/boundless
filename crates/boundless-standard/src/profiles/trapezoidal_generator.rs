@@ -37,7 +37,7 @@ impl MotionLaw for TrapezoidalProfileGenerator {
     /**
      * Bound every backward result from below over the propagation domain.
      * `upper` in `reachable_speed` is at most `grid_cap`; substituting that
-     * cap into the identical `powi(3)` reserve expression bounds its actual
+     * cap into the same cubic reserve expression bounds its actual
      * binary64 reserve from above. The resulting second hypot leg is thus a
      * lower bound for every exit in-domain. `reachable_speed` checks that the
      * actual hypot result is at least its second leg; this method returns the

@@ -35,6 +35,9 @@ pub struct WindowStatus {
     pub capacity: usize,
     pub buffered: usize,
     pub unpublished: usize,
+    /// Number of frozen movements at the head of the buffer.
+    pub committed: usize,
+    /// Proven prefix of the mutable window, excluding the frozen head.
     pub certified_prefix: usize,
     /// Exact time left on the existing, fully generated continuation.
     pub remaining: Duration,
@@ -45,7 +48,7 @@ pub struct WindowStatus {
 }
 
 /// A policy selects when to fit a continuation and how far to freeze it.
-/// Exhaustion, starvation and barriers always allow publication.
+/// An exhausted window without executable work, starvation and barriers always allow publication.
 pub trait StreamingPolicy {
     /**
      * Request publication for the current horizon.
@@ -117,6 +120,14 @@ pub struct LookAheadWindow<'window> {
 
 /// Per-session state for a strategy supporting incremental selection.
 pub trait IncrementalLookAhead {
+    /**
+     * Reserve persistent numeric storage before admission. Stateless
+     * strategies need no reservation.
+     */
+    fn prepare(&mut self, _capacity: usize) -> Result<(), StreamingError> {
+        Ok(())
+    }
+
     /**
      * Select exactly the same speeds as finite planning. Set every new
      * boundary and any changed retained values through the checked output.

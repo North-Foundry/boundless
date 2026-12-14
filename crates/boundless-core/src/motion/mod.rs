@@ -45,7 +45,7 @@ pub use planning::{
     MotionBlock, MotionBoundary, MotionFragment, MotionLaw, MotionPlan, MotionPlanner, PathControl,
     PathPlanner, PathStrategy, PathTolerance, PlanningDiagnostics, PlanningError, PlanningSegment,
     SegmentDiagnostic, SegmentSource, StreamInput, StreamingConfig, StreamingError,
-    StreamingPolicy, StreamingStats, VelocityReduction, WindowStatus,
+    StreamingPlanner, StreamingPolicy, StreamingStats, VelocityReduction, WindowStatus,
 };
 pub use primitive::{
     MotionPrimitive, PrimitiveError, PrimitiveId, PrimitiveResult, PrimitiveStatus,

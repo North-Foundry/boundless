@@ -30,10 +30,12 @@ impl StreamingPolicy for AdaptiveWindow {
      * Start promptly, then coalesce input while sufficient motion is ready.
      */
     fn publish(&self, status: WindowStatus) -> bool {
+        let published = status.buffered.saturating_sub(status.unpublished);
         status.remaining <= self.commit_horizon
+            || (status.buffered == status.capacity && status.unpublished >= published)
             || (status.remaining < self.target_horizon
-                && (status.certified_prefix > status.buffered - status.unpublished
-                    || status.additional_seconds + status.remaining.as_secs_f64()
+                && (status.certified_prefix > published.saturating_sub(status.committed)
+                    || status.additional_seconds + self.commit_horizon.as_secs_f64()
                         >= self.target_horizon.as_secs_f64()))
     }
 

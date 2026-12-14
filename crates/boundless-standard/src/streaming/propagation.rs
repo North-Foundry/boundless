@@ -44,6 +44,15 @@ pub(crate) struct Propagation {
 
 impl IncrementalLookAhead for Propagation {
     /**
+     * Keep all directional state in one preallocated ring.
+     */
+    fn prepare(&mut self, capacity: usize) -> Result<(), boundless_sdk::StreamingError> {
+        self.entries
+            .try_reserve_exact(capacity)
+            .map_err(|_| boundless_sdk::StreamingError::Capacity)
+    }
+
+    /**
      * An append replaces the old terminal zero. Stop the reverse sweep
      * only after all new entries and the former terminal have been visited.
      * A newly pinned head is a separate dependency even on early exit.
@@ -105,12 +114,19 @@ impl IncrementalLookAhead for Propagation {
             }
         }
         if first > 0 && (window.removed > 0 || head_changed) {
-            let exit = self.entries.get(1).map_or(0.0, |next| next.backward);
-            self.entries[0].backward = self.entries[0]
-                .cap
-                .min(window.segments[0].reachable_entry(law, exit)?);
+            // An unchanged selected speed already lies below the old
+            // backward bound. Clipping it to the new pin is exact. A higher
+            // pin may instead require the previously clipped law result.
             visits += 1;
-            calls += 1;
+            if self.entries[0].cap <= self.entries[0].backward {
+                self.entries[0].backward = self.entries[0].cap;
+            } else {
+                let exit = self.entries.get(1).map_or(0.0, |next| next.backward);
+                self.entries[0].backward = self.entries[0]
+                    .cap
+                    .min(window.segments[0].reachable_entry(law, exit)?);
+                calls += 1;
+            }
         }
         if self.entries[0].backward != pin {
             return Err(PlanningError::UnreachableBoundary {
@@ -121,7 +137,11 @@ impl IncrementalLookAhead for Propagation {
         output.set(0, pin)?;
         // Entry i depends on the forward output at i-1. A pin change may
         // travel right independently of a dirty suffix after a failed fit.
-        let suffix = first.saturating_sub(1);
+        let suffix = if first == count {
+            count
+        } else {
+            first.saturating_sub(1)
+        };
         let mut index = if head_changed { 0 } else { suffix };
         while index < count {
             let entry = output.speeds()[index];
