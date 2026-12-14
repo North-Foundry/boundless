@@ -232,6 +232,9 @@ fn halt_boundary_and_repeated_calls() {
     let repeated_run = vm.run(10).unwrap();
     assert_eq!(repeated_run.executed_instructions, 0);
     assert_eq!(repeated_run.reason, StopReason::Halted);
+    let repeated_zero = vm.run(0).unwrap();
+    assert_eq!(repeated_zero.executed_instructions, 0);
+    assert_eq!(repeated_zero.reason, StopReason::Halted);
     assert_eq!(vm.step().unwrap(), boundless_vm::StepOutcome::Halted);
     assert_eq!(vm.program_counter(), pc);
     assert_eq!(vm.status(), VmStatus::Halted);
@@ -289,4 +292,94 @@ fn reset_works_from_every_state() {
     assert!(faulted.step().is_err());
     faulted.reset();
     assert_reset_state(&faulted, faulting.as_ref(), config);
+}
+
+/**
+ * Verifies resetting a halted VM allows deterministic repeated execution.
+ */
+#[test]
+fn reset_allows_program_reuse_with_identical_results() {
+    let mut vm = machine(
+        program(
+            vec![
+                Instruction::PushConstant(0),
+                Instruction::StoreLocal(0),
+                Instruction::PushConstant(1),
+                Instruction::JumpIfFalse(5),
+                Instruction::StoreLocal(0),
+                Instruction::LoadLocal(0),
+                Instruction::StoreLocal(1),
+                Instruction::Halt,
+            ],
+            vec![Value::Integer(10), Value::Bool(false)],
+            2,
+        ),
+        config(2, 2),
+    );
+
+    let first = vm.run(100).unwrap();
+    assert_eq!(first.executed_instructions, 7);
+    assert_eq!(first.reason, StopReason::Halted);
+    let expected = (
+        vm.program_counter(),
+        vm.status(),
+        vm.stack().to_vec(),
+        vm.locals().to_vec(),
+    );
+    assert_eq!(expected.0, 7);
+    assert_eq!(
+        expected.3,
+        vec![Some(Value::Integer(10)), Some(Value::Integer(10))]
+    );
+
+    vm.reset();
+    assert_eq!(vm.status(), VmStatus::Ready);
+    assert_eq!(vm.program_counter(), 0);
+    assert!(vm.stack().is_empty());
+    assert_eq!(vm.locals(), &[None, None]);
+
+    let second = vm.run(100).unwrap();
+    assert_eq!(second, first);
+    assert_eq!(
+        (
+            vm.program_counter(),
+            vm.status(),
+            vm.stack().to_vec(),
+            vm.locals().to_vec(),
+        ),
+        expected
+    );
+}
+
+/**
+ * Verifies resetting after a fault clears state and repeats the deterministic error.
+ */
+#[test]
+fn reset_after_fault_repeats_deterministic_error() {
+    let mut vm = machine(
+        program(
+            vec![Instruction::LoadLocal(0), Instruction::Halt],
+            Vec::new(),
+            1,
+        ),
+        config(1, 1),
+    );
+
+    let first = vm.run(10).unwrap_err();
+    assert_eq!(
+        first,
+        boundless_vm::VmError::UninitializedLocal {
+            program_counter: 0,
+            local_index: 0,
+        }
+    );
+    vm.reset();
+    assert_eq!(vm.status(), VmStatus::Ready);
+    assert_eq!(vm.program_counter(), 0);
+    assert!(vm.stack().is_empty());
+
+    let second = vm.run(10).unwrap_err();
+    assert_eq!(second, first);
+    assert_eq!(vm.status(), VmStatus::Faulted);
+    assert_eq!(vm.program_counter(), 0);
 }

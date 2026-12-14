@@ -92,6 +92,17 @@ fn execution_strategies_converge() {
         }
     }
     assert_eq!(snapshot(&varying), expected);
+
+    let mut mixed = machine(strategy_program(), config);
+    for _ in 0..100 {
+        if mixed.step().unwrap() == StepOutcome::Halted {
+            break;
+        }
+        if mixed.run(2).unwrap().reason == StopReason::Halted {
+            break;
+        }
+    }
+    assert_eq!(snapshot(&mixed), expected);
 }
 
 /**

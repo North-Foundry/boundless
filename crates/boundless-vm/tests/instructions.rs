@@ -129,41 +129,35 @@ fn halt_preserves_program_counter_and_stack() {
  */
 #[test]
 fn floating_point_values_are_transported_unchanged() {
-    let constants = vec![
-        Value::Float(0.0),
-        Value::Float(f64::INFINITY),
-        Value::Float(f64::NEG_INFINITY),
-        Value::Float(f64::NAN),
-        Value::Float(-0.0),
+    let raw_values = [
+        1.25_f64,
+        f64::INFINITY,
+        f64::NEG_INFINITY,
+        f64::from_bits(0x7ff8_0000_0000_1234),
+        -0.0,
     ];
+    let expected_bits = raw_values.map(|value| value.to_bits());
+    let constants = raw_values.into_iter().map(Value::Float).collect();
+    let mut instructions = Vec::with_capacity(raw_values.len() + 1);
+    for index in 0..raw_values.len() {
+        instructions.push(Instruction::PushConstant(
+            u32::try_from(index).expect("test index fits u32"),
+        ));
+    }
+    instructions.push(Instruction::Halt);
     let mut vm = machine(
-        program(
-            vec![
-                Instruction::PushConstant(0),
-                Instruction::PushConstant(1),
-                Instruction::PushConstant(2),
-                Instruction::PushConstant(3),
-                Instruction::PushConstant(4),
-                Instruction::Halt,
-            ],
-            constants,
-            0,
-        ),
-        config(5, 0),
+        program(instructions, constants, 0),
+        config(raw_values.len(), 0),
     );
 
     vm.run(6).unwrap();
 
     let values = vm.stack();
-    assert!(matches!(values[0], Value::Float(value) if value == 0.0));
-    assert!(matches!(values[1], Value::Float(value) if value == f64::INFINITY));
-    assert!(matches!(values[2], Value::Float(value) if value == f64::NEG_INFINITY));
-    assert!(matches!(
-        values[3],
-        Value::Float(value) if value.to_bits() == f64::NAN.to_bits()
-    ));
-    assert!(matches!(
-        values[4],
-        Value::Float(value) if value.is_sign_negative() && value == 0.0
-    ));
+    assert_eq!(values.len(), raw_values.len());
+    for (value, expected_bits) in values.iter().zip(expected_bits) {
+        let Value::Float(actual) = *value else {
+            panic!("expected floating-point value");
+        };
+        assert_eq!(actual.to_bits(), expected_bits);
+    }
 }

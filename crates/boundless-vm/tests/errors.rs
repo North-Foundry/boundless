@@ -154,6 +154,12 @@ fn execution_after_fault_is_rejected() {
         })
     );
     assert_eq!(
+        vm.run(0),
+        Err(VmError::InvalidExecutionState {
+            status: VmStatus::Faulted,
+        })
+    );
+    assert_eq!(
         vm.run(1),
         Err(VmError::InvalidExecutionState {
             status: VmStatus::Faulted,
@@ -199,4 +205,144 @@ fn fault_preserves_previously_completed_instructions() {
     assert_eq!(vm.stack(), &[Value::Integer(9)]);
     assert_eq!(vm.program_counter(), 3);
     assert_eq!(vm.status(), VmStatus::Faulted);
+}
+
+/**
+ * Verifies a single `run` call reports stack underflow after committing earlier work.
+ */
+#[test]
+fn run_reports_stack_underflow_and_preserves_prior_work() {
+    let mut vm = machine(
+        program(
+            vec![
+                Instruction::PushConstant(0),
+                Instruction::StoreLocal(0),
+                Instruction::StoreLocal(1),
+                Instruction::PushConstant(0),
+                Instruction::Halt,
+            ],
+            vec![Value::Integer(50)],
+            2,
+        ),
+        config(1, 2),
+    );
+
+    assert_eq!(
+        vm.run(10),
+        Err(VmError::StackUnderflow { program_counter: 2 })
+    );
+    assert_eq!(vm.status(), VmStatus::Faulted);
+    assert_eq!(vm.program_counter(), 2);
+    assert!(vm.stack().is_empty());
+    assert_eq!(vm.locals(), &[Some(Value::Integer(50)), None]);
+}
+
+/**
+ * Verifies a single `run` call reports stack overflow and preserves the operand.
+ */
+#[test]
+fn run_reports_stack_overflow_and_preserves_prior_work() {
+    let mut vm = machine(
+        program(
+            vec![
+                Instruction::PushConstant(0),
+                Instruction::PushConstant(0),
+                Instruction::Halt,
+            ],
+            vec![Value::Integer(7)],
+            0,
+        ),
+        config(1, 0),
+    );
+
+    assert_eq!(
+        vm.run(10),
+        Err(VmError::StackOverflow {
+            program_counter: 1,
+            max_stack_depth: 1,
+        })
+    );
+    assert_eq!(vm.status(), VmStatus::Faulted);
+    assert_eq!(vm.program_counter(), 1);
+    assert_eq!(vm.stack(), &[Value::Integer(7)]);
+}
+
+/**
+ * Verify a single `run` call rejects an invalid condition while preserving data.
+ */
+fn assert_run_rejects_condition(condition: Value, expected: ValueKind) {
+    let mut vm = machine(
+        program(
+            vec![
+                Instruction::PushConstant(0),
+                Instruction::StoreLocal(0),
+                Instruction::PushConstant(1),
+                Instruction::JumpIfFalse(4),
+                Instruction::Halt,
+            ],
+            vec![Value::Integer(5), condition],
+            1,
+        ),
+        config(2, 1),
+    );
+
+    assert_eq!(
+        vm.run(10),
+        Err(VmError::InvalidConditionType {
+            program_counter: 3,
+            actual: expected,
+        })
+    );
+    assert_eq!(vm.status(), VmStatus::Faulted);
+    assert_eq!(vm.program_counter(), 3);
+    assert_eq!(vm.stack(), &[condition]);
+    assert_eq!(vm.locals(), &[Some(Value::Integer(5))]);
+}
+
+/**
+ * Verifies `run` rejects an integer condition without implicit conversion.
+ */
+#[test]
+fn run_reports_invalid_integer_condition() {
+    assert_run_rejects_condition(Value::Integer(1), ValueKind::Integer);
+}
+
+/**
+ * Verifies `run` rejects a floating-point condition without implicit conversion.
+ */
+#[test]
+fn run_reports_invalid_float_condition() {
+    assert_run_rejects_condition(Value::Float(1.0), ValueKind::Float);
+}
+
+/**
+ * Verifies a single `run` call reports an uninitialized local after prior work.
+ */
+#[test]
+fn run_reports_uninitialized_local_and_preserves_prior_work() {
+    let mut vm = machine(
+        program(
+            vec![
+                Instruction::PushConstant(0),
+                Instruction::StoreLocal(0),
+                Instruction::LoadLocal(1),
+                Instruction::Halt,
+            ],
+            vec![Value::Integer(9)],
+            2,
+        ),
+        config(1, 2),
+    );
+
+    assert_eq!(
+        vm.run(10),
+        Err(VmError::UninitializedLocal {
+            program_counter: 2,
+            local_index: 1,
+        })
+    );
+    assert_eq!(vm.status(), VmStatus::Faulted);
+    assert_eq!(vm.program_counter(), 2);
+    assert!(vm.stack().is_empty());
+    assert_eq!(vm.locals(), &[Some(Value::Integer(9)), None]);
 }

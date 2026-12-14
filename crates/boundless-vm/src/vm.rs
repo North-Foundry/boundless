@@ -110,8 +110,10 @@ impl VirtualMachine {
     /**
      * Execute no more than the supplied instruction budget.
      *
-     * Execution stops immediately after the budget is consumed, after `Halt`
-     * executes, or after an error. A halted VM returns
+     * The budget bounds instruction count, not elapsed wall-clock time. `Halt`
+     * counts as one instruction when first executed. Execution stops
+     * immediately after the budget is consumed, after `Halt` executes, or after
+     * an error. A halted VM returns
      * [`StopReason::Halted`] with zero executed instructions. A faulted VM
      * returns [`VmError::InvalidExecutionState`]. A zero budget leaves ready or
      * suspended execution state unchanged.
@@ -134,18 +136,26 @@ impl VirtualMachine {
 
         let mut executed_instructions = 0;
         while executed_instructions < instruction_budget {
-            match self.step()? {
-                StepOutcome::Advanced => executed_instructions += 1,
-                StepOutcome::Halted => {
+            match self.execute_current_instruction() {
+                Ok(StepOutcome::Advanced) => executed_instructions += 1,
+                Ok(StepOutcome::Halted) => {
                     executed_instructions += 1;
+                    self.status = VmStatus::Halted;
                     return Ok(RunOutcome {
                         executed_instructions,
                         reason: StopReason::Halted,
                     });
                 }
+                Err(error) => {
+                    self.status = VmStatus::Faulted;
+                    return Err(error);
+                }
             }
         }
 
+        if executed_instructions > 0 {
+            self.status = VmStatus::Suspended;
+        }
         Ok(RunOutcome {
             executed_instructions,
             reason: StopReason::BudgetExhausted,
@@ -172,6 +182,9 @@ impl VirtualMachine {
 
     /**
      * Return the index of the next instruction to execute.
+     *
+     * After successful termination, the program counter points at `Halt`. After
+     * a fault, it points at the instruction that failed.
      */
     pub fn program_counter(&self) -> usize {
         self.program_counter
@@ -209,7 +222,6 @@ impl VirtualMachine {
      * Execute the instruction addressed by the current program counter.
      */
     fn execute_current_instruction(&mut self) -> Result<StepOutcome, VmError> {
-        let instruction_count = self.program.instructions().len();
         let Some(instruction) = self
             .program
             .instructions()
@@ -218,7 +230,7 @@ impl VirtualMachine {
         else {
             return Err(VmError::InvalidProgramCounter {
                 program_counter: self.program_counter,
-                instruction_count,
+                instruction_count: self.program.instructions().len(),
             });
         };
 
@@ -236,8 +248,10 @@ impl VirtualMachine {
                     });
                 }
                 let constant_count = self.program.constants().len();
-                let Some(value) = checked_index(constant_index, constant_count)
-                    .and_then(|index| self.program.constants().get(index).copied())
+                let Some(value) = usize::try_from(constant_index)
+                    .ok()
+                    .and_then(|index| self.program.constants().get(index))
+                    .copied()
                 else {
                     return Err(VmError::InvalidConstantReference {
                         program_counter: self.program_counter,
@@ -252,14 +266,17 @@ impl VirtualMachine {
             }
             Instruction::LoadLocal(local_index) => {
                 let local_count = self.locals.len();
-                let Some(index) = checked_index(local_index, local_count) else {
+                let Some(local) = usize::try_from(local_index)
+                    .ok()
+                    .and_then(|index| self.locals.get(index))
+                else {
                     return Err(VmError::InvalidLocalReference {
                         program_counter: self.program_counter,
                         local_index,
                         local_count,
                     });
                 };
-                let Some(value) = self.locals.get(index).copied().flatten() else {
+                let Some(value) = *local else {
                     return Err(VmError::UninitializedLocal {
                         program_counter: self.program_counter,
                         local_index,
@@ -283,21 +300,20 @@ impl VirtualMachine {
                     });
                 }
                 let local_count = self.locals.len();
-                let Some(index) = checked_index(local_index, local_count) else {
+                let Some(local) = usize::try_from(local_index)
+                    .ok()
+                    .and_then(|index| self.locals.get_mut(index))
+                else {
                     return Err(VmError::InvalidLocalReference {
                         program_counter: self.program_counter,
                         local_index,
                         local_count,
                     });
                 };
-                let next = self.next_program_counter()?;
-                let Some(local) = self.locals.get_mut(index) else {
-                    return Err(VmError::InvalidLocalReference {
-                        program_counter: self.program_counter,
-                        local_index,
-                        local_count,
-                    });
-                };
+                let next = checked_next_program_counter(
+                    self.program_counter,
+                    self.program.instructions().len(),
+                )?;
                 let Some(value) = self.stack.pop() else {
                     return Err(VmError::StackUnderflow {
                         program_counter: self.program_counter,
@@ -326,11 +342,10 @@ impl VirtualMachine {
                         });
                     }
                 };
-                let target = self.jump_target(target_index)?;
                 let next = if condition {
                     self.next_program_counter()?
                 } else {
-                    target
+                    self.jump_target(target_index)?
                 };
                 let _ = self.stack.pop();
                 self.program_counter = next;
@@ -346,7 +361,7 @@ impl VirtualMachine {
     fn next_program_counter(&self) -> Result<usize, VmError> {
         self.program_counter
             .checked_add(1)
-            .ok_or(VmError::InvalidProgramCounter {
+            .ok_or_else(|| VmError::InvalidProgramCounter {
                 program_counter: self.program_counter,
                 instruction_count: self.program.instructions().len(),
             })
@@ -357,19 +372,30 @@ impl VirtualMachine {
      */
     fn jump_target(&self, target_index: u32) -> Result<usize, VmError> {
         let instruction_count = self.program.instructions().len();
-        checked_index(target_index, instruction_count).ok_or(VmError::InvalidJumpTarget {
-            program_counter: self.program_counter,
-            target_index,
-            instruction_count,
-        })
+        usize::try_from(target_index)
+            .ok()
+            .filter(|index| *index < instruction_count)
+            .ok_or(VmError::InvalidJumpTarget {
+                program_counter: self.program_counter,
+                target_index,
+                instruction_count,
+            })
     }
 }
 
 /**
- * Convert a bytecode index to a storage index without truncation.
+ * Advance a program counter with an explicit overflow error.
  */
-fn checked_index(index: u32, length: usize) -> Option<usize> {
-    usize::try_from(index).ok().filter(|index| *index < length)
+fn checked_next_program_counter(
+    program_counter: usize,
+    instruction_count: usize,
+) -> Result<usize, VmError> {
+    program_counter
+        .checked_add(1)
+        .ok_or(VmError::InvalidProgramCounter {
+            program_counter,
+            instruction_count,
+        })
 }
 
 /**

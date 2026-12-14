@@ -10,9 +10,9 @@ pub enum StepOutcome {
 /// Why a bounded execution call returned.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum StopReason {
-    /// The instruction budget was consumed before termination.
+    /// The instruction budget was consumed before termination, including a zero budget.
     BudgetExhausted,
-    /// `Halt` executed during this call.
+    /// The VM was already halted or `Halt` executed during this call.
     Halted,
 }
 

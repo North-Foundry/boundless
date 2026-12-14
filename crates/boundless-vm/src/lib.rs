@@ -32,9 +32,11 @@
 //!
 //! [`VirtualMachine::step`] executes at most one instruction.
 //! [`VirtualMachine::run`] executes at most an explicit instruction budget and
-//! returns when the budget is exhausted or `Halt` executes. Execution contexts
-//! survive across calls, so a suspended VM resumes at its current program
-//! counter with its existing stack and locals.
+//! returns when the budget is exhausted or `Halt` executes. `Halt` counts as
+//! one executed instruction. Budgets bound instruction counts rather than
+//! elapsed wall-clock time. Execution contexts survive across calls, so a
+//! suspended VM resumes at its current program counter with its existing stack
+//! and locals.
 //!
 //! # Execution states
 //!
@@ -61,8 +63,14 @@
 //!
 //! Bounded calls and preserved execution context are the mechanisms a future
 //! runtime can use to interleave VM execution with downstream capacity. This
-//! crate does not produce operations, implement backpressure, or integrate with
-//! a planner or motion kernel.
+//! crate does not currently implement streaming execution, operation
+//! production, downstream queues, backpressure, or integration with a planner
+//! or motion kernel.
+//!
+//! After successful initialization, normal instruction execution and reset do
+//! not allocate because stack and local capacities are reserved up front. This
+//! allocation behavior does not imply hard real-time or wall-clock deadline
+//! guarantees.
 //!
 //! # Example
 //!
