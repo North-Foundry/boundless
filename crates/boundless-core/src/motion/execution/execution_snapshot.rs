@@ -1,4 +1,4 @@
-use std::time::Duration;
+use std::{borrow::Cow, time::Duration};
 
 use boundless_math::Scalar;
 
@@ -17,7 +17,7 @@ pub struct ExecutionSnapshot {
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct ActiveSnapshot {
     pub(super) identifier: PrimitiveId,
-    pub(super) name: String,
+    pub(super) name: Cow<'static, str>,
     pub(super) elapsed_time: Duration,
     pub(super) diagnostics: MotionDiagnostics,
 }
@@ -55,7 +55,7 @@ impl ExecutionSnapshot {
      * Return the name captured on activation, if a primitive is active.
      */
     pub fn active_primitive_name(&self) -> Option<&str> {
-        self.active.as_ref().map(|active| active.name.as_str())
+        self.active.as_ref().map(|active| active.name.as_ref())
     }
 
     /**

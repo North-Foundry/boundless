@@ -1,4 +1,4 @@
-use std::time::Duration;
+use std::{borrow::Cow, time::Duration};
 
 use crate::{
     ExecutionContext, Position, PrimitiveError, PrimitiveStatus, ProposedMotion, ValidationContext,
@@ -26,7 +26,7 @@ impl<'execution> ActivePrimitive<'execution> {
     /**
      * Activate queued work with its captured name and a fresh elapsed time.
      */
-    pub(super) fn new(queued: QueuedPrimitive<'execution>, name: String) -> Self {
+    pub(super) fn new(queued: QueuedPrimitive<'execution>, name: Cow<'static, str>) -> Self {
         Self {
             snapshot: ActiveSnapshot {
                 identifier: queued.identifier,

@@ -1,4 +1,4 @@
-use std::{collections::VecDeque, time::Duration};
+use std::{borrow::Cow, collections::VecDeque, time::Duration};
 
 use boundless_math::Scalar;
 use thiserror::Error;
@@ -123,7 +123,7 @@ impl PreparedStep<'_> {
      * Borrow the name captured during preparation.
      */
     pub fn active_primitive_name(&self) -> Option<&str> {
-        self.active.map(|active| active.name.as_str())
+        self.active.map(|active| active.name.as_ref())
     }
     /**
      * Read active logical elapsed time.
@@ -183,7 +183,7 @@ impl PreparedStep<'_> {
 
 pub(super) struct Workspace<'execution> {
     pub capacities: ExecutionCapacities,
-    pub names: VecDeque<String>,
+    pub names: VecDeque<Cow<'static, str>>,
     pub events: Vec<PreparedEvent>,
     pub positions: Vec<Position>,
     pub retired: Vec<ActivePrimitive<'execution>>,

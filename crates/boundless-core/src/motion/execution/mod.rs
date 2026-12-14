@@ -9,6 +9,9 @@ mod motion_diagnostics;
 mod motion_executor;
 mod motion_executor_builder;
 mod primitive_queue;
+mod stream_primitive;
+#[cfg(test)]
+mod stream_tests;
 
 pub use error::ExecutionError;
 pub use execution_context::ExecutionContext;

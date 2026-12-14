@@ -1,15 +1,15 @@
-use std::time::Duration;
+use std::{borrow::Cow, rc::Rc, time::Duration};
 
 use crate::{
     ExecutionContext, ExecutionError, ExecutionEvent, ExecutionSnapshot, ExecutionState,
     ExecutionStep, MotionExecutorBuilder, MotionFault, MotionPrimitive, Position, PrimitiveError,
-    PrimitiveId, PrimitiveStatus, ValidationPipeline,
+    PrimitiveId, PrimitiveStatus, StreamingError, TimedMovement, ValidationPipeline,
 };
 
 use super::{
     ExecutionCapacities, PreparationError, PreparedEvent, PreparedOutcome, PreparedStep,
     active_primitive::ActivePrimitive, prepared::Workspace, primitive_queue::PrimitiveQueue,
-    proposal_storage::ProposalStorage,
+    proposal_storage::ProposalStorage, stream_primitive::StreamPrimitive,
 };
 
 const MAX_ZERO_TIME_COMPLETIONS_PER_TICK: usize = 1024;
@@ -122,6 +122,71 @@ impl<'execution> MotionExecutor<'execution> {
     }
 
     /**
+     * Borrow the stream's last committed command.
+     */
+    pub(crate) fn stream_position(&self) -> &Position {
+        &self.position
+    }
+
+    /**
+     * Read the stream's last committed logical time.
+     */
+    pub(crate) fn stream_time(&self) -> Duration {
+        self.execution_time
+    }
+
+    /**
+     * Read the active stream primitive's identity, including while paused.
+     */
+    pub(crate) fn stream_active(&self) -> Option<PrimitiveId> {
+        self.active.as_ref().map(|active| active.queued.identifier)
+    }
+
+    /**
+     * Publish a validated suffix for the exclusive stream owner between ticks.
+     * The owner checks plan generation, commitment, source, and motion continuity.
+     * Return identities for newly inserted movements in queue order.
+     */
+    pub(crate) fn stream_replace(
+        &mut self,
+        expected_active: Option<PrimitiveId>,
+        expected_pending: usize,
+        retain_pending: usize,
+        movements: Vec<Rc<TimedMovement>>,
+    ) -> Result<Vec<PrimitiveId>, StreamingError> {
+        if self.stream_active() != expected_active
+            || self.pending_count() != expected_pending
+            || retain_pending > expected_pending
+        {
+            return Err(StreamingError::Stale);
+        }
+        if self.state == ExecutionState::Faulted {
+            return Err(PreparationError::InvalidState(self.state).into());
+        }
+        let workspace = self
+            .prepared
+            .as_mut()
+            .ok_or(PreparationError::NotPrepared)?;
+        debug_assert_eq!(workspace.names.len(), expected_pending);
+        let removed_count = expected_pending - retain_pending;
+        workspace
+            .names
+            .try_reserve(movements.len().saturating_sub(removed_count))
+            .map_err(|_| StreamingError::Capacity)?;
+
+        let (identifiers, displaced) = self
+            .queue
+            .replace_stream_suffix(retain_pending, movements)?;
+        workspace.names.truncate(retain_pending);
+        workspace.names.extend(std::iter::repeat_n(
+            Cow::Borrowed(StreamPrimitive::NAME),
+            identifiers.len(),
+        ));
+        drop(displaced);
+        Ok(identifiers)
+    }
+
+    /**
      * Enable activation from idle or completed state. Lifecycle calls begin on the next tick.
      */
     pub fn start(&mut self) -> Result<(), ExecutionError> {
@@ -229,7 +294,7 @@ impl<'execution> MotionExecutor<'execution> {
         names.extend(
             self.queue
                 .entries()
-                .map(|entry| entry.primitive.name().to_owned()),
+                .map(|entry| Cow::Owned(entry.primitive.name().to_owned())),
         );
         let mut events = Vec::new();
         let mut retired = Vec::new();
@@ -378,7 +443,7 @@ impl<'execution> MotionExecutor<'execution> {
                             execution_time,
                             name: name.clone(),
                         });
-                        name
+                        Cow::Owned(name)
                     };
                     let mut active = ActivePrimitive::new(queued, name);
                     let context = ExecutionContext::for_lifecycle(

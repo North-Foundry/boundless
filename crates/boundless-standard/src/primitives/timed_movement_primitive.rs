@@ -97,15 +97,6 @@ impl MotionPrimitive for TimedMovementPrimitive<'_> {
         context: &mut ExecutionContext<'_>,
         available_time: Duration,
     ) -> Result<PrimitiveResult, PrimitiveError> {
-        let duration = self.movement().duration();
-        let remaining = duration - self.elapsed;
-        let consumed = available_time.min(remaining);
-        self.elapsed += consumed;
-        context.command_movement(self.movement(), self.elapsed)?;
-        Ok(if self.elapsed == duration {
-            PrimitiveResult::completed(consumed)
-        } else {
-            PrimitiveResult::running(consumed)
-        })
+        context.advance_movement(self.movement.get(), &mut self.elapsed, available_time)
     }
 }

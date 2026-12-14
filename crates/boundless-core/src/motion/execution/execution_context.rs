@@ -4,7 +4,7 @@ use boundless_math::Scalar;
 
 use crate::{
     AxisSpace, CommandedVelocity, MotionDiagnostics, MotionError, Position, PrimitiveError,
-    TimedMovement,
+    PrimitiveResult, TimedMovement,
 };
 
 use super::proposal_storage::ProposalStorage;
@@ -136,13 +136,13 @@ impl<'state> ExecutionContext<'state> {
      */
     pub fn check_movement_start(&self, movement: &TimedMovement) -> Result<(), PrimitiveError> {
         if !self.axis_space().is_compatible(movement.axis_space()) {
-            return Err(self.movement_start_error(
+            return Err(self.movement_error(
                 "boundless.motion.incompatible_axis_space",
                 "the timed movement uses an incompatible axis space",
             ));
         }
         if self.commanded_position() != movement.start() {
-            return Err(self.movement_start_error(
+            return Err(self.movement_error(
                 "boundless.motion.discontinuous_path",
                 "the timed movement start must match the current commanded position",
             ));
@@ -153,7 +153,7 @@ impl<'state> ExecutionContext<'state> {
     /**
      * Use the compact prepared error only when the callback is in a prepared invocation.
      */
-    fn movement_start_error(&self, code: &'static str, message: &'static str) -> PrimitiveError {
+    fn movement_error(&self, code: &'static str, message: &'static str) -> PrimitiveError {
         if self.is_prepared() {
             PrimitiveError::prepared(code, "primitive", message)
         } else {
@@ -194,6 +194,34 @@ impl<'state> ExecutionContext<'state> {
      */
     pub fn command_positions_ref(&mut self, positions: &[Position]) -> Result<(), PrimitiveError> {
         self.stage_borrowed(positions, || PositionProposal::Chain(positions.to_vec()))
+    }
+
+    /**
+     * Advance a timed movement by up to the supplied budget and submit its sample.
+     * Initialize elapsed time to zero and keep it with the active movement.
+     */
+    #[inline]
+    pub fn advance_movement(
+        &mut self,
+        movement: &TimedMovement,
+        elapsed: &mut Duration,
+        budget: Duration,
+    ) -> Result<PrimitiveResult, PrimitiveError> {
+        let duration = movement.duration();
+        let remaining = duration.checked_sub(*elapsed).ok_or_else(|| {
+            self.latch(self.movement_error(
+                "boundless.motion.interpolation_failed",
+                "elapsed time exceeds the timed movement duration",
+            ))
+        })?;
+        let consumed = budget.min(remaining);
+        *elapsed += consumed;
+        self.command_movement(movement, *elapsed)?;
+        Ok(if *elapsed == duration {
+            PrimitiveResult::completed(consumed)
+        } else {
+            PrimitiveResult::running(consumed)
+        })
     }
 
     /**
