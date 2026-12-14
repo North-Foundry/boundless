@@ -5,6 +5,7 @@
 | Crate | Responsibility | Dependencies |
 | --- | --- | --- |
 | `boundless-math` | Scalar, dynamic-dimensional vectors and points, fixed-size three-dimensional rigid mathematics, dense matrices, and extensible dense least-squares solvers. Independent of motion concepts. | No Boundless dependencies |
+| `boundless-bytecode` | Domain-independent typed values, instructions, immutable validated programs, and checked program construction. Defines an in-memory compiler target without execution or binary encoding. | `thiserror` |
 | `boundless-kinematics` | Generic mechanical links, joints, frames, actuators, transmissions, constraints, graph compilation, forward evaluation, tasks, numerical Jacobians, bounded inverse solving with configurable mathematical solvers, and reference machine builders. Independent of the motion kernel. | `boundless-math` |
 | `boundless-core` | Axis model, path geometry and contracts, temporal motion profiles, profile generation and sample validation, motion programming and constrained planning, per-axis kinematic limits and normalized projection, behavioral execution, validation contracts and typed limits, temporal interpolation, analytical kinematics, and the shared Euclidean linear-length measurement. | `boundless-math` |
 | `boundless-sdk` | Public extension API, deliberate re-exports, prelude, profile and kinematic contracts, execution, validation, diagnostics, and reusable geometry toolkits. | `boundless-math`, `boundless-core` |

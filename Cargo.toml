@@ -3,6 +3,7 @@ members = [
     "crates/boundless-math",
     "crates/boundless-kinematics",
     "crates/boundless-core",
+    "crates/boundless-bytecode",
     "crates/boundless-standard",
     "crates/boundless-sim",
     "crates/boundless-sdk",
@@ -20,6 +21,7 @@ authors = ["North Foundry"]
 boundless-sdk = { path = "crates/boundless-sdk" }
 boundless-sim = { path = "crates/boundless-sim" }
 boundless-core = { path = "crates/boundless-core" }
+boundless-bytecode = { path = "crates/boundless-bytecode" }
 boundless-standard = { path = "crates/boundless-standard" }
 boundless-math = { path = "crates/boundless-math" }
 boundless-kinematics = { path = "crates/boundless-kinematics" }

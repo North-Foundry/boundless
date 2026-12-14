@@ -16,6 +16,13 @@ blocks into a bounded window and replaces future motion between ticks.
 
 An independent `boundless-kinematics` crate provides generic mechanical graphs, joint models, frames, transmissions, constraints, forward frame evaluation, tasks, numerical Jacobians, bounded inverse solving, and reference bed-slinger and XYZC builders. Its mathematical least-squares implementation is selectable among normal-equations Cholesky, Householder QR and SVD. It depends only on `boundless-math` and is not wired into motion execution, simulation, G-code, or hardware.
 
+An independent `boundless-bytecode` crate defines the typed in-memory target
+for compiled programs: boolean, integer and floating-point constants, a small
+absolute-index instruction set, a consuming builder, and structural validation.
+It is independent of the motion kernel, G-code, hardware and any virtual
+machine. Execution, binary encoding and source-language compilation remain
+future work.
+
 Boundless is motion-only. Host applications own PLC logic, process control, machine automation, alarms, and the HMI. Callers supply elapsed time and numerical inputs explicitly.
 
 Extensions are ordinary trusted Rust code with access to the host process. The kernel cannot guarantee that third-party code terminates, meets timing requirements, or avoids panics. Boundless makes no real-time suitability or physical-safety guarantee and does not directly drive physical hardware.

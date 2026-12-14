@@ -20,6 +20,7 @@ Every implemented crate must have meaningful automated tests, added with its mil
 - **Cursors** cover signed forward and reverse advancement, zero-velocity holds, unit mismatches, exact integer-nanosecond boundary rounding, leftover time, and all ordered trajectory corners crossed by a tick.
 - **Generic execution observation** covers positive cycle validation, the nonzero tick limit, unused cycle-time carryover, successful and partial error observations, and typed access to the partial executor step.
 - **Diagnostics and validation** cover extension-defined source and code strings, preserved error causes, structured axis-limit violations, fault context, automatic validation before commit, and unchanged committed positions after rejection.
+- **Bytecode** covers typed constants, ordered instruction and local indices, forward and backward jumps, minimal and multi-constant programs, every structural rejection, builder finalization, and checked index overflow.
 - **Trace and CLI** cover dynamic CSV headers, axis order, timestamps, round-trip precision, optional velocity fields, programming metadata, output-path failures, overwrite policy, both timing modes, invalid flags and negative coordinates.
 - **SDK** covers consumer construction of math types and axis spaces, custom paths, interpolation, execution contracts, and external geometry.
 - **Standard** covers first-party primitives, metrics, validation, and extension-compatible execution.
