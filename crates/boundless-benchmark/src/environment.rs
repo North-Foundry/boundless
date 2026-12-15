@@ -12,27 +12,47 @@ use crate::config::validate_text_identifier;
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Environment {
+    /// User supplied stable identifier used to group comparable measurement environments.
     pub id: String,
+    /// Operating system name reported by the Rust target, when available.
     pub os: Option<String>,
+    /// Operating system product version or descriptive release string, if observable.
     pub os_version: Option<String>,
+    /// Kernel release reported by the operating system, if available.
     pub kernel_version: Option<String>,
+    /// Target CPU architecture reported by Rust.
     pub architecture: Option<String>,
+    /// CPU marketing model reported by the platform, if available.
     pub cpu_model: Option<String>,
     #[serde(default)]
+    /// CPU manufacturer identifier reported by the platform, if available.
     pub cpu_vendor: Option<String>,
+    /// Available logical processor count reported to the process, if known.
     pub logical_processors: Option<u32>,
+    /// Physical CPU core count reported by the platform, if known.
     pub physical_cores: Option<u32>,
+    /// System memory in bytes; falls back to total memory on platforms without an available count.
     pub available_memory_bytes: Option<u64>,
+    /// Rust compiler release reported by rustc, if available.
     pub rustc_version: Option<String>,
+    /// Host target triple reported by rustc, if available.
     pub rustc_host: Option<String>,
+    /// Target triple recorded when the benchmark was built, if available.
     pub rustc_target: Option<String>,
     #[serde(default)]
+    /// CPU target features recorded at build time, if available.
     pub target_features: Option<String>,
+    /// Cargo build profile recorded for the benchmark executable.
     pub build_profile: String,
+    /// Description of the build optimization mode used in comparisons.
     pub optimization: String,
+    /// Cargo features enabled when building the executable.
     pub cargo_features: Vec<String>,
+    /// Compiler flags recorded at build time, if available.
     pub compiler_flags: Option<String>,
+    /// Observed CPU frequency governor, if exposed by the platform.
     pub cpu_governor: Option<String>,
+    /// Recorded CPU affinity description, if supplied.
     pub cpu_affinity: Option<String>,
 }
 
@@ -80,29 +100,23 @@ pub struct CompatibilityReport {
 }
 
 impl CompatibilityReport {
-    /**
-     * Return whether no comparability reason was found.
-     */
+    /// Return whether no comparability reason was found.
     pub fn is_compatible(&self) -> bool {
         self.reasons.is_empty()
     }
 
-    /**
-     * Borrow every observed difference or uncertainty.
-     */
+    /// Borrow every observed difference or uncertainty.
     pub fn reasons(&self) -> &[CompatibilityReason] {
         &self.reasons
     }
 }
 
 impl Environment {
-    /**
-     * Collect reliably available metadata without requiring elevation.
-     *
-     * Missing observations are represented as `None`; they are never
-     * fabricated. No username, hostname, credentials, or secret environment
-     * value is recorded.
-     */
+    /// Collect reliably available metadata without requiring elevation.
+    ///
+    /// Missing observations are represented as `None`; they are never
+    /// fabricated. No username, hostname, credentials, or secret environment
+    /// value is recorded.
     pub fn collect(id: impl Into<String>) -> Result<Self, EnvironmentError> {
         let id = id.into();
         validate_text_identifier("environment", &id)
@@ -149,9 +163,7 @@ impl Environment {
         })
     }
 
-    /**
-     * Validate the stable identifier and required fields.
-     */
+    /// Validate the stable identifier and required fields.
     pub fn validate(&self) -> Result<(), EnvironmentError> {
         validate_text_identifier("environment", &self.id)
             .map_err(|error| EnvironmentError::InvalidIdentifier(error.to_string()))?;
@@ -163,23 +175,19 @@ impl Environment {
         Ok(())
     }
 
-    /**
-     * Report whether two environments are expected to produce comparable
-     * measurements under the full structured compatibility policy.
-     */
+    /// Report whether two environments are expected to produce comparable
+    /// measurements under the full structured compatibility policy.
     pub fn is_compatible_with(&self, other: &Self) -> bool {
         self.compatibility_with(other).is_compatible()
     }
 
-    /**
-     * Compare hardware identity, build configuration and the runtime
-     * environment, reporting every reason that prevents a trusted comparison.
-     *
-     * A field observed on only one side reports `IncompleteMetadata`; missing
-     * legacy fields are never treated as confirmed equality with a newly
-     * observed value. Two records that both omit the same optional field remain
-     * comparable when every observed field agrees.
-     */
+    /// Compare hardware identity, build configuration and the runtime
+    /// environment, reporting every reason that prevents a trusted comparison.
+    ///
+    /// A field observed on only one side reports `IncompleteMetadata`; missing
+    /// optional fields are never treated as confirmed equality with a newly
+    /// observed value. Two records that both omit the same optional field remain
+    /// comparable when every observed field agrees.
     pub fn compatibility_with(&self, other: &Self) -> CompatibilityReport {
         let mut reasons = Vec::new();
         if self.id != other.id {
@@ -280,6 +288,7 @@ fn incomplete(left: &Option<String>, right: &Option<String>) -> bool {
 #[derive(Debug, Error)]
 pub enum EnvironmentError {
     #[error("invalid environment metadata: {0}")]
+    /// The environment identifier or required build metadata failed validation.
     InvalidIdentifier(String),
 }
 
@@ -582,17 +591,17 @@ mod tests {
     }
 
     /**
-     * Verify that missing legacy metadata is distinguished from confirmed equality.
+     * Verify that missing optional metadata is distinguished from confirmed equality.
      */
     #[test]
     fn distinguishes_missing_metadata_from_equality() {
         let complete = complete();
-        let mut legacy = complete.clone();
-        legacy.cpu_vendor = None;
-        legacy.target_features = None;
-        legacy.compiler_flags = None;
-        legacy.cpu_governor = None;
-        let report = complete.compatibility_with(&legacy);
+        let mut incomplete = complete.clone();
+        incomplete.cpu_vendor = None;
+        incomplete.target_features = None;
+        incomplete.compiler_flags = None;
+        incomplete.cpu_governor = None;
+        let report = complete.compatibility_with(&incomplete);
         assert!(!report.is_compatible());
         assert!(
             report
@@ -601,17 +610,17 @@ mod tests {
         );
         // Two records with the same missing fields remain comparable when all
         // observed values agree.
-        assert!(legacy.compatibility_with(&legacy).is_compatible());
+        assert!(incomplete.compatibility_with(&incomplete).is_compatible());
     }
 
     #[test]
-    fn reads_legacy_metadata_without_new_optional_fields() {
-        let environment = Environment::collect("legacy").expect("environment");
+    fn reads_metadata_without_optional_fields() {
+        let environment = Environment::collect("older-metadata").expect("environment");
         let mut value = serde_json::to_value(&environment).expect("serialize");
         let object = value.as_object_mut().expect("object");
         object.remove("cpu_vendor");
         object.remove("target_features");
-        let decoded: Environment = serde_json::from_value(value).expect("legacy decode");
+        let decoded: Environment = serde_json::from_value(value).expect("optional decode");
         assert!(decoded.cpu_vendor.is_none());
         assert!(decoded.target_features.is_none());
         assert_eq!(decoded.id, environment.id);

@@ -1,4 +1,6 @@
 /target/
 /output/
 /.idea/
-/.benchmarks/
+/.benchmark-archive/
+**/benches/performance/*/logs/*.invalid.md
+**/benches/performance/*/logs/*.invalid.json

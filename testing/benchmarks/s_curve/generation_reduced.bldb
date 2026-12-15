@@ -1,9 +1,0 @@
-schema = 1
-title = "Reduced-phase S-curve generation"
-description = "Generates a rest-to-rest profile with cruise and triangular acceleration."
-workload_id = "profiles.standard_law_generation"
-workload_version = 1
-
-[parameters]
-law = "s_curve"
-case = "reduced"

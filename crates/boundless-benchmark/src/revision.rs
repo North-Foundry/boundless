@@ -9,17 +9,20 @@ use thiserror::Error;
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Revision {
+    /// Git object identifier, or the literal unknown when the revision was unavailable.
     pub commit: String,
+    /// Git object hash format, such as sha1 or sha256, when recorded.
     pub object_format: Option<String>,
+    /// Branch name captured at build time, if available.
     pub branch: Option<String>,
+    /// Whether the source tree had uncommitted changes at build time.
     pub dirty: bool,
+    /// Whether the build script successfully identified the source revision.
     pub known: bool,
 }
 
 impl Revision {
-    /**
-     * Read revision metadata captured by the build script.
-     */
+    /// Read revision metadata captured by the build script.
     pub fn from_build() -> Self {
         let known = env!("BOUNDLESS_BENCHMARK_GIT_KNOWN") == "true";
         Self {
@@ -31,9 +34,7 @@ impl Revision {
         }
     }
 
-    /**
-     * Validate an opaque revision identifier without assuming SHA-1 length.
-     */
+    /// Validate an opaque revision identifier without assuming SHA-1 length.
     pub fn validate(&self) -> Result<(), RevisionError> {
         if self.known {
             if !(4..=128).contains(&self.commit.len())
@@ -61,9 +62,7 @@ impl Revision {
         Ok(())
     }
 
-    /**
-     * Return a short prefix suitable for an identifier.
-     */
+    /// Return a short prefix suitable for an identifier.
     pub fn short_commit(&self) -> &str {
         &self.commit[..self.commit.len().min(12)]
     }
@@ -73,18 +72,21 @@ impl Revision {
 #[derive(Clone, Debug, Error, PartialEq, Eq)]
 pub enum RevisionError {
     #[error("invalid Git commit identifier: {0:?}")]
+    /// A known revision lacks a hexadecimal identifier of an accepted length.
     InvalidCommit(String),
     #[error("unsupported Git object format: {0}")]
+    /// The recorded object format is neither sha1 nor sha256.
     InvalidObjectFormat(String),
     #[error("unknown revision must use the commit value \"unknown\", got {0:?}")]
+    /// A revision marked unknown used a commit value other than the unknown sentinel.
     UnknownCommitMismatch(String),
     #[error("invalid branch name: {0:?}")]
+    /// The recorded branch name is empty or longer than 255 bytes.
     InvalidBranch(String),
 }
 
-/**
- * Generate a unique run identifier that is safe as one path segment.
- */
+/// Generate a path segment from UTC time, the commit prefix, process ID and epoch nanoseconds.
+/// Times before the Unix epoch are treated as the epoch.
 pub fn generate_run_id(revision: &Revision, now: SystemTime) -> String {
     let nanos = now
         .duration_since(UNIX_EPOCH)
@@ -98,9 +100,8 @@ pub fn generate_run_id(revision: &Revision, now: SystemTime) -> String {
     )
 }
 
-/**
- * Format a system time as an RFC 3339 UTC timestamp with second precision.
- */
+/// Format a system time as an RFC 3339 UTC timestamp with second precision.
+/// Times before the Unix epoch are formatted as the epoch.
 pub fn format_utc(time: SystemTime) -> String {
     let seconds = time
         .duration_since(UNIX_EPOCH)

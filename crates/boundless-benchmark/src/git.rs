@@ -5,7 +5,7 @@ use std::process::{Command, Output};
 
 use thiserror::Error;
 
-use crate::definition::fnv1a;
+use crate::metadata::fnv1a;
 
 /// A repository discovered from a working directory.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -14,9 +14,7 @@ pub struct GitRepository {
 }
 
 impl GitRepository {
-    /**
-     * Discover the repository containing the supplied directory.
-     */
+    /// Discover the repository containing the supplied directory.
     pub fn discover(start: impl AsRef<Path>) -> Result<Self, GitError> {
         let start = start.as_ref();
         let output = Command::new("git")
@@ -38,18 +36,14 @@ impl GitRepository {
         })
     }
 
-    /**
-     * Return the repository working directory.
-     */
+    /// Return the repository working directory.
     pub fn root(&self) -> &Path {
         &self.root
     }
 
-    /**
-     * Resolve one reference to a complete commit object identifier.
-     *
-     * Moving references are resolved once by the orchestrator before execution.
-     */
+    /// Resolve one reference to a complete commit object identifier.
+    ///
+    /// Moving references are resolved once by the orchestrator before execution.
     pub fn resolve_commit(&self, reference: &str) -> Result<String, GitError> {
         validate_reference(reference)?;
         let revision = format!("{reference}^{{commit}}");
@@ -71,52 +65,41 @@ impl GitRepository {
         Ok(commit)
     }
 
-    /**
-     * Return the committed HEAD identifier, or an explicit state when unborn.
-     */
+    /// Resolve HEAD to a commit identifier.
+    /// Returns an error when HEAD is unborn or cannot be resolved.
     pub fn head(&self) -> Result<String, GitError> {
         self.resolve_commit("HEAD")
     }
 
-    /**
-     * Return the current branch name, or `None` for detached HEAD.
-     */
+    /// Return the current branch name, or `None` for detached HEAD.
     pub fn branch(&self) -> Option<String> {
         let output = self.run(&["rev-parse", "--abbrev-ref", "HEAD"]).ok()?;
         let branch = String::from_utf8(output.stdout).ok()?.trim().to_owned();
         (branch != "HEAD" && !branch.is_empty()).then_some(branch)
     }
 
-    /**
-     * Return the repository object format, when Git exposes it.
-     */
+    /// Return the repository object format, when Git exposes it.
     pub fn object_format(&self) -> Option<String> {
         let output = self.run(&["rev-parse", "--show-object-format"]).ok()?;
         let format = String::from_utf8(output.stdout).ok()?.trim().to_owned();
         (!format.is_empty()).then_some(format)
     }
 
-    /**
-     * Report whether tracked or untracked files differ from HEAD.
-     */
+    /// Report whether tracked or untracked files differ from HEAD.
     pub fn is_dirty(&self) -> Result<bool, GitError> {
         Ok(!self.status_porcelain()?.trim().is_empty())
     }
 
-    /**
-     * Return the porcelain status used as dirty-tree evidence.
-     */
+    /// Return the porcelain status used as dirty-tree evidence.
     pub fn status_porcelain(&self) -> Result<String, GitError> {
         let output = self.run(&["status", "--porcelain=v1", "--untracked-files=all"])?;
         String::from_utf8(output.stdout).map_err(|error| GitError::InvalidOutput(error.to_string()))
     }
 
-    /**
-     * Return a stable fingerprint of tracked and untracked working-tree content.
-     *
-     * This is provenance for `--worktree` measurements, not a cryptographic
-     * source identity and not a substitute for a commit identifier.
-     */
+    /// Return a stable fingerprint of tracked and untracked working-tree content.
+    ///
+    /// This is provenance for `--worktree` measurements, not a cryptographic
+    /// source identity and not a substitute for a commit identifier.
     pub fn source_fingerprint(&self) -> Result<String, GitError> {
         let mut hash = 0xcbf2_9ce4_8422_2325u64;
         for arguments in [
@@ -161,20 +144,42 @@ impl GitRepository {
 #[derive(Debug, Error)]
 pub enum GitError {
     #[error("Git is unavailable: {0}")]
-    Unavailable(String),
+    /// Git could not be invoked or repository discovery failed.
+    Unavailable(
+        /// Diagnostic from Git invocation or discovery.
+        String,
+    ),
     #[error("Git command failed: {0}")]
-    Command(String),
+    /// A Git command exited unsuccessfully.
+    Command(
+        /// Command failure diagnostic, including exit status when available.
+        String,
+    ),
     #[error("Git returned invalid output: {0}")]
-    InvalidOutput(String),
+    /// Git returned output that could not be interpreted.
+    InvalidOutput(
+        /// Description of the unexpected output.
+        String,
+    ),
     #[error("invalid Git reference: {0:?}")]
-    InvalidReference(String),
+    /// The supplied reference failed input validation.
+    InvalidReference(
+        /// The rejected reference.
+        String,
+    ),
     #[error("filesystem error: {0}")]
-    Io(#[from] std::io::Error),
+    /// A filesystem operation during source inspection failed.
+    Io(
+        /// Underlying filesystem error.
+        #[from]
+        std::io::Error,
+    ),
 }
 
-/**
- * Reject references that could be interpreted as command-line options.
- */
+/// Reject empty, oversized, option-like, or whitespace-containing references.
+///
+/// This checks argument safety only; Git still determines whether the reference
+/// resolves to a commit.
 pub fn validate_reference(reference: &str) -> Result<(), GitError> {
     if reference.is_empty()
         || reference.len() > 256

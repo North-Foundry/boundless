@@ -1,120 +1,107 @@
 # boundless-benchmark
 
-Standalone historical benchmarking and performance regression infrastructure for
-Boundless. The crate is a development tool with `publish = false`; production
-crates never depend on it.
+Standalone benchmark toolkit, Git-aware runner and reporter for Boundless.
+The crate has `publish = false`; production crates never depend on it and no
+instrumentation is linked into CNC production code.
 
-## What it does
+## Architecture
 
-- Discovers declarative `.bldb` definitions under `testing/benchmarks/`.
-- Resolves named historical Git checkpoints and appends committed HEAD.
-- Builds compatible workers in detached temporary worktrees.
-- Reuses successful and failed builds during one orchestration run.
-- Measures the actual public Boundless APIs in a separate worker process.
-- Reports latency, throughput, allocations, timer calibration, and
-  execution-budget utilization.
-- Compares mathematical least-squares implementations, complete inverse solves
-  and continuous trajectory tracking with accuracy notes.
-- Persists versioned JSON history and explicit baselines.
-- Compares checkpoint history and arbitrary base/head revisions.
-- Applies warning-only or strict regression policy.
+- Centralized generic primitives: monotonic timing/sampling, thread-local
+  allocation and live/peak byte accounting, statistics, metric definitions and
+  directions, tolerances, noise guards, comparison classification, structured
+  reports, per-benchmark history and replay.
+- Decentralized workloads and histories: each crate owns
+  `benches/performance/<name>/<name>.rs`, `<name>.blb`, and `logs/`.
+- Git-aware execution: selected subject revisions are checked out into
+  detached temporary worktrees and the current crate benchmark implementation
+  is compiled against each one. The caller's checkout is never modified.
+- One structured `BenchmarkReport` is validated and serialized as JSON and
+  rendered as deterministic Markdown. Dirty or incomplete runs get
+  `.invalid.md`/`.invalid.json` names and never become official baselines.
+
+The crate has no dependency on application crates. Crate benchmarks depend on
+it from their `dev-dependencies`.
 
 ## Commands
 
 ```bash
 cargo run --release -p boundless-benchmark -- list
-cargo run --release -p boundless-benchmark -- run --worktree --profile smoke
-cargo run --release -p boundless-benchmark -- run --checkpoints
-cargo run --release -p boundless-benchmark -- run --head-only
-cargo run --release -p boundless-benchmark -- run --ref <commit>
-cargo run --release -p boundless-benchmark -- compare --base <ref> --head <ref>
-cargo run --release -p boundless-benchmark -- check --base <ref> --head <ref> --policy strict
-cargo run --release -p boundless-benchmark -- compare-results --baseline <run> --candidate <run>
-cargo run --release -p boundless-benchmark -- run --against-baseline
-cargo run --release -p boundless-benchmark -- history
-cargo run --release -p boundless-benchmark -- baseline set --run <run-id>
-cargo run --release -p boundless-benchmark -- show <run-id>
+cargo run --release -p boundless-benchmark -- list --crate boundless-state --json
+
+cargo run --release -p boundless-benchmark -- run --crate boundless-state --benchmark memory --profile smoke
+cargo run --release -p boundless-benchmark -- run --crate boundless-state --all --profile smoke
+cargo run --release -p boundless-benchmark -- run --crate boundless-state --benchmark registry --checkpoints
+cargo run --release -p boundless-benchmark -- run --crate boundless-state --benchmark memory --head-only
+
+cargo run --release -p boundless-benchmark -- compare --crate boundless-state --benchmark memory --from first --to HEAD --profile smoke
+cargo run --release -p boundless-benchmark -- compare --crate boundless-state --benchmark memory --from <ref> --to <ref> --profile smoke
+cargo run --release -p boundless-benchmark -- check --crate boundless-state --benchmark memory --from first --to HEAD --profile smoke
+
+cargo run --release -p boundless-benchmark -- history --crate boundless-state --benchmark memory --json
+cargo run --release -p boundless-benchmark -- baseline show --crate boundless-state --benchmark memory
+cargo run --release -p boundless-benchmark -- replay <report-json-or-md-path>
 ```
 
-Exit statuses: 0 success, 2 invalid arguments or configuration, 3 benchmark or
-correctness failure, 4 blocking strict-policy regression.
+`run` defaults to the current working tree. Use `--head-only`, `--checkpoints`,
+`--checkpoint <name>`, `--ref <git-ref>`, or `--worktree` to select targets.
+`compare --from/--to` accepts checkpoint names, `first`, `last`, `HEAD`,
+`WORKTREE`, and arbitrary Git references. `--json`, `--output`, `--markdown`,
+`--no-save`, `--profile`, `--config`, `--filter`, `--mode`, `--timeout-ms`,
+`--environment` and `--policy` are supported.
 
-## Definition format
+Exit codes: `0` success/valid, `2` usage/configuration error, `3` execution,
+build, correctness, timeout or crash failure, `4` strict blocking regression,
+`5` invalid/incomplete result, `6` incompatible comparison or non-reproducible
+replay.
 
-```toml
-schema = 1
-title = "Three-axis trapezoidal cruise interpolation"
-description = "Measures a real steady-state MotionExecutor tick."
+## `.blb` format
 
-workload_id = "execution.steady"
-workload_version = 1
+```text
+# State allocations and memory
 
-[parameters]
-axis_count = 3
-variant = "trapezoidal"
-phase = "cruise"
+Measures allocation requests and retained memory.
 
-[measurement]
-warmup_operations = 1000
-iterations = 10000
-repetitions = 7
-logical_tick_ns = 1000000
-execution_budget_ns = 250000
+>>> checkpoint initial <full-git-object-id>
+Initial implementation.
 
-[[checkpoints]]
-name = "profiles"
-git = "<full-commit>"
-annotation = "independent temporal profiles"
-comment = "Optional multiline explanation."
+>>> setting modes allocations,memory
+>>> setting timeout_ms 600000
 ```
 
-HEAD is appended automatically. `HEAD` and `WORKTREE` are reserved checkpoint
-names. Definitions with the same workload, version, parameters, and measurement
-configuration are rejected as duplicates.
+The first `#` line is the title, following prose is the description, and
+`>>> checkpoint`, `>>> parameter`, `>>> setting`, and `>>> version` directives
+are supported. `HEAD` is appended automatically; `HEAD`/`WORKTREE` names are
+reserved. See [.agents/docs/benchmarking.md](../../.agents/docs/benchmarking.md)
+for the complete grammar and runner methodology.
 
-## Measurement model
+## Reports and logs
 
-- Two process-level warm-up repetitions are not used; the worker performs the
-  configured operation warm-up and measured repetitions in one process.
-- Latency samples are integer nanoseconds from a monotonic clock.
-- Nearest-rank percentiles: P90 needs 10 samples, P95 20, P99 100, P99.9 1,000.
-- Throughput uses batch timing.
-- Allocation counting is thread-local and disabled during timing runs.
-- One-shot end-to-end and simulation workloads report an operation limit and are
-  repeated through independent fixtures.
-- Timer calibration is metadata; it is never subtracted from samples.
-- Mathematical solver workloads distinguish construction, workspace growth and
-  repeated solves. Isolated successful solves report zero allocations after
-  preparation; complete inverse solves include configuration and result work.
-- Trajectory workloads require zero warm-up because each fixture is a finite
-  sequence of targets seeded by the previous solution.
+Each benchmark stores its own history in
+`benches/performance/<name>/logs/YYYY-MM-DDTHH-MM-SSZ.{md,json}`. Simultaneous
+reports receive collision-free `-01`, `-02`, ... suffixes. Invalid runs use
+`.invalid.md` and `.invalid.json`, are ignored by Git and cannot become official
+baselines. `history` and `baseline show` expose first/last official,
+commit-associated, compatible and invalid entries.
 
-## History
+Reports contain source/build/execution metadata, effective Cargo profile facts,
+metric definitions/values, tolerances, comparisons, errors and replay metadata.
+Dirty source snapshots are marked invalid automatically.
 
-```
-.benchmarks/
-├── runs/<environment-id>/<run-id>.json
-└── baselines/<environment-id>/<profile>.json
-```
+## Replay
 
-Runs are never silently overwritten. Baselines reference exact stored runs.
-Dirty working-tree measurements are marked untrusted.
-
-## Adding a workload
-
-1. Implement `BenchmarkWorkload` under `src/workloads/`.
-2. Register it in that module's `register` function.
-3. Add one or more `.bldb` definitions.
-
-The orchestrator, storage, statistics, and comparison code do not need changes.
+`replay <report>` loads structured JSON (or the companion JSON for a `.md`
+path), resolves the original full commits, restores settings/parameters and
+attempts matching toolchain/`RUSTFLAGS`/profile restoration. It reports one of
+`configuration_restored`, `environment_differs`, `partially_restored`, or
+`not_reproducible`; it refuses to substitute an unavailable toolchain or
+changed implementation unless explicitly allowed by
+`--allow-current-toolchain`/`--allow-changed-implementation`.
 
 ## Limitations
 
-A benchmark is not a hard real-time certification. Observed maximum latency is
-not a proven worst-case execution time. Shared runners, CPU frequency changes,
-scheduler preemption, and instrumentation overhead affect results. A logical
-interpolation cycle is not a physical scheduling guarantee.
-
-See [.agents/docs/benchmarking.md](../../.agents/docs/benchmarking.md) and
-[.agents/docs/performance.md](../../.agents/docs/performance.md).
-
+Benchmarks are not hard real-time certification. Process startup and compile
+time are excluded from internal operation timing; observed maxima are not
+proven worst-case latencies. Historical incompatibilities, unavailable
+toolchains/dependencies, hardware differences and statistical inconclusiveness
+are reported explicitly rather than hidden. See the full documentation at
+[.agents/docs/benchmarking.md](../../.agents/docs/benchmarking.md).

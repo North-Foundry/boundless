@@ -1,9 +1,0 @@
-schema = 1
-title = "S-curve velocity sampling"
-description = "Reads normalized velocity on the prepared profile's first jerk ramp."
-workload_id = "profiles.standard_law_sampling"
-workload_version = 1
-
-[parameters]
-law = "s_curve"
-mode = "velocity"

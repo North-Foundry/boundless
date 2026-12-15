@@ -1,10 +1,15 @@
 //! Timing and allocation measurement primitives.
 
+/// Thread local allocation accounting and tracked intervals.
 pub mod allocations;
+/// Clock and optimization barrier calibration.
 pub mod calibration;
-pub mod latency;
-pub mod throughput;
+/// Monotonic timing and sampling helpers.
+pub mod sampling;
 
 pub use calibration::{TimerCalibration, calibrate};
-pub use latency::measure_latency;
-pub use throughput::{ThroughputMeasurement, measure_throughput};
+pub use sampling::{
+    SamplingError, TrySamplingError, duration_ns, elapsed_ns, measure_batch, measure_once_ns,
+    sample_average_ns, sample_individual_ns, sample_prepared_average_ns,
+    sample_prepared_individual_ns, try_sample_average_ns, validate_plan,
+};

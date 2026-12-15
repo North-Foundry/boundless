@@ -1,38 +1,79 @@
-//! Standalone benchmark definition, measurement, persistence, and comparison
-//! infrastructure for Boundless.
+//! Standardized, reproducible, and Git-aware benchmark infrastructure for
+//! Boundless.
 //!
-//! The crate is a development tool. Production crates never depend on it, and
-//! it consumes motion behavior only through the public SDK contracts plus the
-//! standard implementations.
+//! `boundless-benchmark` centralizes the measurement methodology while each
+//! benchmarked crate owns its workload implementation and history under
+//! `benches/performance/<name>/`. Production crates never depend on this
+//! development tool.
+//!
+//! # Architecture
+//!
+//! - [`measurement`] provides monotonic timing, sampling, allocation counting,
+//!   live/peak memory tracking and timer calibration.
+//! - [`metric`] defines units, directions, tolerances, comparable summaries and
+//!   noise-aware classifications.
+//! - [`blb`] parses and discovers declarative benchmark definitions.
+//! - [`external`] is the versioned protocol implemented by crate-owned benchmark
+//!   executables.
+//! - [`external_runner`] prepares detached Git worktrees, builds and runs
+//!   historical revisions, and captures explicit success or failure outcomes.
+//! - [`report`], [`history`] and [`replay`] generate and persist structured
+//!   Markdown/JSON reports, discover official baselines, and reproduce saved
+//!   measurements.
+//!
+//! # Example
+//!
+//! Benchmark implementations use the shared metric types to return stable,
+//! comparable observations:
+//!
+//! ```
+//! use boundless_benchmark::metric::{
+//!     MetricAggregation, MetricComparability, MetricDefinition, MetricDirection,
+//!     MetricMode, MetricSummary, MetricTolerance, MetricUnit, MetricValue,
+//! };
+//! use boundless_benchmark::external::MEASUREMENT_METHODOLOGY_VERSION;
+//!
+//! let definition = MetricDefinition::new(
+//!     "operation_latency",
+//!     "Operation latency",
+//!     MetricUnit::Nanoseconds,
+//!     MetricDirection::LowerIsBetter,
+//!     MetricTolerance::noisy(0.10),
+//!     MetricComparability::new(
+//!         "example:benchmark",
+//!         1,
+//!         1,
+//!         MEASUREMENT_METHODOLOGY_VERSION,
+//!         MetricMode::Latency,
+//!         MetricAggregation::Median,
+//!     ),
+//! )?;
+//! let summary = MetricSummary::from_samples(&[10.0, 11.0, 12.0], MetricAggregation::Median)?;
+//! let value = MetricValue::new(definition, summary)?;
+//! assert_eq!(value.summary.value, 11.0);
+//! # Ok::<(), boundless_benchmark::metric::MetricError>(())
+//! ```
 #![deny(unsafe_op_in_unsafe_fn)]
+#![warn(missing_docs)]
 
-pub mod build;
+pub mod blb;
+pub mod blb_cli;
 pub mod cli;
-pub mod comparison;
 pub mod config;
-pub mod definition;
-pub mod discovery;
 pub mod environment;
+pub mod external;
+pub mod external_runner;
 pub mod git;
+pub mod history;
 pub mod measurement;
-pub mod orchestrator;
-pub mod protocol;
-pub mod registry;
-pub mod reporting;
-pub mod results;
+pub mod metadata;
+pub mod metric;
+pub mod replay;
+pub mod report;
 pub mod revision;
-pub mod statistics;
-pub mod storage;
-pub mod worker;
-pub mod workloads;
+pub mod settings;
+pub mod worktree;
 
-pub use config::{BenchmarkConfig, MeasurementMode, Profile, RegressionPolicy};
-pub use registry::{
-    BenchmarkParameters, BenchmarkRegistry, BenchmarkWorkload, ParameterValue, PreparedWorkload,
-    WorkloadDescriptor, WorkloadDetails, WorkloadSettings,
-};
-pub use results::{BenchmarkResult, BenchmarkRun, CheckpointStatus, ResultStatus, SCHEMA_VERSION};
-
-#[global_allocator]
-static GLOBAL: measurement::allocations::CountingAllocator =
-    measurement::allocations::CountingAllocator;
+pub use config::{BenchmarkConfig, PolicyMode, Profile};
+pub use report::BenchmarkReport;
+pub use settings::{BenchmarkParameters, ParameterValue, WorkloadSettings};

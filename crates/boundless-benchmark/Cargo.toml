@@ -8,11 +8,6 @@ description = "Standalone performance measurement and regression infrastructure 
 build = "build.rs"
 
 [dependencies]
-boundless-sdk.workspace = true
-boundless-standard.workspace = true
-boundless-sim.workspace = true
-boundless-kinematics.workspace = true
-boundless-math.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 toml.workspace = true

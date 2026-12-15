@@ -1,10 +1,7 @@
-//! Standalone orchestrator and hidden measurement worker entry point.
+//! Standalone historical benchmark orchestrator and reporter.
 
 use std::process;
 
-/**
- * Run the command line and map typed failures to process exit statuses.
- */
 fn main() {
     let arguments: Vec<String> = std::env::args().skip(1).collect();
     let current_dir = std::env::current_dir().unwrap_or_else(|error| {

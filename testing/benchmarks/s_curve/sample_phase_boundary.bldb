@@ -1,9 +1,0 @@
-schema = 1
-title = "S-curve phase-boundary sampling"
-description = "Samples immediately before and after the first jerk change in one operation."
-workload_id = "profiles.standard_law_sampling"
-workload_version = 1
-
-[parameters]
-law = "s_curve"
-mode = "phase_boundary"

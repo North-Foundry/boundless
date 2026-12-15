@@ -48,6 +48,33 @@ fn main() {
             .or_else(|_| std::env::var("RUSTFLAGS"))
             .unwrap_or_default()
     );
+    println!(
+        "cargo:rustc-env=BOUNDLESS_BENCHMARK_CARGO_VERSION={}",
+        command_output("cargo", &["-V"]).unwrap_or_default()
+    );
+    let rustc_identity = command_output("rustc", &["-vV"]).unwrap_or_default();
+    println!(
+        "cargo:rustc-env=BOUNDLESS_BENCHMARK_RUSTC_VERSION={}",
+        rustc_identity
+            .lines()
+            .find_map(|line| line.strip_prefix("release: "))
+            .unwrap_or_default()
+    );
+    println!(
+        "cargo:rustc-env=BOUNDLESS_BENCHMARK_RUSTC_HOST={}",
+        rustc_identity
+            .lines()
+            .find_map(|line| line.strip_prefix("host: "))
+            .unwrap_or_default()
+    );
+    println!(
+        "cargo:rustc-env=BOUNDLESS_BENCHMARK_OPT_LEVEL={}",
+        std::env::var("OPT_LEVEL").unwrap_or_default()
+    );
+    println!(
+        "cargo:rustc-env=BOUNDLESS_BENCHMARK_DEBUG={}",
+        std::env::var("DEBUG").unwrap_or_default()
+    );
     let features: Vec<String> = std::env::vars()
         .filter_map(|(name, _)| name.strip_prefix("CARGO_FEATURE_").map(str::to_owned))
         .collect();
@@ -55,6 +82,18 @@ fn main() {
         "cargo:rustc-env=BOUNDLESS_BENCHMARK_FEATURES={}",
         features.join(",")
     );
+}
+
+/**
+ * Read a short command identity without failing the build when a tool is absent.
+ */
+fn command_output(program: &str, arguments: &[&str]) -> Option<String> {
+    let output = Command::new(program).args(arguments).output().ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    let text = String::from_utf8(output.stdout).ok()?;
+    Some(text.trim().to_owned())
 }
 
 /**

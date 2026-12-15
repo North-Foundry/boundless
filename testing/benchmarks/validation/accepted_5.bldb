@@ -1,9 +1,0 @@
-schema = 1
-title = "Accepted validated interpolation"
-description = "Measures mandatory proposal validation on accepted five-axis motion."
-workload_id = "execution.validation"
-workload_version = 1
-[parameters]
-kind = "accepted"
-axis_count = 5
-
