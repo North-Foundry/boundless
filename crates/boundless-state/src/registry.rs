@@ -709,11 +709,13 @@ impl Observer {
     /// Return current values for changed leaves and paths removed since the
     /// previous observation or poll. New descendants are discovered here.
     pub fn poll(&self) -> Result<Batch, Error> {
-        let mut guard = self.state.lock().map_err(|_| Error::Poisoned)?;
-        let state = &mut *guard;
+        let mut state = self.state.lock().map_err(|_| Error::Poisoned)?;
         let (next_leaves, generation) = {
             let store = self.shared.store.read().map_err(|_| Error::Poisoned)?;
-            if state.generation == store.generation || state.roots.is_empty() {
+            if state.generation == store.generation {
+                return Ok(Batch::default());
+            }
+            if state.roots.is_empty() {
                 state.generation = store.generation;
                 return Ok(Batch::default());
             }
@@ -740,13 +742,11 @@ impl Observer {
         for (path, publication) in state.scratch.drain(..) {
             payload.insert(path.to_string(), publication.json().clone());
         }
-        let removed = if let Some(leaves) = next_leaves {
+        let removed = next_leaves.map_or_else(Vec::new, |leaves| {
             let removed = removed_paths(&state.leaves, &leaves);
             state.leaves = leaves;
             removed
-        } else {
-            Vec::new()
-        };
+        });
         state.generation = generation;
         Ok(Batch { payload, removed })
     }
