@@ -1,9 +1,9 @@
 //! Composable standard G-code instructions for Boundless motion.
 //!
 //! This crate provides reference implementations of G01 linear interpolation,
-//! G90 absolute programming, and G91 incremental programming. It does not claim
-//! ISO or RS-274 compliance and deliberately omits G00, arcs, canned cycles,
-//! variables, expressions, and macro programming.
+//! G04 dwell, G90 absolute programming, and G91 incremental programming. It
+//! does not claim ISO or RS-274 compliance and deliberately omits G00, arcs,
+//! canned cycles, variables, expressions, and macro programming.
 //!
 //! The generic parser, schemas, resolver, and interpreter remain in
 //! `boundless-gcode`. This module supplies:
@@ -11,6 +11,7 @@
 //! * [`ProgrammableCoordinates`], an explicit mapping from machine axes to
 //!   G-code parameter addresses.
 //! * [`G01`], whose coordinate schema is generated from that mapping.
+//! * [`G04`], a non-modal timed dwell with `P` in decimal seconds.
 //! * [`G90`] and [`G91`] distance-mode instructions.
 //! * [`MotionContext`], the small capability surface used by those handlers.
 //! * [`ProgrammedMotion`], a context backed by the existing Boundless planner
@@ -64,7 +65,9 @@
 //! metric. The G01 implementation is unchanged by that configuration.
 mod context;
 mod coordinates;
+mod diagnostics;
 mod g01;
+mod g04;
 mod g90;
 mod g91;
 
@@ -78,12 +81,13 @@ pub use coordinates::{
     ProgrammableCoordinatesBuilder,
 };
 pub use g01::G01;
+pub use g04::G04;
 pub use g90::G90;
 pub use g91::G91;
 
 use boundless_gcode::{Dialect, SchemaError};
 
-/// Build the minimal standard dialect with G01, G90, and G91.
+/// Build the minimal standard dialect with G01, G04, G90, and G91.
 ///
 /// The distance-mode group starts in G90 absolute programming. Coordinated
 /// linear motion still requires a configured feed rate or an `F` value.
@@ -107,6 +111,7 @@ pub fn standard_dialect_with_initial_mode<C: MotionContext>(
     };
     Dialect::builder("boundless-standard")
         .instruction(G01::new(coordinates)?)
+        .instruction(G04::new()?)
         .instruction(G90::new()?)
         .instruction(G91::new()?)
         .initial_instruction(initial)

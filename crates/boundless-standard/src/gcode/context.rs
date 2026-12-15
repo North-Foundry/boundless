@@ -1,12 +1,14 @@
-use crate::primitives::{LinearPlanning, plan_linear_primitive};
+use std::time::Duration;
+
+use crate::primitives::{Dwell, LinearPlanning, plan_linear_primitive};
 use boundless_sdk::{
     AxisSpace, AxisTarget, AxisTargetError, DistanceMode, ExecutionError, FeedRate, FeedUnit,
     MotionExecutor, MotionExecutorBuilder, MotionPlanner, MotionTiming, MotionValidator,
-    PathMetric, PlanningError, Position,
+    PathMetric, PlanningError, Position, PrimitiveError,
 };
 use thiserror::Error;
 
-/// Capabilities required by the standard G01, G90, and G91 instructions.
+/// Capabilities required by the standard G01, G04, G90, and G91 instructions.
 ///
 /// The context is the single authority for programmed position, distance mode,
 /// feed rate, and linear submission. Implementations may wrap a real motion
@@ -62,6 +64,17 @@ pub trait MotionContext {
      */
     fn submit_linear(&mut self, target: Position, feed: FeedRate)
     -> Result<(), MotionContextError>;
+
+    /**
+     * Submit a timed dwell at the current programmed position.
+     *
+     * Contexts that cannot schedule dwells return an error.
+     */
+    fn submit_dwell(&mut self, _duration: Duration) -> Result<(), MotionContextError> {
+        Err(MotionContextError::Custom(
+            "dwell is not supported by this motion context".into(),
+        ))
+    }
 }
 
 /// Failure reported by a motion-context submission.
@@ -73,6 +86,9 @@ pub enum MotionContextError {
     /// The motion executor rejected queue insertion.
     #[error(transparent)]
     Execution(#[from] ExecutionError),
+    /// Primitive construction rejected the request.
+    #[error(transparent)]
+    Primitive(#[from] PrimitiveError),
     /// An application-defined context rejected the movement.
     #[error("{0}")]
     Custom(String),
@@ -256,6 +272,14 @@ impl MotionContext for ProgrammedMotion<'_> {
         )?;
         self.executor.enqueue(primitive)?;
         self.programmed_position = target;
+        Ok(())
+    }
+
+    /**
+     * Enqueue a timed dwell without changing the programmed endpoint or feed.
+     */
+    fn submit_dwell(&mut self, duration: Duration) -> Result<(), MotionContextError> {
+        self.executor.enqueue(Dwell::new(duration)?)?;
         Ok(())
     }
 }

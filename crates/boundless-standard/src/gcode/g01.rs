@@ -3,6 +3,7 @@ use boundless_gcode::{
 };
 use boundless_sdk::{AxisTarget, FeedRate};
 
+use super::diagnostics::argument_error;
 use super::{MotionContext, ProgrammableCoordinates};
 
 /// Standard linear interpolation with dynamically generated coordinate parameters.
@@ -131,15 +132,4 @@ impl<C: MotionContext> Instruction<C> for G01 {
         }
         Ok(())
     }
-}
-
-/**
- * Convert an argument access failure into a handler error.
- */
-fn argument_error(error: boundless_gcode::ArgumentError) -> InstructionError {
-    InstructionError::new(
-        "boundless.gcode.argument",
-        "validated G-code argument could not be read",
-    )
-    .with_source(error)
 }
