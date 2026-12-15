@@ -21,11 +21,14 @@ throughput.
 
 Never describe a change as faster without evidence. When a change touches
 interpolation, motion execution, validation, profile sampling, planning, or
-allocation behavior, add or extend a benchmark definition under
-`testing/benchmarks/`.
+allocation behavior, add or extend a crate-owned benchmark under
+`crates/<crate>/benches/performance/<name>/` with its matching `.blb` definition
+and use the Git-aware runner for historical comparisons.
 
 State the operations, parameters, units, logical tick, and execution budget so a
-measurement can be reproduced and compared.
+measurement can be reproduced and compared. Use the shared timing, allocation
+and metric primitives from `boundless-benchmark`; dirty snapshots are invalid
+and must never support official performance claims.
 
 ## Hot-path benchmarking
 

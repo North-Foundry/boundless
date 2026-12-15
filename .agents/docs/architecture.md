@@ -13,7 +13,7 @@
 | `boundless-standard` | First-party implementations of SDK contracts: constant-velocity, trapezoidal and S-curve profiles, constrained generation, linear and timed movement primitives, dwell, position-limit validator, and Euclidean metric. | `boundless-sdk` |
 | `boundless-sim` | Simulation configuration, bounded virtual observation, trace recording, and export. Uses SDK execution APIs and the standard borrowed timed primitive. | `boundless-sdk`, `boundless-standard` |
 | `boundless-cli` | Argument handling, simulation orchestration, export, and user-facing summaries. | `boundless-sdk`, `boundless-sim` |
-| `boundless-benchmark` | Declarative historical benchmark definitions, versioned workloads, measurement worker, detached Git worktree orchestration, build caching, structured history, and regression comparison. | `boundless-sdk`, `boundless-standard`, `boundless-sim`, `boundless-kinematics`, `boundless-math` |
+| `boundless-benchmark` | Benchmarking toolkit (`.blb` parsing/discovery, timing, allocation/memory primitives, metrics, reports, history, replay) and Git-aware external runner. | No application crates |
 
 Keep dependencies acyclic and directed inward as shown above. The SDK exposes
 the public extension contracts over core, math, bytecode, and VM host linking.
@@ -55,17 +55,18 @@ against SDK contracts. Core owns `euclidean_linear_length`, shared by planner
 and `TimedMovement` defaults. The SDK re-exports the extension-facing core API.
 Simulation remains a separate observer crate.
 
-Benchmarking is a separate development tool. Definitions under
-`testing/benchmarks/` select versioned Rust workloads and ordered Git
-checkpoints. The orchestrator resolves immutable commits, builds the benchmark
-worker in detached temporary worktrees, and runs the worker in a separate
-process so process startup and compilation never enter interpolation timing.
-Production crates never depend on `boundless-benchmark`. Historical API
-compatibility is confined to the benchmark infrastructure; benchmark-specific
-branches and compatibility aliases are not allowed in production crates.
-The catalog includes isolated mathematical least-squares solves, complete
-inverse kinematics for every reference and synthetic model, and continuous
-trajectory sequences seeded by the previous solution.
+Benchmarking is a separate development tool with centralized infrastructure and
+decentralized crate-owned implementations and histories. Each crate places
+benchmarks under `benches/performance/<name>/` with a matching Rust file, `.blb`
+definition and `logs/` directory. The runner resolves full Git commits, creates
+detached temporary worktrees for historical subject crates, compiles the current
+benchmark implementation against each revision through an isolated harness, and
+executes workers sequentially with timeouts and cleanup. Structured Markdown and
+JSON reports are generated from one model; dirty results use `.invalid` names
+and are excluded from official baselines. Production crates never depend on
+`boundless-benchmark`. Historical API compatibility failures are reported as
+incompatible revisions; benchmark-specific branches and compatibility aliases
+are not allowed in production crates.
 
 `boundless-bytecode` and `boundless-vm` form a domain-independent execution
 layer. Programs carry symbolic host imports with exact typed signatures;

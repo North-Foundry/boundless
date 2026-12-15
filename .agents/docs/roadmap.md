@@ -9,12 +9,13 @@ Numerical stabilization completed explicit triangular and trapezoidal constructi
 The next trace increment is an independent reader and validator for version-two traces. It can verify column order, units, timing, boundary semantics, and numerical round trips without changing the engine.
 
 Completed benchmarking infrastructure includes the standalone
-`boundless-benchmark` crate, declarative `.bldb` definitions, an initial
-workload catalog for mathematics, axes, geometry, profiles, planning, executor
-steady state, transitions, validation, end-to-end programs, and simulation,
-isolated allocation instrumentation, execution-budget reporting, versioned JSON
-history, explicit baselines, comparison policies, and detached-worktree
-historical execution with in-memory build reuse.
+`boundless-benchmark` crate with crate-owned `.blb` benchmarks and per-benchmark
+histories, a dependency-free shared toolkit for timing, allocation/live/peak
+measurement, metric definitions, noise-aware comparison, structured reports
+with metadata, Markdown/JSON pairs, `.invalid` policy, compatible baseline
+discovery, replay, and Git-aware historical execution in detached worktrees
+with in-memory build reuse. `boundless-state` is the first migrated crate
+(`memory` and `registry`).
 
 Mechanical kinematics completed as an independent crate: fixed-size 3D
 mathematics, unit quaternions and rigid transforms, dense matrix and linear

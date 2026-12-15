@@ -31,7 +31,7 @@ requirements, or avoids panics.
 | `boundless-standard` | Constant-velocity and trapezoidal profiles, trapezoidal generation, built-in linear and timed movement primitives, dwell, position-limit validator, and Euclidean metric |
 | `boundless-sim` | Bounded virtual observation, movement sequencing, time-ordered samples, and trace export |
 | `boundless-cli` | The `boundless` simulation command, built on the SDK and simulator |
-| `boundless-benchmark` | Historical benchmark definitions, measurement worker, Git worktree orchestration, versioned results, and regression comparison |
+| `boundless-benchmark` | Standardized `.blb` toolkit, Git-aware historical runner, reports, history, and replay |
 
 The application supplies geometry and a duration or requested feed. The core
 planner measures linear paths for feed programming through the shared
@@ -78,24 +78,27 @@ behavior and numerical limits are documented in
 
 ## Benchmarking
 
-`boundless-benchmark` measures the public motion APIs and can reproduce the
-same workload against historical Git checkpoints. Each `.bldb` definition binds
-a versioned Rust workload to ordered commits; the orchestrator builds compatible
-revisions in detached temporary worktrees and executes a separate measurement
-worker so compilation and process startup never enter interpolation timing.
-The catalog includes mathematical solver comparisons, complete inverse
-kinematics and continuous trajectory tracking, with accuracy notes and separate
-allocation measurements.
+`boundless-benchmark` centralizes measurement, statistics, reporting, history
+and Git-aware orchestration while each crate owns its benchmarks under
+`benches/performance/<name>/` with a matching Rust file, `.blb` definition and
+`logs/` directory. Historical runs compile the current benchmark implementation
+against revision subject sources in detached temporary worktrees; compilation
+and process startup stay outside measured operations. Reports are generated as
+deterministic Markdown/JSON pairs, dirty snapshots use `.invalid` names, and
+structured reports can be replayed. `boundless-state` provides the first
+migrated crate-owned benchmarks.
 
 ```bash
 cargo run --release -p boundless-benchmark -- list
-cargo run --release -p boundless-benchmark -- run --worktree --profile smoke
-cargo run --release -p boundless-benchmark -- run --checkpoints
-cargo run --release -p boundless-benchmark -- compare --base <ref> --head <ref>
+cargo run --release -p boundless-benchmark -- list --crate boundless-state --json
+cargo run --release -p boundless-benchmark -- run --crate boundless-state --benchmark memory --profile smoke
+cargo run --release -p boundless-benchmark -- compare --crate boundless-state --benchmark memory --from first --to HEAD --profile smoke
+cargo run --release -p boundless-benchmark -- history --crate boundless-state --benchmark memory
+cargo run --release -p boundless-benchmark -- replay <report-json-or-md-path>
 ```
 
-Results use versioned JSON under `.benchmarks/`. Baselines reference exact
-stored runs. See [benchmarking](.agents/docs/benchmarking.md) and the
+Reports and logs are stored per benchmark under `logs/`. See
+[benchmarking](.agents/docs/benchmarking.md) and the
 [performance policy](.agents/docs/performance.md).
 
 ## Temporal profiles and constrained planning
