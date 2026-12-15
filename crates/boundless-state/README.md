@@ -32,12 +32,27 @@ Registration and transaction staging serialize and validate values once outside
 registry locks. Commit validates publication identity under one write lock and
 publishes every value at one generation. One outside-lock comparison refresh
 handles a concurrent update; persistent contention falls back to comparing
-cached JSON and publishing under the same write lock, so commit retries are
-bounded. Readers and observers see either the previous values or the complete
-update, and cached JSON clones are rendered outside registry locks. Floating
-point `f32` and `f64` values must be finite, including inside nested and
+cached JSON and publishing under the same write lock. The retry count is
+bounded, although that final comparison and lock hold scale with the compared
+values, and lock acquisition remains subject to OS scheduling and is not
+latency-guaranteed. Concurrent replacements use last-writer-wins semantics;
+there is no read-modify-write isolation between staging and commit. Empty
+transactions return without acquiring a registry lock. Readers and observers see
+either the previous values or the complete update, and cached JSON clones are
+rendered outside registry locks.
+Floating point `f32` and `f64` values must be finite, including inside nested and
 optional values; invalid values are rejected before they enter the registry.
 Nullable values such as `Option<String>` serialize to JSON null normally.
+
+Value conversion and map-key acceptance match `serde_json` with its default
+features, including exact map-key formatting for finite floats, integer,
+boolean, character, string, unit-variant and newtype keys, and full-width
+128-bit integer map keys. Non-finite float values are rejected recursively where
+`serde_json::to_value` would emit null. `i128` and `u128` values are accepted
+within the `serde_json` number range
+(`i64::MIN..=u64::MAX` for `i128`, `0..=u64::MAX` for `u128`). Private encodings
+from the optional `serde_json` `raw_value` and `arbitrary_precision` features
+are not part of this serializer's data model.
 
 `read` returns the actual JSON value for a leaf and a nested JSON object for a
 branch or `/`. A missing path is an error. Parent branches exist implicitly
@@ -48,20 +63,27 @@ serializing or comparing JSON.
 
 ## Immutability contract
 
-Registered and staged values are immutable publication snapshots. `Serialize`
-must be deterministic and side-effect free, and callers must not mutate
-interior-mutable fields or state shared through `Arc` after registration or
-staging. Such mutations would not update the cached JSON and could make typed
-reads and JSON reads disagree. Publish every change by staging a fresh value
-through `Transaction::set`. Returning a clone from `Handle::read` does not
-allow mutation of the published snapshot; mutating a clone only changes that
-clone unless the value itself contains shared mutable state, which is outside
-the contract.
+Each registered or staged value is held in one private, logically immutable
+publication with its cached JSON. The registry moves values in, exposes no
+references or mutable access to stored values, clones typed reads outside its
+locks, and replaces complete publications under a transaction's write lock.
+
+Rust cannot enforce deep immutability or deterministic serialization. Types
+permitted by `Send + Sync` can still contain `Arc<Mutex<_>>`, atomics or other
+interior-mutable shared state, and a custom `Serialize` implementation can read
+or mutate external state. Mutating such state after registration or staging
+does not update cached JSON and can make typed and JSON reads disagree. Callers
+must serialize deterministically without side effects and publish every change
+as a fresh value through `Transaction::set`. `Handle::read` returns an owned
+clone; mutating that clone is isolated only when the clone does not share
+interior-mutable state with the registered value.
 
 ## Observation
 
-Each `Observer` has its own subscriptions and bounded memory: it retains one
-path per observed leaf plus a generation cursor. A global ordered index holds
+Each `Observer` has its own subscriptions and bounded memory: it retains its
+requested roots, one path per currently observed leaf, a generation cursor, and
+reusable scratch capacity equal to the largest changed-leaf batch handled by a
+single `poll`. It does not retain change history. A global ordered index holds
 only the latest revision of each live leaf. Consumers create and own explicit
 observers; there is no registry-wide default observer or `Registry::poll`.
 `observe` adds roots and returns a fresh snapshot of all active roots,
@@ -87,9 +109,11 @@ serializable values.
 
 ## Benchmark
 
-Run `cargo bench -p boundless-state --bench registry` to measure registration,
-handle updates, changed-value batches, independent snapshot materialization,
-transaction throughput for scalar and structured values, subtree reads,
-observer polling, live heap consumption, and concurrent reader/writer
-contention. Results are elapsed-time samples from the current host and are not
-historical comparisons or real-time guarantees.
+Run `cargo bench -p boundless-state --bench registry` to measure latency and
+throughput without allocation instrumentation: registration, handle updates,
+changed and unchanged batches, deterministic refresh-contention commits,
+typed and JSON reads, independent snapshots, observer polling, and concurrent
+reader/writer contention. Run `cargo bench -p boundless-state --bench memory`
+for isolated live/peak heap consumption, slow-observer memory plateaus, and
+allocation counts and bytes per operation. Results are samples from the current
+host and are not historical comparisons or real-time guarantees.
