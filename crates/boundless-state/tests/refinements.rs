@@ -1,7 +1,9 @@
 use std::collections::BTreeMap;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::mpsc;
 use std::sync::{Arc, Barrier};
 use std::thread;
+use std::time::Duration;
 
 use boundless_state::{Error, Registry};
 use serde::Serialize;
@@ -331,8 +333,116 @@ fn transaction_duplicate_detection_scales_and_failures_remain_atomic() {
     assert_eq!(state.read("/atomic/second").unwrap(), 30);
 }
 
+#[test]
+/**
+ * Verify duplicate checks on both sides of the transaction hash-set promotion threshold.
+ */
+fn transaction_duplicate_detection_covers_promotion_threshold() {
+    let state = Registry::new();
+    let handles: Vec<_> = (0..34)
+        .map(|index| {
+            state
+                .register(&format!("/threshold/leaf{index}"), 0_u64)
+                .unwrap()
+        })
+        .collect();
+    let mut transaction = state.transaction();
+    for (index, handle) in handles[..31].iter().enumerate() {
+        transaction.set(handle, index as u64).unwrap();
+    }
+    assert!(matches!(
+        transaction.set(&handles[30], 99),
+        Err(Error::DuplicatePath(_))
+    ));
+    assert!(matches!(
+        transaction.set(&handles[0], 99),
+        Err(Error::DuplicatePath(_))
+    ));
+
+    transaction.set(&handles[31], 31).unwrap();
+    assert!(matches!(
+        transaction.set(&handles[31], 99),
+        Err(Error::DuplicatePath(_))
+    ));
+    assert!(matches!(
+        transaction.set(&handles[0], 99),
+        Err(Error::DuplicatePath(_))
+    ));
+    transaction.set(&handles[32], 32).unwrap();
+    transaction.set(&handles[33], 33).unwrap();
+    assert!(matches!(
+        transaction.set(&handles[33], 99),
+        Err(Error::DuplicatePath(_))
+    ));
+    transaction.commit().unwrap();
+    assert_eq!(state.read("/threshold/leaf33").unwrap(), 33);
+}
+
+#[derive(Clone)]
+struct Gate {
+    entered: Arc<Barrier>,
+    release: Arc<Barrier>,
+}
+
+impl Gate {
+    /**
+     * Create a two-sided gate whose release waits for the tested callback.
+     */
+    fn new() -> Self {
+        Self {
+            entered: Arc::new(Barrier::new(2)),
+            release: Arc::new(Barrier::new(2)),
+        }
+    }
+
+    /**
+     * Announce entry into a callback and wait until the test permits completion.
+     */
+    fn block(&self) {
+        self.entered.wait();
+        self.release.wait();
+    }
+
+    /**
+     * Wait for the guarded callback to announce that it is blocked.
+     */
+    fn wait_entered(&self) {
+        self.entered.wait();
+    }
+
+    /**
+     * Allow the guarded callback to finish.
+     */
+    fn release(&self) {
+        self.release.wait();
+    }
+}
+
+/**
+ * Run a registry operation while a callback gate is blocked and fail if the lock is held.
+ */
+fn assert_registry_available_while_blocked(gate: &Gate, operation: impl FnOnce() + Send + 'static) {
+    let (completed, completed_rx) = mpsc::channel();
+    let worker = thread::spawn(move || {
+        operation();
+        let _ = completed.send(());
+    });
+    match completed_rx.recv_timeout(Duration::from_secs(5)) {
+        Ok(()) => {
+            gate.release();
+            worker.join().unwrap();
+        }
+        Err(_) => {
+            gate.release();
+            let _ = worker.join();
+            panic!("registry lock remained held across a user callback");
+        }
+    }
+}
+
+#[derive(Clone)]
 struct BlockingValue {
-    gates: Option<(Arc<Barrier>, Arc<Barrier>)>,
+    gates: Option<Gate>,
     value: u64,
 }
 
@@ -341,9 +451,8 @@ impl Serialize for BlockingValue {
     where
         S: serde::Serializer,
     {
-        if let Some((entered, release)) = &self.gates {
-            entered.wait();
-            release.wait();
+        if let Some(gate) = &self.gates {
+            gate.block();
         }
         serializer.serialize_u64(self.value)
     }
@@ -361,40 +470,259 @@ fn serialization_never_holds_registry_locks() {
             },
         )
         .unwrap();
-    let entered = Arc::new(Barrier::new(2));
-    let release = Arc::new(Barrier::new(2));
+    let gate = Gate::new();
     let thread_handle = handle.clone();
-    let thread_entered = Arc::clone(&entered);
-    let thread_release = Arc::clone(&release);
+    let thread_gate = gate.clone();
     let transaction = state.transaction();
     let worker = thread::spawn(move || {
         let mut transaction = transaction;
         let result = transaction.set(
             &thread_handle,
             BlockingValue {
-                gates: Some((thread_entered, thread_release)),
+                gates: Some(thread_gate),
                 value: 99,
             },
         );
         (transaction, result)
     });
 
-    entered.wait();
-    state.remove("/blocked").unwrap();
-    state
-        .register(
-            "/blocked",
-            BlockingValue {
-                gates: None,
-                value: 7,
-            },
-        )
-        .unwrap();
-    release.wait();
+    gate.wait_entered();
+    let available_state = state.clone();
+    assert_registry_available_while_blocked(&gate, move || {
+        available_state.remove("/blocked").unwrap();
+        available_state
+            .register(
+                "/blocked",
+                BlockingValue {
+                    gates: None,
+                    value: 7,
+                },
+            )
+            .unwrap();
+    });
     let (transaction, set_result) = worker.join().unwrap();
     assert!(set_result.is_ok());
     assert!(matches!(transaction.commit(), Err(Error::StaleHandle(_))));
     assert_eq!(state.read("/blocked").unwrap(), 7);
+}
+
+#[derive(Serialize)]
+struct CloningValue {
+    value: u64,
+    #[serde(skip_serializing)]
+    gate: Option<Gate>,
+}
+
+impl Clone for CloningValue {
+    /**
+     * Block the typed snapshot clone while the gate is armed.
+     */
+    fn clone(&self) -> Self {
+        if let Some(gate) = &self.gate {
+            gate.block();
+        }
+        Self {
+            value: self.value,
+            gate: None,
+        }
+    }
+}
+
+#[test]
+fn typed_value_clone_never_holds_registry_locks() {
+    let state = Registry::new();
+    let gate = Gate::new();
+    let handle = state
+        .register(
+            "/clone",
+            CloningValue {
+                value: 42,
+                gate: Some(gate.clone()),
+            },
+        )
+        .unwrap();
+    let worker_state = state.clone();
+    let worker_handle = handle.clone();
+    let worker = thread::spawn(move || worker_handle.read(&worker_state).unwrap().value);
+
+    gate.wait_entered();
+    let available_state = state.clone();
+    assert_registry_available_while_blocked(&gate, move || {
+        available_state
+            .register("/other", 1_u64)
+            .expect("registry write while typed clone is blocked");
+    });
+    assert_eq!(worker.join().unwrap(), 42);
+}
+
+#[derive(Serialize)]
+struct DroppingValue {
+    value: u64,
+    #[serde(skip_serializing)]
+    gate: Option<Gate>,
+}
+
+impl Drop for DroppingValue {
+    /**
+     * Block old publication destruction while the gate is armed.
+     */
+    fn drop(&mut self) {
+        if let Some(gate) = &self.gate {
+            gate.block();
+        }
+    }
+}
+
+#[test]
+fn replaced_publication_drop_never_holds_registry_locks() {
+    let state = Registry::new();
+    let gate = Gate::new();
+    let handle = state
+        .register(
+            "/drop",
+            DroppingValue {
+                value: 1,
+                gate: Some(gate.clone()),
+            },
+        )
+        .unwrap();
+    let worker_state = state.clone();
+    let worker_handle = handle.clone();
+    let worker = thread::spawn(move || {
+        let mut transaction = worker_state.transaction();
+        transaction
+            .set(
+                &worker_handle,
+                DroppingValue {
+                    value: 2,
+                    gate: None,
+                },
+            )
+            .unwrap();
+        transaction.commit().unwrap();
+    });
+
+    gate.wait_entered();
+    let available_state = state.clone();
+    assert_registry_available_while_blocked(&gate, move || {
+        assert_eq!(available_state.read("/drop").unwrap(), json!({"value": 2}));
+    });
+    worker.join().unwrap();
+}
+
+#[test]
+/**
+ * Force the contended commit refresh branch with a blocked serializer instead of thread timing.
+ */
+fn concurrent_publication_deterministically_refreshes_staged_expectations() {
+    let state = Registry::new();
+    let handle = state
+        .register(
+            "/fallback/value",
+            BlockingValue {
+                gates: None,
+                value: 0,
+            },
+        )
+        .unwrap();
+    let observer = state.observer();
+    observer.observe(&["/fallback".into()]).unwrap();
+
+    let gate = Gate::new();
+    let worker_handle = handle.clone();
+    let worker_gate = gate.clone();
+    let transaction = state.transaction();
+    let worker = thread::spawn(move || {
+        let mut transaction = transaction;
+        let result = transaction.set(
+            &worker_handle,
+            BlockingValue {
+                gates: Some(worker_gate),
+                value: 2,
+            },
+        );
+        (transaction, result)
+    });
+
+    gate.wait_entered();
+    let mut concurrent = state.transaction();
+    concurrent
+        .set(
+            &handle,
+            BlockingValue {
+                gates: None,
+                value: 1,
+            },
+        )
+        .unwrap();
+    concurrent.commit().unwrap();
+    gate.release();
+    let (transaction, set_result) = worker.join().unwrap();
+    set_result.unwrap();
+    transaction.commit().unwrap();
+
+    assert_eq!(handle.read(&state).unwrap().value, 2);
+    assert_eq!(state.read("/fallback/value").unwrap(), json!(2));
+    let batch = observer.poll().unwrap();
+    assert_eq!(batch.payload["/fallback/value"], 2);
+}
+
+#[test]
+/**
+ * Prove that a transaction does not publish one staged leaf before the whole batch commits.
+ */
+fn staged_transaction_is_invisible_until_atomic_commit() {
+    let state = Registry::new();
+    let left = state
+        .register(
+            "/pair/left",
+            BlockingValue {
+                gates: None,
+                value: 0,
+            },
+        )
+        .unwrap();
+    let right = state.register("/pair/right", 0_u64).unwrap();
+    let observer = state.observer();
+    observer.observe(&["/pair".into()]).unwrap();
+
+    let gate = Gate::new();
+    let worker_state = state.clone();
+    let worker_left = left.clone();
+    let worker_right = right.clone();
+    let worker_gate = gate.clone();
+    let worker = thread::spawn(move || {
+        let mut transaction = worker_state.transaction();
+        transaction
+            .set(
+                &worker_left,
+                BlockingValue {
+                    gates: Some(worker_gate),
+                    value: 10,
+                },
+            )
+            .unwrap();
+        transaction.set(&worker_right, 10).unwrap();
+        transaction.commit().unwrap();
+    });
+
+    gate.wait_entered();
+    assert_eq!(left.read(&state).unwrap().value, 0);
+    assert_eq!(state.read("/pair/right").unwrap(), 0);
+    assert_eq!(observer.poll().unwrap(), Default::default());
+    gate.release();
+    worker.join().unwrap();
+
+    assert_eq!(left.read(&state).unwrap().value, 10);
+    assert_eq!(state.read("/pair/right").unwrap(), 10);
+    let batch = observer.poll().unwrap();
+    assert_eq!(
+        batch.payload,
+        BTreeMap::from([
+            ("/pair/left".into(), json!(10)),
+            ("/pair/right".into(), json!(10))
+        ])
+    );
 }
 
 #[derive(Clone, Serialize)]
@@ -595,7 +923,10 @@ fn concurrent_transactions_and_reads_remain_atomic() {
 }
 
 #[test]
-fn commit_makes_progress_under_continuous_writer_contention() {
+/**
+ * Stress concurrent commit completion while other writers continuously preempt the hot leaves.
+ */
+fn concurrent_commits_complete_under_continuous_writer_contention() {
     let state = Registry::new();
     let left = state.register("/hot/left", 0_u64).unwrap();
     let right = state.register("/hot/right", 0_u64).unwrap();

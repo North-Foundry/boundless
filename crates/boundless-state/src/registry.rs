@@ -1,6 +1,6 @@
 use serde::Serialize;
 use serde_json::Value;
-use std::any::{Any, TypeId};
+use std::any::Any;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::marker::PhantomData;
 use std::ops::Bound;
@@ -9,7 +9,6 @@ use thiserror::Error as ThisError;
 
 struct Entry {
     publication: Arc<dyn Publication>,
-    type_id: TypeId,
     version: u64,
     path: Arc<str>,
 }
@@ -52,6 +51,40 @@ struct Shared {
 
 static NEXT_ID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
 
+/**
+ * Construct a stale-handle error on cold validation paths.
+ */
+#[cold]
+#[inline(never)]
+fn stale_path(path: &str) -> Error {
+    Error::StaleHandle(path.to_owned())
+}
+
+#[cfg(test)]
+thread_local! {
+    static AFTER_REFRESH_HOOK: std::cell::RefCell<Option<Box<dyn FnMut()>>> =
+        std::cell::RefCell::new(None);
+}
+
+/**
+ * Install a one-shot callback after a contention refresh on the current test thread.
+ */
+#[cfg(test)]
+fn set_after_refresh_hook(hook: impl FnMut() + 'static) {
+    AFTER_REFRESH_HOOK.with(|slot| *slot.borrow_mut() = Some(Box::new(hook)));
+}
+
+/**
+ * Run and remove the current test thread's post-refresh contention hook.
+ */
+#[cfg(test)]
+fn run_after_refresh_hook() {
+    let hook = AFTER_REFRESH_HOOK.with(|slot| slot.borrow_mut().take());
+    if let Some(mut hook) = hook {
+        hook();
+    }
+}
+
 /// Errors returned by registry operations.
 #[derive(Debug, ThisError)]
 pub enum Error {
@@ -71,7 +104,7 @@ pub enum Error {
     /// the same path.
     #[error("handle is stale: {0}")]
     StaleHandle(String),
-    /// A staged or typed read value has a different type from its registered value.
+    /// A typed read could not match the registered value type.
     #[error("value type does not match registered state at {0}")]
     TypeMismatch(String),
     /// A requested path does not exist.
@@ -116,11 +149,12 @@ impl<T> Handle<T> {
     /**
      * Read the latest typed value registered for this handle.
      *
-     * Returns a cloned typed snapshot outside the registry lock. Registered
-     * values are immutable publications: mutating shared or interior-mutable
-     * state outside a transaction can diverge from the cached JSON. Publish
-     * updates through [`Transaction::set`] with a fresh value instead. New
-     * reads through a stale handle fail with [`Error::StaleHandle`].
+     * Returns an owned clone made outside the registry lock. The registry never
+     * exposes references to stored values, but Rust cannot enforce deep
+     * immutability: if `T` contains interior-mutable or shared state, mutating it
+     * elsewhere can change later clones without updating cached JSON. Publish
+     * updates through [`Transaction::set`] with a fresh value instead. New reads
+     * through a stale handle fail with [`Error::StaleHandle`].
      */
     pub fn read(&self, registry: &Registry) -> Result<T, Error>
     where
@@ -132,11 +166,8 @@ impl<T> Handle<T> {
         let publication = {
             let store = registry.shared.store.read().map_err(|_| Error::Poisoned)?;
             let Some(entry) = store.by_id.get(&self.registration_id) else {
-                return Err(Error::StaleHandle(self.path.to_string()));
+                return Err(stale_path(&self.path));
             };
-            if entry.type_id != TypeId::of::<T>() {
-                return Err(Error::TypeMismatch(self.path.to_string()));
-            }
             Arc::clone(&entry.publication)
         };
         publication
@@ -189,11 +220,12 @@ impl Registry {
     /// # Immutability contract
     ///
     /// Registration captures the typed value and its serialized JSON as one
-    /// immutable publication. `Serialize` must be deterministic and free of
-    /// state mutations or side effects that change the value. Do not mutate
-    /// interior-mutable fields or state shared through `Arc` after registration,
-    /// because the cached JSON cannot observe those changes. Publish every
-    /// change as a fresh value through [`Transaction::set`].
+    /// logically immutable publication. The API moves the value in and never
+    /// exposes mutable access to it. Rust cannot enforce deep immutability or
+    /// deterministic serialization, so `Serialize` must be side-effect free and
+    /// callers must not mutate reachable interior-mutable state or shared state
+    /// after registration; cached JSON cannot observe those mutations. Publish
+    /// every change as a fresh value through [`Transaction::set`].
     pub fn register<T>(&self, path: &str, value: T) -> Result<Handle<T>, Error>
     where
         T: Serialize + Send + Sync + 'static,
@@ -201,7 +233,8 @@ impl Registry {
         validate_path(path, false)?;
         let json = crate::serializer::to_value(&value)?;
         let shared_path: Arc<str> = Arc::from(path);
-        let result: Result<Handle<T>, Error> = {
+        let publication: Arc<dyn Publication> = Arc::new(ValueEntry { value, json });
+        {
             let mut store = self.shared.store.write().map_err(|_| Error::Poisoned)?;
             if store.entries.contains_key(path) {
                 Err(Error::DuplicatePath(path.into()))
@@ -214,7 +247,6 @@ impl Registry {
                 let version = store.generation;
                 let registration_id = NEXT_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                 store.topology = version;
-                let publication: Arc<dyn Publication> = Arc::new(ValueEntry { value, json });
                 store
                     .entries
                     .insert(Arc::clone(&shared_path), registration_id);
@@ -223,7 +255,6 @@ impl Registry {
                     registration_id,
                     Entry {
                         publication,
-                        type_id: TypeId::of::<T>(),
                         version,
                         path: Arc::clone(&shared_path),
                     },
@@ -235,8 +266,7 @@ impl Registry {
                     marker: PhantomData,
                 })
             }
-        };
-        result
+        }
     }
 
     /// Start an atomic multi-leaf update transaction.
@@ -290,7 +320,7 @@ impl Registry {
     /// Remove a registered leaf or every leaf beneath a branch path.
     pub fn remove(&self, path: &str) -> Result<(), Error> {
         validate_path(path, false)?;
-        let removed = {
+        let (removed, empty_indexes) = {
             let mut store = self.shared.store.write().map_err(|_| Error::Poisoned)?;
             let targets: Vec<(Arc<str>, u64)> =
                 if let Some((key, id)) = store.entries.get_key_value(path) {
@@ -316,9 +346,19 @@ impl Registry {
             }
             store.generation += 1;
             store.topology = store.generation;
-            removed
+            let empty_indexes = if store.entries.is_empty() {
+                Some((
+                    std::mem::take(&mut store.entries),
+                    std::mem::take(&mut store.by_id),
+                    std::mem::take(&mut store.revisions),
+                ))
+            } else {
+                None
+            };
+            (removed, empty_indexes)
         };
         drop(removed);
+        drop(empty_indexes);
         Ok(())
     }
 
@@ -330,7 +370,6 @@ impl Registry {
 
 struct Staged {
     path: Arc<str>,
-    type_id: TypeId,
     registration_id: u64,
     publication: Arc<dyn Publication>,
     expected: Arc<dyn Publication>,
@@ -350,11 +389,10 @@ impl Transaction {
     /// locks, rejecting foreign handles, stale registrations, and duplicate
     /// writes before commit.
     ///
-    /// The staged value is an immutable publication from this point onward:
-    /// serialize it deterministically and do not mutate it or shared state
-    /// reachable from it before commit. Commit publishes a fresh typed value
-    /// and matching cached JSON together; interactions with interior-mutable
-    /// state outside transactions are unsupported.
+    /// The staged value becomes part of a logically immutable publication that
+    /// commit publishes together with its cached JSON. Rust cannot verify deep
+    /// immutability: serialize deterministically and do not mutate reachable
+    /// interior-mutable or shared state before or after commit.
     pub fn set<T>(&mut self, handle: &Handle<T>, value: T) -> Result<(), Error>
     where
         T: Serialize + Send + Sync + 'static,
@@ -365,13 +403,13 @@ impl Transaction {
         let expected = {
             let store = self.shared.store.read().map_err(|_| Error::Poisoned)?;
             let Some(entry) = store.by_id.get(&handle.registration_id) else {
-                return Err(Error::StaleHandle(handle.path.to_string()));
+                return Err(stale_path(&handle.path));
             };
-            if entry.type_id != TypeId::of::<T>() {
-                return Err(Error::StaleHandle(handle.path.to_string()));
-            }
             Arc::clone(&entry.publication)
         };
+        // A Handle<T> is created only for one registration ID whose publication is
+        // ValueEntry<T>; registration IDs are never reused. Safe callers therefore
+        // cannot supply a mismatched staged type, so staging needs no TypeId check.
         let duplicate = match &self.seen {
             Some(seen) => seen.contains(&handle.registration_id),
             None => self
@@ -388,7 +426,6 @@ impl Transaction {
         let registration_id = handle.registration_id;
         self.staged.push(Staged {
             path: handle.path.clone(),
-            type_id: TypeId::of::<T>(),
             registration_id,
             publication,
             expected,
@@ -416,28 +453,31 @@ impl Transaction {
     /// concurrent publication changed a staged handle, one outside-lock JSON
     /// comparison refreshes expectations and the commit is attempted once more.
     /// Persistent contention falls back to comparing cached JSON and publishing
-    /// under one write lock, so commit attempts are bounded and progress is
-    /// guaranteed.
+    /// under one write lock. The number of optimistic attempts is bounded;
+    /// acquiring the registry `RwLock` remains subject to OS scheduling and is
+    /// not latency-guaranteed.
+    ///
+    /// Concurrent replacements use last-writer-wins semantics. There is no
+    /// read-modify-write isolation between staging and commit; use
+    /// [`Registry::read_many`] when several paths must come from one snapshot.
     pub fn commit(self) -> Result<(), Error> {
+        if self.staged.is_empty() {
+            return Ok(());
+        }
         let mut staged = self.staged;
         let mut store = self.shared.store.write().map_err(|_| Error::Poisoned)?;
         for staged_entry in &staged {
-            let Some(entry) = store.by_id.get(&staged_entry.registration_id) else {
-                return Err(Error::StaleHandle(staged_entry.path.to_string()));
-            };
-            if entry.type_id != staged_entry.type_id {
-                return Err(Error::TypeMismatch(staged_entry.path.to_string()));
-            }
-            if !Arc::ptr_eq(&entry.publication, &staged_entry.expected) {
+            if !Arc::ptr_eq(
+                &current_entry(&store, staged_entry)?.publication,
+                &staged_entry.expected,
+            ) {
                 drop(store);
                 commit_contended(&self.shared, &mut staged)?;
-                drop(staged);
                 return Ok(());
             }
         }
         commit_locked(&mut store, &mut staged);
         drop(store);
-        drop(staged);
         Ok(())
     }
 }
@@ -447,19 +487,29 @@ impl Transaction {
  *
  * One outside-lock comparison refresh is attempted. If another writer wins the
  * race again, cached JSON is compared under the final write lock instead of
- * retrying again, bounding commit work and guaranteeing progress.
+ * retrying again. This bounds optimistic retries; `RwLock` acquisition latency
+ * remains outside this crate's guarantee.
  */
 #[cold]
 fn commit_contended(shared: &Shared, staged: &mut [Staged]) -> Result<(), Error> {
     refresh_staged(shared, staged)?;
+    #[cfg(test)]
+    run_after_refresh_hook();
+    commit_after_refresh(shared, staged)
+}
+
+/**
+ * Acquire the final write lock and publish values refreshed outside it.
+ */
+#[inline]
+fn commit_after_refresh(shared: &Shared, staged: &mut [Staged]) -> Result<(), Error> {
     let mut store = shared.store.write().map_err(|_| Error::Poisoned)?;
-    if !validate_publications(&store, staged)? {
+    if !all_publications_current(&store, staged)? {
         for staged_entry in staged.iter_mut() {
-            let entry = store
-                .by_id
-                .get(&staged_entry.registration_id)
-                .expect("validated staged entry");
-            staged_entry.changed = entry.publication.json() != staged_entry.publication.json();
+            let entry = current_entry(&store, staged_entry)?;
+            if !Arc::ptr_eq(&entry.publication, &staged_entry.expected) {
+                staged_entry.changed = entry.publication.json() != staged_entry.publication.json();
+            }
         }
     }
     commit_locked(&mut store, staged);
@@ -468,17 +518,33 @@ fn commit_contended(shared: &Shared, staged: &mut [Staged]) -> Result<(), Error>
 }
 
 /**
+ * Construct a stale-handle error on the cold validation path.
+ */
+#[cold]
+#[inline(never)]
+fn stale_handle(staged: &Staged) -> Error {
+    stale_path(&staged.path)
+}
+
+/**
+ * Resolve one live staged registration or report its registration as stale.
+ */
+#[inline(always)]
+fn current_entry<'a>(store: &'a Store, staged: &Staged) -> Result<&'a Entry, Error> {
+    match store.by_id.get(&staged.registration_id) {
+        Some(entry) => Ok(entry),
+        None => Err(stale_handle(staged)),
+    }
+}
+
+/**
  * Validate every staged registration and report whether all expected publications remain current.
  */
-fn validate_publications(store: &Store, staged: &[Staged]) -> Result<bool, Error> {
+#[inline(always)]
+fn all_publications_current(store: &Store, staged: &[Staged]) -> Result<bool, Error> {
     let mut matches = true;
     for staged_entry in staged {
-        let Some(entry) = store.by_id.get(&staged_entry.registration_id) else {
-            return Err(Error::StaleHandle(staged_entry.path.to_string()));
-        };
-        if entry.type_id != staged_entry.type_id {
-            return Err(Error::TypeMismatch(staged_entry.path.to_string()));
-        }
+        let entry = current_entry(store, staged_entry)?;
         if !Arc::ptr_eq(&entry.publication, &staged_entry.expected) {
             matches = false;
         }
@@ -520,16 +586,11 @@ fn commit_locked(store: &mut Store, staged: &mut [Staged]) {
  * Refresh staged comparison baselines after a concurrent publication changed.
  */
 fn refresh_staged(shared: &Shared, staged: &mut [Staged]) -> Result<(), Error> {
+    let mut current = Vec::with_capacity(staged.len());
     let current = {
         let store = shared.store.read().map_err(|_| Error::Poisoned)?;
-        let mut current = Vec::with_capacity(staged.len());
         for staged_entry in staged.iter() {
-            let Some(entry) = store.by_id.get(&staged_entry.registration_id) else {
-                return Err(Error::StaleHandle(staged_entry.path.to_string()));
-            };
-            if entry.type_id != staged_entry.type_id {
-                return Err(Error::TypeMismatch(staged_entry.path.to_string()));
-            }
+            let entry = current_entry(&store, staged_entry)?;
             current.push(Arc::clone(&entry.publication));
         }
         current
@@ -578,24 +639,20 @@ impl Observer {
             next_roots.insert(root.clone());
         }
         let effective = effective_roots(&next_roots);
-        let materials: Vec<(String, Option<SnapshotValue>)>;
-        let next_leaves: BTreeSet<Arc<str>>;
-        let generation: u64;
-        {
+        let (materials, next_leaves, generation) = {
             let store = self.shared.store.read().map_err(|_| Error::Poisoned)?;
-            materials = effective
+            let materials: Vec<Option<SnapshotValue>> = effective
                 .iter()
-                .map(|root| (root.clone(), capture_path(&store, root)))
+                .map(|root| capture_path(&store, root))
                 .collect();
-            next_leaves = active_leaves(&store, &effective);
-            generation = store.generation;
-        }
+            let next_leaves = active_leaves(&store, &effective);
+            (materials, next_leaves, store.generation)
+        };
         let mut batch = Batch::default();
-        for (root, material) in materials {
+        for (root, material) in effective.into_iter().zip(materials) {
             if let Some(material) = material {
-                batch
-                    .payload
-                    .insert(root.clone(), render_snapshot_value(&root, material));
+                let value = render_snapshot_value(&root, material);
+                batch.payload.insert(root, value);
             } else {
                 batch.removed.push(root);
             }
@@ -625,12 +682,11 @@ impl Observer {
     /// previous observation or poll. New descendants are discovered here.
     pub fn poll(&self) -> Result<Batch, Error> {
         let mut state = self.state.lock().map_err(|_| Error::Poisoned)?;
-        let (removed, next_leaves, generation) = {
+        let (next_leaves, generation) = {
             let store = self.shared.store.read().map_err(|_| Error::Poisoned)?;
             if state.generation == store.generation {
                 return Ok(Batch::default());
             }
-            state.scratch.clear();
             for (_, id) in store
                 .revisions
                 .range((state.generation.saturating_add(1), 0)..)
@@ -642,29 +698,31 @@ impl Observer {
                         .push((Arc::clone(&entry.path), Arc::clone(&entry.publication)));
                 }
             }
-            let (removed, next_leaves) = if state.generation < store.topology {
+            let next_leaves = if state.generation < store.topology {
                 let effective = effective_roots(&state.roots);
-                let leaves = active_leaves(&store, &effective);
-                let removed = state.leaves.difference(&leaves).cloned().collect();
-                (removed, Some(leaves))
+                Some(active_leaves(&store, &effective))
             } else {
-                (Vec::new(), None)
+                None
             };
-            (removed, next_leaves, store.generation)
+            (next_leaves, store.generation)
         };
         let mut payload = BTreeMap::new();
         for (path, publication) in state.scratch.drain(..) {
             payload.insert(path.to_string(), publication.json().clone());
         }
-        let batch = Batch {
-            payload,
-            removed: removed.into_iter().map(|path| path.to_string()).collect(),
-        };
-        if let Some(leaves) = next_leaves {
+        let removed = if let Some(leaves) = next_leaves {
+            let removed = state
+                .leaves
+                .difference(&leaves)
+                .map(|path| path.to_string())
+                .collect();
             state.leaves = leaves;
-        }
+            removed
+        } else {
+            Vec::new()
+        };
         state.generation = generation;
-        Ok(batch)
+        Ok(Batch { payload, removed })
     }
 }
 
@@ -868,6 +926,9 @@ fn has_ancestor_root(roots: &BTreeSet<String>, root: &str) -> bool {
     if root == "/" {
         return false;
     }
+    if roots.contains("/") {
+        return true;
+    }
     let mut slash = root.rfind('/');
     while let Some(index) = slash {
         if roots.contains(&root[..index]) {
@@ -879,4 +940,227 @@ fn has_ancestor_root(roots: &BTreeSet<String>, root: &str) -> bool {
         slash = root[..index].rfind('/');
     }
     false
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    /**
+     * Value whose JSON projection omits `hidden`, matching schema evolution cases.
+     */
+    #[derive(Clone, Debug, PartialEq, Serialize)]
+    struct Projected {
+        visible: u64,
+        #[serde(skip)]
+        hidden: u64,
+    }
+
+    /**
+     * Read the registry generation for synchronization assertions.
+     */
+    fn generation(registry: &Registry) -> u64 {
+        registry
+            .shared
+            .store
+            .read()
+            .map(|store| store.generation)
+            .map_err(|_| ())
+            .unwrap()
+    }
+
+    /**
+     * Read one entry's last changed generation.
+     */
+    fn entry_version(registry: &Registry, registration_id: u64) -> u64 {
+        registry
+            .shared
+            .store
+            .read()
+            .map(|store| store.by_id[&registration_id].version)
+            .map_err(|_| ())
+            .unwrap()
+    }
+
+    /**
+     * Verify one uncontended commit publishes every staged leaf at one generation.
+     */
+    #[test]
+    fn uncontended_commit_publishes_multiple_values_atomically() {
+        let registry = Registry::new();
+        let left = registry.register("/pair/left", 0_u64).unwrap();
+        let right = registry.register("/pair/right", 0_u64).unwrap();
+        let observer = registry.observer();
+        observer.observe(&["/pair".into()]).unwrap();
+        let before = generation(&registry);
+
+        let mut transaction = registry.transaction();
+        transaction.set(&left, 10).unwrap();
+        transaction.set(&right, 20).unwrap();
+        transaction.commit().unwrap();
+
+        let after = generation(&registry);
+        assert_eq!(after, before + 1);
+        assert_eq!(entry_version(&registry, left.registration_id), after);
+        assert_eq!(entry_version(&registry, right.registration_id), after);
+        assert_eq!(registry.read("/pair/left").unwrap(), json!(10));
+        assert_eq!(registry.read("/pair/right").unwrap(), json!(20));
+        assert_eq!(left.read(&registry).unwrap(), 10);
+        assert_eq!(right.read(&registry).unwrap(), 20);
+        let batch = observer.poll().unwrap();
+        assert_eq!(batch.payload.len(), 2);
+        assert_eq!(batch.payload["/pair/left"], 10);
+        assert_eq!(batch.payload["/pair/right"], 20);
+    }
+
+    /**
+     * Verify the outside-lock refresh recomputes JSON change suppression.
+     */
+    #[test]
+    fn commit_after_one_refresh_recomputes_changed_flag() {
+        let registry = Registry::new();
+        let handle = registry
+            .register(
+                "/projected",
+                Projected {
+                    visible: 0,
+                    hidden: 0,
+                },
+            )
+            .unwrap();
+        let observer = registry.observer();
+        observer.observe(&["/projected".into()]).unwrap();
+
+        let mut staged = registry.transaction();
+        staged
+            .set(
+                &handle,
+                Projected {
+                    visible: 1,
+                    hidden: 10,
+                },
+            )
+            .unwrap();
+        let mut external = registry.transaction();
+        external
+            .set(
+                &handle,
+                Projected {
+                    visible: 1,
+                    hidden: 20,
+                },
+            )
+            .unwrap();
+        external.commit().unwrap();
+        assert!(!observer.poll().unwrap().payload.is_empty());
+
+        let generation_before = generation(&registry);
+        let version_before = entry_version(&registry, handle.registration_id);
+        staged.commit().unwrap();
+
+        assert_eq!(generation(&registry), generation_before);
+        assert_eq!(
+            entry_version(&registry, handle.registration_id),
+            version_before
+        );
+        assert_eq!(
+            handle.read(&registry).unwrap(),
+            Projected {
+                visible: 1,
+                hidden: 10,
+            }
+        );
+        assert_eq!(registry.read("/projected").unwrap(), json!({"visible": 1}));
+        assert!(observer.poll().unwrap().payload.is_empty());
+    }
+
+    /**
+     * Force a second race after refresh and verify the final in-lock fallback is atomic.
+     */
+    #[test]
+    fn commit_through_final_fallback_publishes_multiple_values_atomically() {
+        let registry = Registry::new();
+        let left = registry.register("/pair/left", 0_u64).unwrap();
+        let right = registry.register("/pair/right", 0_u64).unwrap();
+        let observer = registry.observer();
+        observer.observe(&["/pair".into()]).unwrap();
+
+        let mut staged = registry.transaction();
+        staged.set(&left, 1).unwrap();
+        staged.set(&right, 2).unwrap();
+
+        let mut first_race = registry.transaction();
+        first_race.set(&left, 1).unwrap();
+        first_race.set(&right, 2).unwrap();
+        first_race.commit().unwrap();
+        assert!(!observer.poll().unwrap().payload.is_empty());
+
+        let generation_before = generation(&registry);
+        let hook_registry = registry.clone();
+        let hook_left = left.clone();
+        let hook_right = right.clone();
+        set_after_refresh_hook(move || {
+            let mut second_race = hook_registry.transaction();
+            second_race.set(&hook_left, 3).unwrap();
+            second_race.set(&hook_right, 4).unwrap();
+            second_race.commit().unwrap();
+        });
+        staged.commit().unwrap();
+
+        let final_generation = generation(&registry);
+        assert_eq!(final_generation, generation_before + 2);
+        assert_eq!(
+            entry_version(&registry, left.registration_id),
+            final_generation
+        );
+        assert_eq!(
+            entry_version(&registry, right.registration_id),
+            final_generation
+        );
+        assert_eq!(registry.read("/pair/left").unwrap(), json!(1));
+        assert_eq!(registry.read("/pair/right").unwrap(), json!(2));
+        assert_eq!(left.read(&registry).unwrap(), 1);
+        assert_eq!(right.read(&registry).unwrap(), 2);
+        let batch = observer.poll().unwrap();
+        assert_eq!(batch.payload.len(), 2);
+        assert_eq!(batch.payload["/pair/left"], 1);
+        assert_eq!(batch.payload["/pair/right"], 2);
+    }
+
+    /**
+     * Verify a replacement during final fallback rejects the whole staged batch.
+     */
+    #[test]
+    fn stale_handle_is_detected_during_contention_without_partial_update() {
+        let registry = Registry::new();
+        let first = registry.register("/atomic/first", 0_u64).unwrap();
+        let second = registry.register("/atomic/second", 0_u64).unwrap();
+
+        let mut staged = registry.transaction();
+        staged.set(&first, 10).unwrap();
+        staged.set(&second, 20).unwrap();
+
+        let mut first_race = registry.transaction();
+        first_race.set(&first, 1).unwrap();
+        first_race.set(&second, 2).unwrap();
+        first_race.commit().unwrap();
+        let generation_before = generation(&registry);
+        let first_version = entry_version(&registry, first.registration_id);
+
+        let hook_registry = registry.clone();
+        set_after_refresh_hook(move || {
+            hook_registry.remove("/atomic/second").unwrap();
+            hook_registry.register("/atomic/second", 7_u64).unwrap();
+        });
+        let error = staged.commit().unwrap_err();
+        assert!(matches!(error, Error::StaleHandle(_)));
+        assert_eq!(generation(&registry), generation_before + 2);
+        assert_eq!(
+            entry_version(&registry, first.registration_id),
+            first_version
+        );
+        assert_eq!(registry.read("/atomic/first").unwrap(), json!(1));
+        assert_eq!(registry.read("/atomic/second").unwrap(), json!(7));
+    }
 }

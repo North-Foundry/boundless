@@ -126,6 +126,34 @@ fn subtree_matching_respects_segment_boundaries_and_observers_are_independent() 
 
 #[test]
 /**
+ * Verify the root subscription deduplicates child roots and remains user-removable.
+ */
+fn root_observation_deduplicates_descendant_roots() {
+    let registry = Registry::new();
+    let value = registry.register("/a/value", 1_u64).unwrap();
+    let observer = registry.observer();
+    let batch = observer
+        .observe(&["/missing".into(), "/a".into(), "/".into()])
+        .unwrap();
+    assert_eq!(batch.payload.len(), 1);
+    assert_eq!(batch.payload["/"], serde_json::json!({"a": {"value": 1}}));
+    assert!(batch.removed.is_empty());
+
+    let reverse = registry.observer();
+    let batch = reverse.observe(&["/a".into(), "/".into()]).unwrap();
+    assert_eq!(batch.payload.len(), 1);
+    assert_eq!(batch.payload["/"]["a"]["value"], 1);
+    assert!(batch.removed.is_empty());
+
+    observer.unobserve(&["/".into()]).unwrap();
+    let mut transaction = registry.transaction();
+    transaction.set(&value, 2).unwrap();
+    transaction.commit().unwrap();
+    assert_eq!(observer.poll().unwrap().payload["/a/value"], 2);
+}
+
+#[test]
+/**
  * Verify non-finite scalar values fail at JSON serialization boundaries.
  */
 fn non_finite_scalar_is_rejected_during_registration() {

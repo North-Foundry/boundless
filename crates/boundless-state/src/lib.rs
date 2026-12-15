@@ -5,11 +5,21 @@
 //! reused by reads, snapshots, and observer deltas; typed values remain
 //! available through [`Handle::read`].
 //!
-//! Registered values are immutable publication snapshots. Their `Serialize`
-//! implementation must be deterministic and side-effect free, and callers must
-//! not mutate interior-mutable fields or shared state after registration or
-//! staging. Publish updates through [`Transaction::set`] with fresh values so
-//! typed storage and cached JSON remain consistent.
+//! # Immutability contract
+//!
+//! The registry stores each typed value and its cached JSON in a private,
+//! logically immutable publication. It moves values in, exposes no references
+//! or mutable access to stored values, and replaces complete publications under
+//! a transaction's write lock. [`Handle::read`] clones the typed value outside
+//! registry locks, and JSON reads clone the cached JSON.
+//!
+//! Rust cannot enforce deep immutability or deterministic serialization. A
+//! value that contains interior mutability or shared handles permitted by
+//! `Send + Sync` (for example `Arc<Mutex<_>>` or atomics), or whose `Serialize`
+//! implementation reads mutable external state, can change after registration
+//! or staging without updating the cached JSON. The typed value and JSON then
+//! disagree. Callers must serialize deterministically without side effects and
+//! publish every change as a fresh value through [`Transaction::set`].
 //!
 //! Register leaves at absolute paths such as `/motion/axes/X`; path segments
 //! accept ASCII letters, digits, `_`, and `-`. Reads of branches and `/`
