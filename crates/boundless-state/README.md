@@ -1,8 +1,10 @@
 # boundless-state
 
 `boundless-state` provides a domain-neutral typed registry for hierarchical
-observable state. The registry stores typed Rust values; `serde_json::Value` is
-used for validation, change comparison and snapshots. Handles resolve directly by registration ID.
+observable state. The registry preserves typed Rust values and caches their
+validated JSON representation so each value is serialized once. Handles resolve
+directly by registration ID and support typed reads through
+`Handle::read(&registry)`.
 
 ## Registry and transactions
 
@@ -22,39 +24,49 @@ update.set(&enabled, true)?;
 update.set(&target, 12.5)?;
 update.commit()?;
 assert_eq!(state.read("/machine")?["enabled"], true);
+assert!(enabled.read(&state)?);
 # Ok::<(), boundless_state::Error>(())
 ```
 
-Transactions validate every staged handle and type under one write lock, then
-publish all staged values at one generation. Readers and observers therefore
-see either the previous values or the complete update. Registration checks the
-initial value's serializability before inserting its path. Floating point
-`f32` and `f64` values must be finite, including inside nested and optional
-values; invalid initial state is rejected at registration. Nullable values
-such as `Option<String>` serialize to JSON null normally.
+Registration and transaction staging serialize and validate values once outside
+registry locks. Commit validates publication identity under one write lock and
+publishes every value at one generation; concurrent updates cause the staged
+comparison to retry against the latest publication. Readers and observers see
+either the previous values or the complete update, and cached JSON clones are
+rendered outside registry locks. Floating point `f32` and `f64` values must be
+finite, including inside nested and optional values; invalid values are rejected
+before they enter the registry. Nullable values such as `Option<String>`
+serialize to JSON null normally.
 
 `read` returns the actual JSON value for a leaf and a nested JSON object for a
 branch or `/`. A missing path is an error. Parent branches exist implicitly
 when at least one leaf is registered beneath them. `read_many` accepts multiple
 paths and returns their values from one consistent registry snapshot.
+`Handle::read(&registry)` returns a cloned typed value snapshot without
+serializing or comparing JSON.
 
 ## Observation
 
 Each `Observer` has its own subscriptions and bounded memory: it retains one
-path per observed leaf plus a generation cursor. A global ordered index holds only the latest revision of each live leaf. `observe`
-adds roots and returns a fresh snapshot of all active roots, deduplicating
-overlaps. Each payload key is one effective requested root and its value is a
-nested JSON snapshot (`"/"` contains the complete tree). Missing observed roots appear in `removed` and remain subscribed for future registration. `poll` returns changed
-and newly registered values keyed by canonical absolute leaf path, and
-`unobserve` removes roots while retaining pending changes for other roots.
-Removed canonical leaf paths use `Batch::removed`, distinct from valid JSON
-null values. Registry-level `poll` is a convenience observer of `/` and returns
-registry-wide changes.
+path per observed leaf plus a generation cursor. A global ordered index holds
+only the latest revision of each live leaf. Consumers create and own explicit
+observers; there is no registry-wide default observer or `Registry::poll`.
+`observe` adds roots and returns a fresh snapshot of all active roots,
+deduplicating overlaps into effective top-level roots. Each payload key is one
+effective requested root and its value is a nested JSON snapshot (`"/"`
+contains the complete tree). Missing observed roots appear in `removed` and
+remain subscribed for future registration. `poll` returns changed and newly
+registered values keyed by canonical absolute leaf path, and `unobserve`
+removes the exact requested roots while retaining pending changes for other
+active roots. Removed canonical leaf paths use `Batch::removed`, distinct from
+valid JSON null values.
 
 `Registry::remove` removes a leaf or all leaves under a branch. Observers report
-each removed leaf path on their next poll. Transactions compare serialized
-values before advancing versions, so a value that serializes identically does
-not produce an observer change.
+each previously observed removed leaf path on their next poll, including
+leaf-to-branch and branch-to-leaf replacements. Applying a replacement batch
+requires removals before payload updates. Transactions compare cached JSON
+before advancing versions, so a value that serializes identically does not
+produce an observer change while still replacing typed storage.
 Handles identify one registration instance; after removal, re-registering the
 same path does not make an older handle valid again. Non-finite `f32` or `f64`
 values are rejected recursively, including inside optional or structured
@@ -63,7 +75,8 @@ serializable values.
 ## Benchmark
 
 Run `cargo bench -p boundless-state --bench registry` to measure registration,
-handle updates, changed-value batches, and 16 independent nested snapshots plus
-JSON serialization at 100, 1,000, and 10,000 leaves. Each leaf holds a distinct
-value. Results are elapsed-time samples from the current host and are not
+handle updates, changed-value batches, independent snapshot materialization,
+transaction throughput for scalar and structured values, subtree reads,
+observer polling, live heap consumption, and concurrent reader/writer
+contention. Results are elapsed-time samples from the current host and are not
 historical comparisons or real-time guarantees.
