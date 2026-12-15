@@ -39,7 +39,10 @@
 //! Programs may also carry an immutable host import table. [`Instruction::CallHost`]
 //! refers to an entry by its program-local index rather than a globally
 //! hardcoded identifier. Import names and [`HostFunctionSignature`] metadata are
-//! intended for future linking; this crate performs no host binding.
+//! resolved into program-local dispatch tables by host registries in
+//! `boundless-vm`; this crate performs no host binding. [`Value::value_type`]
+//! returns the canonical [`ValueType`] descriptor shared by signatures and
+//! runtime validation.
 //!
 //! The example constructs the instruction sequence `PUSH_CONSTANT 0`,
 //! `STORE_LOCAL 0`, `HALT`.
