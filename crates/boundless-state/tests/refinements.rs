@@ -848,6 +848,28 @@ fn observer_reports_branch_to_leaf_replacement_and_nullable_replacement() {
 }
 
 #[test]
+/**
+ * Verify removal notifications stay canonically ordered across effective roots.
+ */
+fn observer_removal_order_is_sorted_for_multiple_effective_roots() {
+    let state = Registry::new();
+    state.register("/a/x", 1_u64).unwrap();
+    state.register("/a/z", 3_u64).unwrap();
+    state.register("/a-else/y", 2_u64).unwrap();
+    let observer = state.observer();
+    let initial = observer.observe(&["/a".into(), "/a-else".into()]).unwrap();
+    assert_eq!(initial.payload.len(), 2);
+    state.remove("/a/z").unwrap();
+    let partial = observer.poll().unwrap();
+    assert_eq!(partial.removed, ["/a/z"]);
+    assert!(partial.payload.is_empty());
+    state.remove("/a").unwrap();
+    state.remove("/a-else").unwrap();
+    let removed = observer.poll().unwrap();
+    assert_eq!(removed.removed, ["/a-else/y", "/a/x"]);
+}
+
+#[test]
 fn descendant_observer_tracks_replacement_above_its_root() {
     let state = Registry::new();
     let observer = state.observer();

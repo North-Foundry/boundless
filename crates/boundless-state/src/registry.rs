@@ -379,7 +379,10 @@ impl Registry {
 
     /// Create an independent observer with an empty subscription set.
     pub fn observer(&self) -> Observer {
-        Observer::new(self.shared.clone())
+        Observer {
+            shared: self.shared.clone(),
+            state: Mutex::default(),
+        }
     }
 }
 
@@ -618,54 +621,66 @@ pub struct Observer {
 #[derive(Default)]
 struct ObserverState {
     roots: BTreeSet<String>,
-    leaves: BTreeSet<Arc<str>>,
+    leaves: Box<[Arc<str>]>,
     scratch: Vec<(Arc<str>, Arc<dyn Publication>)>,
     generation: u64,
 }
 
 impl Observer {
-    /**
-     * Create an observer with no active roots or publication history.
-     */
-    fn new(shared: Arc<Shared>) -> Self {
-        Self {
-            shared,
-            state: Mutex::new(ObserverState::default()),
-        }
-    }
-
     /// Observe the requested roots and return fresh values for all active roots.
     /// Overlapping roots are deduplicated into effective top-level snapshot roots.
     pub fn observe(&self, roots: &[String]) -> Result<Batch, Error> {
-        let mut state = self.state.lock().map_err(|_| Error::Poisoned)?;
+        let mut guard = self.state.lock().map_err(|_| Error::Poisoned)?;
+        let state = &mut *guard;
         for root in roots {
             validate_path(root, true)?;
         }
-        let mut next_roots = state.roots.clone();
-        for root in roots {
-            next_roots.insert(root.clone());
-        }
-        let effective = effective_roots(&next_roots);
-        let (materials, next_leaves, generation) = {
+        let rebuild_leaves;
+        let mut next_leaves = Vec::new();
+        let (materials, effective, generation) = {
             let store = self.shared.store.read().map_err(|_| Error::Poisoned)?;
-            let materials: Vec<Option<SnapshotValue>> = effective
-                .iter()
-                .map(|root| capture_path(&store, root))
-                .collect();
-            let next_leaves = active_leaves(&store, &effective);
-            (materials, next_leaves, store.generation)
+            rebuild_leaves = state.generation < store.topology
+                || roots.iter().any(|root| !is_observed(root, &state.roots));
+            for root in roots {
+                if !state.roots.contains(root) {
+                    state.roots.insert(root.clone());
+                }
+            }
+            let effective = effective_roots(&state.roots);
+            let mut materials = Vec::with_capacity(effective.len());
+            for root in &effective {
+                let material = capture_path(&store, root);
+                if rebuild_leaves
+                    && matches!(&material, Some(SnapshotValue::Leaf(_)))
+                    && let Some((key, _)) = store.entries.get_key_value(*root)
+                {
+                    next_leaves.push(Arc::clone(key));
+                }
+                materials.push(material);
+            }
+            (materials, effective, store.generation)
         };
         let mut batch = Batch::default();
         for (root, material) in effective.into_iter().zip(materials) {
-            if let Some(material) = material {
-                let value = render_snapshot_value(&root, material);
-                batch.payload.insert(root, value);
-            } else {
-                batch.removed.push(root);
+            match material {
+                Some(SnapshotValue::Leaf(publication)) => {
+                    let value = publication.json().clone();
+                    batch.payload.insert(root.to_owned(), value);
+                }
+                Some(SnapshotValue::Tree(entries)) => {
+                    let value = render_tree(root, &entries);
+                    batch.payload.insert(root.to_owned(), value);
+                    if rebuild_leaves {
+                        next_leaves.extend(entries.into_iter().map(|(path, _)| path));
+                    }
+                }
+                None => batch.removed.push(root.to_owned()),
             }
         }
-        state.roots = next_roots;
-        state.leaves = next_leaves;
+        if rebuild_leaves {
+            sort_leaf_paths(&mut next_leaves);
+            state.leaves = next_leaves.into_boxed_slice();
+        }
         state.generation = generation;
         Ok(batch)
     }
@@ -673,25 +688,33 @@ impl Observer {
     /// Stop observing the exact specified roots; descendants remain covered
     /// only by other active roots.
     pub fn unobserve(&self, roots: &[String]) -> Result<(), Error> {
-        let mut state = self.state.lock().map_err(|_| Error::Poisoned)?;
+        let mut guard = self.state.lock().map_err(|_| Error::Poisoned)?;
+        let state = &mut *guard;
         for root in roots {
             validate_path(root, true)?;
         }
+        let mut removed = false;
         for root in roots {
-            state.roots.remove(root);
+            removed |= state.roots.remove(root);
         }
-        let effective = effective_roots(&state.roots);
-        state.leaves.retain(|path| is_observed(path, &effective));
+        if !removed {
+            return Ok(());
+        }
+        let mut leaves = std::mem::take(&mut state.leaves).into_vec();
+        leaves.retain(|path| is_observed(path, &state.roots));
+        state.leaves = leaves.into_boxed_slice();
         Ok(())
     }
 
     /// Return current values for changed leaves and paths removed since the
     /// previous observation or poll. New descendants are discovered here.
     pub fn poll(&self) -> Result<Batch, Error> {
-        let mut state = self.state.lock().map_err(|_| Error::Poisoned)?;
+        let mut guard = self.state.lock().map_err(|_| Error::Poisoned)?;
+        let state = &mut *guard;
         let (next_leaves, generation) = {
             let store = self.shared.store.read().map_err(|_| Error::Poisoned)?;
-            if state.generation == store.generation {
+            if state.generation == store.generation || state.roots.is_empty() {
+                state.generation = store.generation;
                 return Ok(Batch::default());
             }
             for (_, id) in store
@@ -718,11 +741,7 @@ impl Observer {
             payload.insert(path.to_string(), publication.json().clone());
         }
         let removed = if let Some(leaves) = next_leaves {
-            let removed = state
-                .leaves
-                .difference(&leaves)
-                .map(|path| path.to_string())
-                .collect();
+            let removed = removed_paths(&state.leaves, &leaves);
             state.leaves = leaves;
             removed
         } else {
@@ -833,27 +852,61 @@ fn capture_path(store: &Store, path: &str) -> Option<SnapshotValue> {
 fn render_snapshot_value(path: &str, material: SnapshotValue) -> Value {
     match material {
         SnapshotValue::Leaf(publication) => publication.json().clone(),
-        SnapshotValue::Tree(entries) => {
-            let mut root = serde_json::Map::new();
-            let offset = if path == "/" { 1 } else { path.len() + 1 };
-            for (candidate, publication) in entries {
-                let relative = &candidate[offset..];
-                let mut segments = relative.split('/').peekable();
-                let mut object = &mut root;
-                while let Some(segment) = segments.next() {
-                    if segments.peek().is_none() {
-                        object.insert(segment.to_owned(), publication.json().clone());
-                    } else {
-                        let child = object
-                            .entry(segment.to_owned())
-                            .or_insert_with(|| Value::Object(serde_json::Map::new()));
-                        object = child
-                            .as_object_mut()
-                            .expect("registration prevents leaf-branch conflict");
-                    }
-                }
+        SnapshotValue::Tree(entries) => render_tree(path, &entries),
+    }
+}
+
+/**
+ * Materialize captured subtree entries as an owned nested JSON object.
+ */
+fn render_tree(path: &str, entries: &[(Arc<str>, Arc<dyn Publication>)]) -> Value {
+    let mut root = serde_json::Map::new();
+    let offset = if path == "/" { 1 } else { path.len() + 1 };
+    let mut open: Vec<(&str, serde_json::Map<String, Value>)> = Vec::new();
+    for (candidate, publication) in entries {
+        let relative = &candidate[offset..];
+        if !relative.contains('/') {
+            close_groups(&mut root, &mut open, 0);
+            root.insert(relative.to_owned(), publication.json().clone());
+            continue;
+        }
+        let mut depth = 0;
+        let mut segments = relative.split('/').peekable();
+        while let Some(segment) = segments.next() {
+            let leaf = segments.peek().is_none();
+            if !leaf && open.get(depth).is_some_and(|(name, _)| *name == segment) {
+                depth += 1;
+                continue;
             }
-            Value::Object(root)
+            close_groups(&mut root, &mut open, depth);
+            if leaf {
+                open.last_mut()
+                    .map_or(&mut root, |(_, map)| map)
+                    .insert(segment.to_owned(), publication.json().clone());
+            } else {
+                open.push((segment, serde_json::Map::new()));
+                depth += 1;
+            }
+        }
+    }
+    close_groups(&mut root, &mut open, 0);
+    Value::Object(root)
+}
+
+/**
+ * Move open snapshot branches deeper than `depth` into their parent objects.
+ */
+fn close_groups(
+    root: &mut serde_json::Map<String, Value>,
+    open: &mut Vec<(&str, serde_json::Map<String, Value>)>,
+    depth: usize,
+) {
+    while open.len() > depth {
+        let (segment, map) = open.pop().expect("open snapshot branch");
+        if let Some((_, parent)) = open.last_mut() {
+            parent.insert(segment.to_owned(), Value::Object(map));
+        } else {
+            root.insert(segment.to_owned(), Value::Object(map));
         }
     }
 }
@@ -862,11 +915,11 @@ fn render_snapshot_value(path: &str, material: SnapshotValue) -> Value {
  * Collect each currently registered leaf selected by effective roots with
  * BTreeMap range queries.
  */
-fn active_leaves(store: &Store, roots: &BTreeSet<String>) -> BTreeSet<Arc<str>> {
-    let mut leaves = BTreeSet::new();
+fn active_leaves(store: &Store, roots: &[&str]) -> Box<[Arc<str>]> {
+    let mut leaves = Vec::new();
     for root in roots {
-        if let Some((key, _)) = store.entries.get_key_value(root.as_str()) {
-            leaves.insert(Arc::clone(key));
+        if let Some((key, _)) = store.entries.get_key_value(*root) {
+            leaves.push(Arc::clone(key));
             continue;
         }
         let prefix = descendant_prefix(root);
@@ -875,10 +928,39 @@ fn active_leaves(store: &Store, roots: &BTreeSet<String>) -> BTreeSet<Arc<str>> 
             .range::<str, _>((Bound::Included(prefix.as_str()), Bound::Unbounded))
             .take_while(|(candidate, _)| candidate.starts_with(prefix.as_str()))
         {
-            leaves.insert(Arc::clone(candidate));
+            leaves.push(Arc::clone(candidate));
         }
     }
-    leaves
+    sort_leaf_paths(&mut leaves);
+    leaves.into_boxed_slice()
+}
+
+/**
+ * Sort canonical leaf paths only when multiple roots produce an unsorted order.
+ */
+fn sort_leaf_paths(paths: &mut [Arc<str>]) {
+    if !paths.is_sorted() {
+        paths.sort_unstable();
+    }
+}
+
+/**
+ * Report removed paths in canonical order using a merge over sorted slices.
+ */
+fn removed_paths(previous: &[Arc<str>], current: &[Arc<str>]) -> Vec<String> {
+    let mut current = current.iter().peekable();
+    let mut removed = Vec::new();
+    for path in previous {
+        while current.peek().is_some_and(|candidate| **candidate < *path) {
+            current.next();
+        }
+        if current.peek().is_some_and(|candidate| **candidate == *path) {
+            current.next();
+        } else {
+            removed.push(path.to_string());
+        }
+    }
+    removed
 }
 
 /**
@@ -918,11 +1000,11 @@ fn is_under(path: &str, root: &str) -> bool {
 /**
  * Remove subscribed roots covered by another subscribed strict ancestor.
  */
-fn effective_roots(roots: &BTreeSet<String>) -> BTreeSet<String> {
+fn effective_roots(roots: &BTreeSet<String>) -> Vec<&str> {
     roots
         .iter()
-        .filter(|root| !has_ancestor_root(roots, root))
-        .cloned()
+        .filter(|root| !has_ancestor_root(roots, root.as_str()))
+        .map(String::as_str)
         .collect()
 }
 
