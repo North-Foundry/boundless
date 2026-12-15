@@ -335,27 +335,29 @@ impl Registry {
         validate_path(path, false)?;
         let (removed, empty_indexes) = {
             let mut store = self.shared.store.write().map_err(|_| Error::Poisoned)?;
-            let targets: Vec<(Arc<str>, u64)> =
-                if let Some((key, id)) = store.entries.get_key_value(path) {
-                    vec![(Arc::clone(key), *id)]
-                } else {
-                    let prefix = descendant_prefix(path);
-                    store
-                        .entries
-                        .range::<str, _>((Bound::Included(prefix.as_str()), Bound::Unbounded))
-                        .take_while(|(candidate, _)| candidate.starts_with(prefix.as_str()))
-                        .map(|(candidate, id)| (Arc::clone(candidate), *id))
-                        .collect()
-                };
-            if targets.is_empty() {
-                return Err(Error::MissingPath(path.into()));
-            }
-            let mut removed = Vec::with_capacity(targets.len());
-            for (key, id) in targets {
-                store.entries.remove(key.as_ref());
+            let mut removed = Vec::new();
+            if let Some(id) = store.entries.remove(path) {
                 let entry = store.by_id.remove(&id).expect("registered id");
                 store.revisions.remove(&(entry.version, id));
                 removed.push(entry);
+            } else {
+                let prefix = descendant_prefix(path);
+                let ids: Vec<u64> = store
+                    .entries
+                    .range::<str, _>((Bound::Included(prefix.as_str()), Bound::Unbounded))
+                    .take_while(|(candidate, _)| candidate.starts_with(prefix.as_str()))
+                    .map(|(_, id)| *id)
+                    .collect();
+                if ids.is_empty() {
+                    return Err(Error::MissingPath(path.into()));
+                }
+                removed.reserve(ids.len());
+                for id in ids {
+                    let entry = store.by_id.remove(&id).expect("registered id");
+                    store.entries.remove(entry.path.as_ref());
+                    store.revisions.remove(&(entry.version, id));
+                    removed.push(entry);
+                }
             }
             store.generation += 1;
             store.topology = store.generation;
@@ -385,8 +387,17 @@ struct Staged {
     path: Arc<str>,
     registration_id: u64,
     publication: Arc<dyn Publication>,
-    expected: Arc<dyn Publication>,
+    expected: Option<Arc<dyn Publication>>,
     changed: bool,
+}
+
+impl Staged {
+    /**
+     * Borrow the publication expected from the previous validation.
+     */
+    fn expected(&self) -> &Arc<dyn Publication> {
+        self.expected.as_ref().expect("staged expectation")
+    }
 }
 
 /// A staged set of typed leaf updates committed under one write lock.
@@ -413,16 +424,6 @@ impl Transaction {
         if handle.registry_id != self.shared.id {
             return Err(Error::ForeignHandle);
         }
-        let expected = {
-            let store = self.shared.store.read().map_err(|_| Error::Poisoned)?;
-            let Some(entry) = store.by_id.get(&handle.registration_id) else {
-                return Err(stale_path(&handle.path));
-            };
-            Arc::clone(&entry.publication)
-        };
-        // A Handle<T> is created only for one registration ID whose publication is
-        // ValueEntry<T>; registration IDs are never reused. Safe callers therefore
-        // cannot supply a mismatched staged type, so staging needs no TypeId check.
         let duplicate = match &self.seen {
             Some(seen) => seen.contains(&handle.registration_id),
             None => self
@@ -430,9 +431,19 @@ impl Transaction {
                 .iter()
                 .any(|staged| staged.registration_id == handle.registration_id),
         };
+        let expected = {
+            let store = self.shared.store.read().map_err(|_| Error::Poisoned)?;
+            let Some(entry) = store.by_id.get(&handle.registration_id) else {
+                return Err(stale_path(&handle.path));
+            };
+            Arc::clone(&entry.publication)
+        };
         if duplicate {
             return Err(Error::DuplicatePath(handle.path.to_string()));
         }
+        // A Handle<T> is created only for one registration ID whose publication is
+        // ValueEntry<T>; registration IDs are never reused. Safe callers therefore
+        // cannot supply a mismatched staged type, so staging needs no TypeId check.
         let json = crate::serializer::to_value(&value)?;
         let changed = expected.json() != &json;
         let publication: Arc<dyn Publication> = Arc::new(ValueEntry { value, json });
@@ -441,7 +452,7 @@ impl Transaction {
             path: handle.path.clone(),
             registration_id,
             publication,
-            expected,
+            expected: Some(expected),
             changed,
         });
         match &mut self.seen {
@@ -482,7 +493,7 @@ impl Transaction {
         for staged_entry in &staged {
             if !Arc::ptr_eq(
                 &current_entry(&store, staged_entry)?.publication,
-                &staged_entry.expected,
+                staged_entry.expected(),
             ) {
                 drop(store);
                 commit_contended(&self.shared, &mut staged)?;
@@ -517,12 +528,10 @@ fn commit_contended(shared: &Shared, staged: &mut [Staged]) -> Result<(), Error>
 #[inline]
 fn commit_after_refresh(shared: &Shared, staged: &mut [Staged]) -> Result<(), Error> {
     let mut store = shared.store.write().map_err(|_| Error::Poisoned)?;
-    if !all_publications_current(&store, staged)? {
-        for staged_entry in staged.iter_mut() {
-            let entry = current_entry(&store, staged_entry)?;
-            if !Arc::ptr_eq(&entry.publication, &staged_entry.expected) {
-                staged_entry.changed = entry.publication.json() != staged_entry.publication.json();
-            }
+    for staged_entry in staged.iter_mut() {
+        let entry = current_entry(&store, staged_entry)?;
+        if !Arc::ptr_eq(&entry.publication, staged_entry.expected()) {
+            staged_entry.changed = entry.publication.json() != staged_entry.publication.json();
         }
     }
     commit_locked(&mut store, staged);
@@ -548,21 +557,6 @@ fn current_entry<'a>(store: &'a Store, staged: &Staged) -> Result<&'a Entry, Err
         Some(entry) => Ok(entry),
         None => Err(stale_handle(staged)),
     }
-}
-
-/**
- * Validate every staged registration and report whether all expected publications remain current.
- */
-#[inline(always)]
-fn all_publications_current(store: &Store, staged: &[Staged]) -> Result<bool, Error> {
-    let mut matches = true;
-    for staged_entry in staged {
-        let entry = current_entry(store, staged_entry)?;
-        if !Arc::ptr_eq(&entry.publication, &staged_entry.expected) {
-            matches = false;
-        }
-    }
-    Ok(matches)
 }
 
 /**
@@ -599,18 +593,18 @@ fn commit_locked(store: &mut Store, staged: &mut [Staged]) {
  * Refresh staged comparison baselines after a concurrent publication changed.
  */
 fn refresh_staged(shared: &Shared, staged: &mut [Staged]) -> Result<(), Error> {
-    let mut current = Vec::with_capacity(staged.len());
-    let current = {
+    for staged_entry in staged.iter_mut() {
+        staged_entry.expected = None;
+    }
+    {
         let store = shared.store.read().map_err(|_| Error::Poisoned)?;
-        for staged_entry in staged.iter() {
+        for staged_entry in staged.iter_mut() {
             let entry = current_entry(&store, staged_entry)?;
-            current.push(Arc::clone(&entry.publication));
+            staged_entry.expected = Some(Arc::clone(&entry.publication));
         }
-        current
-    };
-    for (staged_entry, publication) in staged.iter_mut().zip(current) {
-        staged_entry.changed = publication.json() != staged_entry.publication.json();
-        staged_entry.expected = publication;
+    }
+    for staged_entry in staged.iter_mut() {
+        staged_entry.changed = staged_entry.expected().json() != staged_entry.publication.json();
     }
     Ok(())
 }

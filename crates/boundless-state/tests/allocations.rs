@@ -211,3 +211,31 @@ fn transaction_and_multi_read_allocation_overhead_is_bounded() {
         "{unchanged_commits:?}"
     );
 }
+
+#[test]
+/**
+ * Verify a contention refresh and commit performs no heap allocations or allocation bytes.
+ */
+fn contended_refresh_commit_does_not_allocate() {
+    let registry = Registry::new();
+    let handles: Vec<_> = (0..16)
+        .map(|index| {
+            registry
+                .register(&format!("/contended/leaf{index}"), 0.0_f64)
+                .unwrap()
+        })
+        .collect();
+    for sequence in 1..=64_u64 {
+        let value = sequence as f64;
+        let mut staged = registry.transaction();
+        let mut preempt = registry.transaction();
+        for handle in &handles {
+            staged.set(handle, value + 0.5).unwrap();
+            preempt.set(handle, value).unwrap();
+        }
+        preempt.commit().unwrap();
+        let (_, refresh) = measure(|| staged.commit().unwrap());
+        assert_eq!(refresh.allocations, 0, "{refresh:?}");
+        assert_eq!(refresh.allocated_bytes, 0, "{refresh:?}");
+    }
+}
