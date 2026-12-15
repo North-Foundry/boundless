@@ -6,29 +6,13 @@ use thiserror::Error;
 use crate::host::HostError;
 use crate::state::VmStatus;
 
-/// The runtime category of a bytecode value.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum ValueKind {
-    /// Boolean value.
-    Bool,
-    /// Signed 64-bit integer value.
-    Integer,
-    /// Double-precision floating-point value.
-    Float,
-}
-
-impl Display for ValueKind {
-    /**
-     * Format the value category as a stable lowercase label.
-     */
-    fn fmt(&self, formatter: &mut Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Self::Bool => formatter.write_str("boolean"),
-            Self::Integer => formatter.write_str("integer"),
-            Self::Float => formatter.write_str("floating-point"),
-        }
-    }
-}
+/**
+ * Backward-compatible alias for the canonical bytecode [`ValueType`] descriptor.
+ *
+ * VM conditions and host signatures classify values with the same type enum
+ * owned by `boundless-bytecode`; no separate VM value-category enum exists.
+ */
+pub type ValueKind = ValueType;
 
 /// A VM-owned storage area that could not be initialized.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -207,6 +191,18 @@ pub enum VmError {
         expected: ValueType,
         /// Actual returned value type.
         actual: ValueType,
+    },
+    /// A host reported completion without initializing every declared result.
+    #[error(
+        "host call at instruction {program_counter} left result {result_index} uninitialized for import {function_index}"
+    )]
+    UninitializedHostResult {
+        /// Program counter of the failing instruction.
+        program_counter: usize,
+        /// Program-local host import index.
+        function_index: u32,
+        /// Zero-based index of the uninitialized result slot.
+        result_index: usize,
     },
     /// Host result storage is smaller than a validated import signature requires.
     #[error(

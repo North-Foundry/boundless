@@ -58,18 +58,23 @@ impl Display for HostError {
 /// The result of one host function invocation.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum HostOutcome {
-    /// The invocation completed successfully and all declared results are set.
+    /// The invocation completed successfully and every declared result is set.
     ///
     /// Completion can represent acceptance into a future queue rather than
-    /// physical completion of downstream work.
+    /// physical completion of downstream work. Every slot in the supplied
+    /// result storage must contain `Some(value)` matching the declared return
+    /// type; a `None` slot faults the VM with
+    /// [`VmError::UninitializedHostResult`](crate::VmError::UninitializedHostResult).
     Completed,
     /// The host cannot accept the invocation yet.
     ///
     /// The host must not have committed externally observable effects for this
-    /// invocation. The VM leaves the call uncommitted and retries the same
-    /// invocation on a later execution call.
+    /// invocation. Partial result writes are discarded: every result slot is
+    /// reset to `None` before the next attempt. The VM leaves the call
+    /// uncommitted and retries the same invocation on a later execution call.
     WouldBlock,
-    /// The host reports a failure that faults the VM.
+    /// The host reports a failure that faults the VM without committing partial
+    /// results.
     Failed(HostError),
 }
 
@@ -84,15 +89,18 @@ pub trait Host {
      * Invoke one program-local host function.
      *
      * Arguments are borrowed in declared order from the operand stack.
-     * `results` has exactly the declared return count and is reset to a
-     * deterministic placeholder before every invocation; a host returning
-     * [`HostOutcome::Completed`] must overwrite every result slot with a value
-     * matching the declared return type.
+     * `results` has exactly the declared return count and every slot is `None`
+     * before each invocation. A host returning [`HostOutcome::Completed`] must
+     * explicitly set every slot to `Some(value)` matching the declared return
+     * type. Leaving any slot `None` or writing a value of the wrong type faults
+     * the VM without committing the call. A host returning
+     * [`HostOutcome::WouldBlock`] or [`HostOutcome::Failed`] cannot leak partial
+     * result values into a later invocation.
      */
     fn invoke(
         &mut self,
         function: HostFunctionId,
         arguments: &[Value],
-        results: &mut [Value],
+        results: &mut [Option<Value>],
     ) -> HostOutcome;
 }

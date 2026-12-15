@@ -22,9 +22,15 @@ use crate::linked::LinkedHost;
  * allocation freedom, termination, thread safety, or rollback of externally
  * observable side effects. A handler that returns [`HostOutcome::WouldBlock`]
  * must not have committed externally observable effects for that invocation.
+ *
+ * Every result slot is `None` before an invocation. A handler returning
+ * [`HostOutcome::Completed`] must set each declared result to `Some(value)`
+ * with the declared type. Missing initialization or a type mismatch faults the
+ * VM; partial values written before `WouldBlock` or `Failed` are not committed
+ * or retained for a later attempt.
  */
 pub type HostHandler<C> =
-    fn(context: &mut C, arguments: &[Value], results: &mut [Value]) -> HostOutcome;
+    fn(context: &mut C, arguments: &[Value], results: &mut [Option<Value>]) -> HostOutcome;
 
 /// One registered host function signature and implementation.
 struct RegisteredHost<C> {

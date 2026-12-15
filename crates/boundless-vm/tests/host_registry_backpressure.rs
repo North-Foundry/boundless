@@ -42,7 +42,7 @@ impl QueueContext {
 fn submit_to_queue(
     context: &mut QueueContext,
     arguments: &[Value],
-    results: &mut [Value],
+    results: &mut [Option<Value>],
 ) -> HostOutcome {
     let [Value::Integer(operation)] = arguments else {
         return HostOutcome::Failed(HostError::new(1));
@@ -255,7 +255,7 @@ struct StepBackpressureContext {
 fn block_once_then_accept(
     context: &mut StepBackpressureContext,
     arguments: &[Value],
-    results: &mut [Value],
+    results: &mut [Option<Value>],
 ) -> HostOutcome {
     let [Value::Integer(operation)] = arguments else {
         return HostOutcome::Failed(HostError::new(3));

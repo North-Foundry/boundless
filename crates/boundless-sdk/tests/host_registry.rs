@@ -14,7 +14,7 @@ struct ApplicationContext {
 fn emit(
     context: &mut ApplicationContext,
     arguments: &[Value],
-    results: &mut [Value],
+    results: &mut [Option<Value>],
 ) -> HostOutcome {
     let [Value::Integer(operation)] = arguments else {
         return HostOutcome::Failed(HostError::new(1));
@@ -33,7 +33,7 @@ fn emit(
 fn summary(
     context: &mut ApplicationContext,
     arguments: &[Value],
-    results: &mut [Value],
+    results: &mut [Option<Value>],
 ) -> HostOutcome {
     if !arguments.is_empty() {
         return HostOutcome::Failed(HostError::new(3));
@@ -41,7 +41,7 @@ fn summary(
     let [result] = results else {
         return HostOutcome::Failed(HostError::new(4));
     };
-    *result = Value::Integer(context.accepted_operations as i64);
+    *result = Some(Value::Integer(context.accepted_operations as i64));
     HostOutcome::Completed
 }
 
@@ -123,7 +123,7 @@ impl Host for DirectHost {
         &mut self,
         _function: HostFunctionId,
         arguments: &[Value],
-        results: &mut [Value],
+        results: &mut [Option<Value>],
     ) -> HostOutcome {
         assert!(arguments.is_empty());
         assert!(results.is_empty());
@@ -161,4 +161,59 @@ fn direct_host_implementation_works_through_sdk() {
 
     assert_eq!(outcome.reason, StopReason::Halted);
     assert_eq!(host.invocations, 2);
+}
+
+/**
+ * Verifies `ValueKind` remains a compatible alias for canonical `ValueType`.
+ */
+#[test]
+fn value_kind_alias_matches_canonical_value_type() {
+    let alias: ValueKind = ValueType::Integer;
+    let canonical: ValueType = alias;
+    assert_eq!(canonical, Value::Integer(0).value_type());
+    assert_eq!(ValueType::Bool.to_string(), "boolean");
+    assert_eq!(ValueType::Integer.to_string(), "integer");
+    assert_eq!(ValueType::Float.to_string(), "floating-point");
+}
+
+/**
+ * Verifies SDK consumers receive the typed error for uninitialized results.
+ */
+#[test]
+fn uninitialized_host_result_is_reported_through_sdk() {
+    fn forgetful(_: &mut (), _: &[Value], _: &mut [Option<Value>]) -> HostOutcome {
+        HostOutcome::Completed
+    }
+
+    let program = Arc::new(
+        Program::new_with_host_imports(
+            vec![Instruction::CallHost(0), Instruction::Halt],
+            Vec::new(),
+            0,
+            vec![HostImport::new(
+                "application.forgetful",
+                HostFunctionSignature::new(Vec::new(), vec![ValueType::Bool]),
+            )],
+        )
+        .unwrap(),
+    );
+    let mut registry = HostRegistry::<()>::new();
+    registry
+        .register(
+            "application.forgetful",
+            HostFunctionSignature::new(Vec::new(), vec![ValueType::Bool]),
+            forgetful,
+        )
+        .unwrap();
+    let linked = registry.link(&program).unwrap();
+    let mut runtime = linked.virtual_machine(VmConfig::default()).unwrap();
+
+    assert_eq!(
+        runtime.run(10, &mut ()),
+        Err(VmError::UninitializedHostResult {
+            program_counter: 0,
+            function_index: 0,
+            result_index: 0,
+        })
+    );
 }

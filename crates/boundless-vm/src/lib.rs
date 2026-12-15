@@ -64,19 +64,36 @@
 //! so instruction atomicity does not require cloning execution state.
 //! Structural bytecode validity guarantees in-bounds references, but runtime
 //! stack depth, local initialization, and condition types remain execution-time
-//! concerns. Host failures and invalid host results preserve the VM's
-//! instruction-level state, but VM instruction atomicity does not roll back
-//! externally observable host side effects.
+//! concerns. Host failures and invalid or uninitialized host results preserve
+//! the VM's instruction-level state, but VM instruction atomicity does not roll
+//! back externally observable host side effects.
 //!
 //! # Host calls
 //!
 //! [`Host`] receives a numeric [`HostFunctionId`], arguments in declared order
-//! borrowed from the operand stack, and a preallocated result slice. The VM
-//! performs no name-based lookup. Reusable result storage is reserved during
-//! construction from the maximum declared return count and validated against
-//! the configured stack limit before allocation; arguments are passed without a
-//! temporary vector. External hosts are arbitrary user code and are not
-//! guaranteed to be allocation-free or hard real-time safe.
+//! borrowed from the operand stack, and a preallocated result slice of
+//! `Option<Value>` slots. The VM performs no name-based lookup. Reusable result
+//! storage is reserved during construction from the maximum declared return
+//! count and validated against the configured stack limit before allocation;
+//! arguments are passed without a temporary vector.
+//!
+//! Every result slot is reset to `None` before each invocation. On
+//! [`HostOutcome::Completed`], the VM first verifies that every declared result
+//! is `Some`, then validates every initialized value against the declared
+//! return type, and only then commits the results to the operand stack and
+//! advances the program counter exactly once. Leaving a slot `None` faults with
+//! [`VmError::UninitializedHostResult`]; an initialized value with a different
+//! type faults with [`VmError::InvalidHostResultType`]. A missing result is
+//! therefore distinguishable from an explicit boolean `false`, integer zero,
+//! positive or negative floating-point zero, or a NaN payload, and no runtime
+//! value is used as an uninitialized sentinel.
+//!
+//! On [`HostOutcome::WouldBlock`], partial result writes are discarded and all
+//! slots are `None` before the next attempt; arguments, locals, and the program
+//! counter remain unchanged, and the instruction is not counted. On
+//! [`HostOutcome::Failed`], partial results are not committed. External hosts
+//! are trusted user code and are not guaranteed to be allocation-free or hard
+//! real-time safe.
 //!
 //! # Host registration and linking
 //!
@@ -126,6 +143,14 @@
 //! use the existing VM preallocation rules, and the wrapper adds only one
 //! borrowed pointer on the stack (no additional VM heap memory).
 //!
+//! [`VirtualMachine::run_with_host`] and [`VirtualMachine::step_with_host`]
+//! accept `Host + ?Sized` generically. Concrete direct hosts and the concrete
+//! linked adapter are monomorphized so the compiler can inline the adapter
+//! layers; the final registered handler function pointer remains the one
+//! intentional indirect call. A `&mut dyn Host` trait object remains supported
+//! and uses dynamic dispatch. Direct and linked execution share the same VM
+//! interpreter and validation path.
+//!
 //! Host backpressure semantics are unchanged. A handler returning
 //! [`HostOutcome::WouldBlock`] must not have committed externally observable
 //! effects for that invocation; the VM leaves the call uncommitted, keeps its
@@ -134,6 +159,141 @@
 //! automatically, and mutations a handler makes to the application context
 //! before returning are not rolled back by the VM. Retry scheduling remains the
 //! caller's responsibility.
+//!
+//! # Host handler contract
+//!
+//! Handlers are trusted application code. A handler returning `Completed` must
+//! initialize every result slot; a handler returning `WouldBlock` must not have
+//! committed externally observable effects for the rejected operation and
+//! cannot rely on partial result writes surviving a retry. Mutations to the
+//! application context are not rolled back by the VM. Handlers are plain
+//! non-capturing function pointers and share one context type per registry;
+//! they may allocate, block, or panic, and are not automatically real-time
+//! safe. No heap allocation is required by the VM or linked adapter itself.
+//!
+//! Zero-result handler:
+//!
+//! ```
+//! use boundless_bytecode::Value;
+//! use boundless_vm::{HostError, HostOutcome};
+//!
+//! struct Counter {
+//!     emitted: usize,
+//! }
+//!
+//! fn emit(
+//!     context: &mut Counter,
+//!     arguments: &[Value],
+//!     results: &mut [Option<Value>],
+//! ) -> HostOutcome {
+//!     let [Value::Integer(_operation)] = arguments else {
+//!         return HostOutcome::Failed(HostError::new(1));
+//!     };
+//!     if !results.is_empty() {
+//!         return HostOutcome::Failed(HostError::new(2));
+//!     }
+//!     context.emitted += 1;
+//!     HostOutcome::Completed
+//! }
+//!
+//! let mut context = Counter { emitted: 0 };
+//! let outcome = emit(&mut context, &[Value::Integer(7)], &mut []);
+//! assert_eq!(outcome, HostOutcome::Completed);
+//! assert_eq!(context.emitted, 1);
+//! ```
+//!
+//! Single-result handler:
+//!
+//! ```
+//! use boundless_bytecode::Value;
+//! use boundless_vm::{HostError, HostOutcome};
+//!
+//! fn increment(
+//!     calls: &mut usize,
+//!     arguments: &[Value],
+//!     results: &mut [Option<Value>],
+//! ) -> HostOutcome {
+//!     let ([Value::Integer(value)], [result]) = (arguments, results) else {
+//!         return HostOutcome::Failed(HostError::new(1));
+//!     };
+//!     *calls += 1;
+//!     *result = Some(Value::Integer(value + 1));
+//!     HostOutcome::Completed
+//! }
+//!
+//! let mut calls = 0;
+//! let mut results = [None];
+//! let outcome = increment(&mut calls, &[Value::Integer(4)], &mut results);
+//! assert_eq!(outcome, HostOutcome::Completed);
+//! assert_eq!(results, [Some(Value::Integer(5))]);
+//! ```
+//!
+//! Multiple-result handler:
+//!
+//! ```
+//! use boundless_bytecode::Value;
+//! use boundless_vm::{HostError, HostOutcome};
+//!
+//! fn split(
+//!     calls: &mut usize,
+//!     arguments: &[Value],
+//!     results: &mut [Option<Value>],
+//! ) -> HostOutcome {
+//!     let ([Value::Integer(value)], [quotient, even]) = (arguments, results) else {
+//!         return HostOutcome::Failed(HostError::new(1));
+//!     };
+//!     *calls += 1;
+//!     *quotient = Some(Value::Integer(value / 2));
+//!     *even = Some(Value::Bool(value % 2 == 0));
+//!     HostOutcome::Completed
+//! }
+//!
+//! let mut calls = 0;
+//! let mut results = [None, None];
+//! let outcome = split(&mut calls, &[Value::Integer(6)], &mut results);
+//! assert_eq!(outcome, HostOutcome::Completed);
+//! assert_eq!(results, [Some(Value::Integer(3)), Some(Value::Bool(true))]);
+//! ```
+//!
+//! Handler returning `WouldBlock`:
+//!
+//! ```
+//! use boundless_bytecode::Value;
+//! use boundless_vm::{HostError, HostOutcome};
+//!
+//! struct Queue {
+//!     capacity: usize,
+//!     queued: usize,
+//!     last: Option<i64>,
+//! }
+//!
+//! fn accept(
+//!     context: &mut Queue,
+//!     arguments: &[Value],
+//!     results: &mut [Option<Value>],
+//! ) -> HostOutcome {
+//!     let [Value::Integer(operation)] = arguments else {
+//!         return HostOutcome::Failed(HostError::new(1));
+//!     };
+//!     if !results.is_empty() {
+//!         return HostOutcome::Failed(HostError::new(2));
+//!     }
+//!     if context.queued == context.capacity {
+//!         return HostOutcome::WouldBlock;
+//!     }
+//!     context.queued += 1;
+//!     context.last = Some(*operation);
+//!     HostOutcome::Completed
+//! }
+//!
+//! let mut queue = Queue { capacity: 1, queued: 1, last: Some(1) };
+//! let mut results = [];
+//! assert_eq!(accept(&mut queue, &[Value::Integer(2)], &mut results), HostOutcome::WouldBlock);
+//! assert_eq!(queue.last, Some(1));
+//! queue.queued = 0; // Consumer drains independently.
+//! assert_eq!(accept(&mut queue, &[Value::Integer(2)], &mut results), HostOutcome::Completed);
+//! assert_eq!(queue.last, Some(2));
+//! ```
 //!
 //! # Reset
 //!
@@ -217,13 +377,13 @@
 //! fn emit(
 //!     context: &mut ApplicationContext,
 //!     arguments: &[Value],
-//!     results: &mut [Value],
+//!     results: &mut [Option<Value>],
 //! ) -> HostOutcome {
 //!     let ([Value::Integer(operation)], [result]) = (arguments, results) else {
 //!         return HostOutcome::Failed(HostError::new(1));
 //!     };
 //!     context.accepted_operations += operation;
-//!     *result = Value::Integer(context.accepted_operations);
+//!     *result = Some(Value::Integer(context.accepted_operations));
 //!     HostOutcome::Completed
 //! }
 //!

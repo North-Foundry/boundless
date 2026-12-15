@@ -1,5 +1,5 @@
 use boundless_bytecode::{Instruction, Program, Value};
-use boundless_vm::{RunOutcome, StepOutcome, StopReason, ValueKind, VmConfig, VmError, VmStatus};
+use boundless_vm::{RunOutcome, StepOutcome, StopReason, VmConfig, VmError, VmStatus};
 
 /**
  * Independent, deliberately simple reference interpreter for test comparisons.
@@ -261,7 +261,7 @@ impl<'program> ReferenceMachine<'program> {
                     other => {
                         return Err(VmError::InvalidConditionType {
                             program_counter: self.program_counter,
-                            actual: reference_value_kind(other),
+                            actual: other.value_type(),
                         });
                     }
                 };
@@ -312,15 +312,4 @@ fn jump_target(
             target_index,
             instruction_count,
         })
-}
-
-/**
- * Return the type category of a value for condition errors.
- */
-fn reference_value_kind(value: Value) -> ValueKind {
-    match value {
-        Value::Bool(_) => ValueKind::Bool,
-        Value::Integer(_) => ValueKind::Integer,
-        Value::Float(_) => ValueKind::Float,
-    }
 }

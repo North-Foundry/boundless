@@ -17,7 +17,7 @@ enum HostScriptStep {
 struct RecordedCall {
     function: HostFunctionId,
     arguments: Vec<Value>,
-    initial_results: Vec<Value>,
+    initial_results: Vec<Option<Value>>,
 }
 
 struct BackpressureHost {
@@ -45,7 +45,7 @@ impl Host for BackpressureHost {
         &mut self,
         function: HostFunctionId,
         arguments: &[Value],
-        results: &mut [Value],
+        results: &mut [Option<Value>],
     ) -> HostOutcome {
         self.calls.push(RecordedCall {
             function,
@@ -57,7 +57,7 @@ impl Host for BackpressureHost {
             HostScriptStep::WouldBlock => HostOutcome::WouldBlock,
             HostScriptStep::Complete(values) => {
                 for (slot, value) in results.iter_mut().zip(values) {
-                    *slot = value;
+                    *slot = Some(value);
                 }
                 HostOutcome::Completed
             }
@@ -116,7 +116,7 @@ fn would_block_once_then_succeeds() {
     assert_eq!(vm.stack(), &[Value::Integer(5)]);
     assert_eq!(host.calls.len(), 1);
     assert_eq!(host.calls[0].arguments, vec![Value::Integer(5)]);
-    assert_eq!(host.calls[0].initial_results, vec![Value::Bool(false)]);
+    assert_eq!(host.calls[0].initial_results, vec![None]);
 
     let resumed = vm.run_with_host(10, &mut host).unwrap();
     assert_eq!(resumed.executed_instructions, 2);
@@ -126,7 +126,7 @@ fn would_block_once_then_succeeds() {
     assert_eq!(vm.stack(), &[Value::Integer(7)]);
     assert_eq!(host.calls.len(), 2);
     assert_eq!(host.calls[1].arguments, vec![Value::Integer(5)]);
-    assert_eq!(host.calls[1].initial_results, vec![Value::Bool(false)]);
+    assert_eq!(host.calls[1].initial_results, vec![None]);
 }
 
 /**
@@ -201,7 +201,7 @@ fn repeated_backpressure_preserves_state_and_never_busy_loops() {
     assert!(
         host.calls
             .iter()
-            .all(|call| call.initial_results == vec![Value::Bool(false)])
+            .all(|call| call.initial_results == vec![None])
     );
 }
 
@@ -273,7 +273,7 @@ impl Host for BoundedQueueHost {
         &mut self,
         function: HostFunctionId,
         arguments: &[Value],
-        results: &mut [Value],
+        results: &mut [Option<Value>],
     ) -> HostOutcome {
         assert_eq!(function, HostFunctionId::new(0));
         assert!(results.is_empty());

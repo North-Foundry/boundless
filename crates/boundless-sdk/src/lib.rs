@@ -20,6 +20,12 @@
 //! their own context and handlers, register them without any mandatory or
 //! predefined entries, link immutable programs, and execute with
 //! program-local dispatch:
+//! Every declared result starts as `None` and must be set to `Some(value)` by
+//! a handler returning `HostOutcome::Completed`; omitted results fault with
+//! `VmError::UninitializedHostResult`, and wrong types fault with
+//! `VmError::InvalidHostResultType`. `WouldBlock` and `Failed` never commit
+//! partial results. See `boundless-vm` for the complete handler contract and
+//! zero-result, single-result, multiple-result, and backpressure examples.
 //!
 //! ```
 //! use std::sync::Arc;
@@ -33,13 +39,13 @@
 //! fn emit(
 //!     context: &mut ApplicationContext,
 //!     arguments: &[Value],
-//!     results: &mut [Value],
+//!     results: &mut [Option<Value>],
 //! ) -> HostOutcome {
 //!     let ([Value::Integer(operation)], [result]) = (arguments, results) else {
 //!         return HostOutcome::Failed(HostError::new(1));
 //!     };
 //!     context.accepted_operations += operation;
-//!     *result = Value::Integer(context.accepted_operations);
+//!     *result = Some(Value::Integer(context.accepted_operations));
 //!     HostOutcome::Completed
 //! }
 //!

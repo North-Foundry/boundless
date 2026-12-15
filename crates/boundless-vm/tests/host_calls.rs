@@ -40,7 +40,7 @@ impl ScriptedResponse {
 struct RecordedCall {
     function: HostFunctionId,
     arguments: Vec<Value>,
-    initial_results: Vec<Value>,
+    initial_results: Vec<Option<Value>>,
 }
 
 struct ScriptedHost {
@@ -68,7 +68,7 @@ impl Host for ScriptedHost {
         &mut self,
         function: HostFunctionId,
         arguments: &[Value],
-        results: &mut [Value],
+        results: &mut [Option<Value>],
     ) -> HostOutcome {
         self.calls.push(RecordedCall {
             function,
@@ -77,7 +77,7 @@ impl Host for ScriptedHost {
         });
         let response = self.responses.remove(0);
         for (slot, value) in results.iter_mut().zip(response.results) {
-            *slot = value;
+            *slot = Some(value);
         }
         response.outcome
     }
@@ -180,7 +180,7 @@ fn single_argument_single_result_call_commits_result() {
     assert_eq!(vm.status(), VmStatus::Halted);
     assert_eq!(host.calls.len(), 1);
     assert_eq!(host.calls[0].arguments, vec![Value::Integer(5)]);
-    assert_eq!(host.calls[0].initial_results, vec![Value::Bool(false)]);
+    assert_eq!(host.calls[0].initial_results, vec![None]);
 }
 
 /**
@@ -228,10 +228,7 @@ fn mixed_signature_preserves_order_stack_and_locals() {
         host.calls[0].arguments,
         vec![Value::Integer(20), Value::Bool(true), Value::Float(1.5)]
     );
-    assert_eq!(
-        host.calls[0].initial_results,
-        vec![Value::Bool(false), Value::Bool(false)]
-    );
+    assert_eq!(host.calls[0].initial_results, vec![None, None]);
     assert_eq!(
         vm.stack(),
         &[Value::Integer(10), Value::Integer(30), Value::Bool(false)]
@@ -280,7 +277,7 @@ fn repeated_calls_reinitialize_result_slots_and_preserve_ids() {
     );
     for call in &host.calls {
         assert!(call.arguments.is_empty());
-        assert_eq!(call.initial_results, vec![Value::Bool(false)]);
+        assert_eq!(call.initial_results, vec![None]);
     }
 }
 

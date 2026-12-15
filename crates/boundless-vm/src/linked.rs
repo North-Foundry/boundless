@@ -194,7 +194,7 @@ impl<C> Host for LinkedHostAdapter<'_, '_, C> {
         &mut self,
         function: HostFunctionId,
         arguments: &[Value],
-        results: &mut [Value],
+        results: &mut [Option<Value>],
     ) -> HostOutcome {
         let Some(index) = usize::try_from(function.index()).ok() else {
             return HostOutcome::Failed(INVALID_DISPATCH_ERROR);
@@ -216,7 +216,7 @@ mod tests {
     fn valid_handler(
         _context: &mut (),
         _arguments: &[Value],
-        _results: &mut [Value],
+        _results: &mut [Option<Value>],
     ) -> HostOutcome {
         HostOutcome::Completed
     }

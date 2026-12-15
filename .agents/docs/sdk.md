@@ -181,15 +181,34 @@ hash-map access, or allocation. Direct `Host` implementations remain available.
 `HostLinkError` distinguishes missing functions, parameter mismatches, and
 return mismatches, including the expected and registered type lists.
 
+Host result storage uses `&mut [Option<Value>]`. Every slot starts as `None`
+before each invocation. A handler returning `Completed` must set every
+declared result to `Some(value)` with the declared type. Missing initialization
+faults with `VmError::UninitializedHostResult`, while an initialized value of
+the wrong type faults with `VmError::InvalidHostResultType`. Initialization is
+checked for all slots before type validation, and neither error commits stack
+results or advances the program counter. Explicit boolean `false`, integer
+zero, signed floating-point zero, and NaN payloads are ordinary initialized
+values. Zero-result handlers receive an empty slice and write nothing.
+
+Concrete direct hosts and the concrete linked adapter are passed through the
+generic `Host + ?Sized` execution methods and can be monomorphized, leaving the
+registered handler function pointer as the intentional indirect call;
+`&mut dyn Host` remains supported. `ValueKind` is a compatibility alias for the
+canonical bytecode `ValueType`, and `Value::value_type()` classifies values in
+one place.
+
 Host backpressure is preserved: when a handler returns `WouldBlock`, the call
 is uncommitted, arguments and program counter are preserved, the instruction is
-not counted, and no automatic retry occurs. A handler returning `WouldBlock`
-must not have committed externally observable effects for that invocation;
-context mutations or other side effects performed by a handler are not rolled
-back by the VM. Registration and linking may allocate. VM construction and
-execution allocation boundaries are unchanged; the linked wrapper adds only a
-borrowed stack reference. Handlers remain trusted code and are not
-automatically allocation-free or real-time safe.
+not counted, partial result writes are discarded before the next attempt, and
+no automatic retry occurs. A handler returning `WouldBlock` must not have
+committed externally observable effects for that invocation; context mutations
+or other side effects performed by a handler are not rolled back by the VM.
+Registration and linking may allocate. After VM initialization, ordinary
+instructions, direct and linked calls, `WouldBlock`, and reset perform no heap
+allocation when the selected handlers do not allocate; result slots use
+`Option<Value>`, whose measured layout matches `Value`. Handlers remain trusted
+code and are not automatically allocation-free or real-time safe.
 
 ```rust
 use std::sync::Arc;
@@ -203,13 +222,13 @@ struct ApplicationContext {
 fn emit(
     context: &mut ApplicationContext,
     arguments: &[Value],
-    results: &mut [Value],
+    results: &mut [Option<Value>],
 ) -> HostOutcome {
     let ([Value::Integer(operation)], [result]) = (arguments, results) else {
         return HostOutcome::Failed(HostError::new(1));
     };
     context.accepted_operations += operation;
-    *result = Value::Integer(context.accepted_operations);
+    *result = Some(Value::Integer(context.accepted_operations));
     HostOutcome::Completed
 }
 

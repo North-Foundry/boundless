@@ -28,46 +28,46 @@ fn producer_import(name: &str) -> HostImport {
 /**
  * Write one integer result or report a test error.
  */
-fn write_integer(results: &mut [Value], value: i64) -> HostOutcome {
+fn write_integer(results: &mut [Option<Value>], value: i64) -> HostOutcome {
     let [result] = results else {
         return HostOutcome::Failed(HostError::new(99));
     };
-    *result = Value::Integer(value);
+    *result = Some(Value::Integer(value));
     HostOutcome::Completed
 }
 
 /**
  * Complete without writing any result values.
  */
-fn noop(_: &mut (), _: &[Value], _: &mut [Value]) -> HostOutcome {
+fn noop(_: &mut (), _: &[Value], _: &mut [Option<Value>]) -> HostOutcome {
     HostOutcome::Completed
 }
 
 /**
  * Return ten, twenty, or thirty as an integer result.
  */
-fn return_ten(_: &mut (), _: &[Value], results: &mut [Value]) -> HostOutcome {
+fn return_ten(_: &mut (), _: &[Value], results: &mut [Option<Value>]) -> HostOutcome {
     write_integer(results, 10)
 }
 
 /**
  * Return twenty as an integer result.
  */
-fn return_twenty(_: &mut (), _: &[Value], results: &mut [Value]) -> HostOutcome {
+fn return_twenty(_: &mut (), _: &[Value], results: &mut [Option<Value>]) -> HostOutcome {
     write_integer(results, 20)
 }
 
 /**
  * Return thirty as an integer result.
  */
-fn return_thirty(_: &mut (), _: &[Value], results: &mut [Value]) -> HostOutcome {
+fn return_thirty(_: &mut (), _: &[Value], results: &mut [Option<Value>]) -> HostOutcome {
     write_integer(results, 30)
 }
 
 /**
  * Count how many times linking executes a registered handler.
  */
-fn counting_handler(_: &mut (), _: &[Value], results: &mut [Value]) -> HostOutcome {
+fn counting_handler(_: &mut (), _: &[Value], results: &mut [Option<Value>]) -> HostOutcome {
     LINK_INVOCATIONS.fetch_add(1, Ordering::SeqCst);
     write_integer(results, 1)
 }
@@ -499,6 +499,26 @@ fn incompatible_program_cannot_execute_through_linked_api() {
     let clone_vm = VirtualMachine::new(Arc::new((*program).clone()), VmConfig::default()).unwrap();
     assert_eq!(
         LinkedVirtualMachine::from_virtual_machine(&linked, clone_vm).err(),
+        Some(HostBindingError::IncompatibleProgram)
+    );
+
+    let same_imports_different_body = Arc::new(
+        Program::new_with_host_imports(
+            vec![
+                Instruction::CallHost(0),
+                Instruction::CallHost(0),
+                Instruction::Halt,
+            ],
+            Vec::new(),
+            0,
+            vec![producer_import("custom.first")],
+        )
+        .unwrap(),
+    );
+    let same_imports_vm =
+        VirtualMachine::new(same_imports_different_body, VmConfig::default()).unwrap();
+    assert_eq!(
+        LinkedVirtualMachine::from_virtual_machine(&linked, same_imports_vm).err(),
         Some(HostBindingError::IncompatibleProgram)
     );
 

@@ -29,7 +29,7 @@ impl Host for DirectNoop {
         &mut self,
         _function: HostFunctionId,
         _arguments: &[Value],
-        _results: &mut [Value],
+        _results: &mut [Option<Value>],
     ) -> HostOutcome {
         HostOutcome::Completed
     }
@@ -48,13 +48,13 @@ impl Host for DirectMixed {
         &mut self,
         _function: HostFunctionId,
         arguments: &[Value],
-        results: &mut [Value],
+        results: &mut [Option<Value>],
     ) -> HostOutcome {
         let [Value::Bool(_), Value::Integer(integer), Value::Float(float)] = arguments else {
             return HostOutcome::Failed(boundless_vm::HostError::new(1));
         };
-        results[0] = Value::Float(*float);
-        results[1] = Value::Integer(*integer);
+        results[0] = Some(Value::Float(*float));
+        results[1] = Some(Value::Integer(*integer));
         HostOutcome::Completed
     }
 }
@@ -62,19 +62,27 @@ impl Host for DirectMixed {
 /**
  * Registered zero-argument, zero-result handler.
  */
-fn linked_noop(_context: &mut (), _arguments: &[Value], _results: &mut [Value]) -> HostOutcome {
+fn linked_noop(
+    _context: &mut (),
+    _arguments: &[Value],
+    _results: &mut [Option<Value>],
+) -> HostOutcome {
     HostOutcome::Completed
 }
 
 /**
  * Registered mixed-type handler.
  */
-fn linked_mixed(_context: &mut (), arguments: &[Value], results: &mut [Value]) -> HostOutcome {
+fn linked_mixed(
+    _context: &mut (),
+    arguments: &[Value],
+    results: &mut [Option<Value>],
+) -> HostOutcome {
     let [Value::Bool(_), Value::Integer(integer), Value::Float(float)] = arguments else {
         return HostOutcome::Failed(boundless_vm::HostError::new(2));
     };
-    results[0] = Value::Float(*float);
-    results[1] = Value::Integer(*integer);
+    results[0] = Some(Value::Float(*float));
+    results[1] = Some(Value::Integer(*integer));
     HostOutcome::Completed
 }
 
@@ -84,7 +92,7 @@ fn linked_mixed(_context: &mut (), arguments: &[Value], results: &mut [Value]) -
 fn linked_would_block(
     _context: &mut (),
     _arguments: &[Value],
-    _results: &mut [Value],
+    _results: &mut [Option<Value>],
 ) -> HostOutcome {
     HostOutcome::WouldBlock
 }
@@ -483,6 +491,17 @@ fn linked_dispatch_release_performance_profile() {
     let handler_storage = LINK_IMPORTS * handler_size;
     let wrapper_size = std::mem::size_of::<LinkedVirtualMachine<'static, ()>>();
     let vm_size = std::mem::size_of::<VirtualMachine>();
+    println!(
+        "value/instruction/VM memory layout: Value={}/{} bytes, Option<Value>={}/{} bytes, Instruction={}/{} bytes, VirtualMachine={}/{} bytes (size/align)",
+        std::mem::size_of::<Value>(),
+        std::mem::align_of::<Value>(),
+        std::mem::size_of::<Option<Value>>(),
+        std::mem::align_of::<Option<Value>>(),
+        std::mem::size_of::<Instruction>(),
+        std::mem::align_of::<Instruction>(),
+        vm_size,
+        std::mem::align_of::<VirtualMachine>(),
+    );
     println!(
         "linked dispatch memory: LinkedHost<()>={linked_host_size} bytes + handler vector={handler_storage} bytes for {LINK_IMPORTS} imports ({} bytes/handler), shared Program not duplicated",
         handler_size

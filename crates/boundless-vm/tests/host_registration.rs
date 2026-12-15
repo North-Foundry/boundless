@@ -17,22 +17,22 @@ fn integer_unary_signature() -> HostFunctionSignature {
 /**
  * Write a constant integer result.
  */
-fn return_one(_: &mut (), _: &[Value], results: &mut [Value]) -> HostOutcome {
+fn return_one(_: &mut (), _: &[Value], results: &mut [Option<Value>]) -> HostOutcome {
     let [result] = results else {
         return HostOutcome::Failed(HostError::new(1));
     };
-    *result = Value::Integer(1);
+    *result = Some(Value::Integer(1));
     HostOutcome::Completed
 }
 
 /**
  * Write a different constant integer result.
  */
-fn return_two(_: &mut (), _: &[Value], results: &mut [Value]) -> HostOutcome {
+fn return_two(_: &mut (), _: &[Value], results: &mut [Option<Value>]) -> HostOutcome {
     let [result] = results else {
         return HostOutcome::Failed(HostError::new(2));
     };
-    *result = Value::Integer(2);
+    *result = Some(Value::Integer(2));
     HostOutcome::Completed
 }
 

@@ -37,7 +37,7 @@ fn import(name: &str, parameters: Vec<ValueType>, returns: Vec<ValueType>) -> Ho
 fn combine(
     context: &mut ApplicationContext,
     arguments: &[Value],
-    results: &mut [Value],
+    results: &mut [Option<Value>],
 ) -> HostOutcome {
     context.invocations += 1;
     let (
@@ -58,9 +58,9 @@ fn combine(
         scale: *scale,
         offset: *offset,
     });
-    *first = Value::Float(*scale + *count as f64);
-    *second = Value::Integer(*offset - *count);
-    *third = Value::Bool(!*flag);
+    *first = Some(Value::Float(*scale + *count as f64));
+    *second = Some(Value::Integer(*offset - *count));
+    *third = Some(Value::Bool(!*flag));
     HostOutcome::Completed
 }
 
@@ -70,7 +70,7 @@ fn combine(
 fn emit_event(
     context: &mut ApplicationContext,
     arguments: &[Value],
-    results: &mut [Value],
+    results: &mut [Option<Value>],
 ) -> HostOutcome {
     if !arguments.is_empty() || !results.is_empty() {
         return HostOutcome::Failed(HostError::new(2));
@@ -86,7 +86,7 @@ fn emit_event(
 fn submit_operation(
     context: &mut ApplicationContext,
     arguments: &[Value],
-    results: &mut [Value],
+    results: &mut [Option<Value>],
 ) -> HostOutcome {
     context.invocations += 1;
     let [Value::Integer(operation)] = arguments else {
@@ -105,7 +105,7 @@ fn submit_operation(
 fn accepted_count(
     context: &mut ApplicationContext,
     arguments: &[Value],
-    results: &mut [Value],
+    results: &mut [Option<Value>],
 ) -> HostOutcome {
     context.invocations += 1;
     let [result] = results else {
@@ -114,7 +114,9 @@ fn accepted_count(
     if !arguments.is_empty() {
         return HostOutcome::Failed(HostError::new(6));
     }
-    *result = Value::Integer(i64::try_from(context.accepted_operations.len()).unwrap());
+    *result = Some(Value::Integer(
+        i64::try_from(context.accepted_operations.len()).unwrap(),
+    ));
     HostOutcome::Completed
 }
 
@@ -124,7 +126,7 @@ fn accepted_count(
 fn reject(
     context: &mut ApplicationContext,
     _arguments: &[Value],
-    _results: &mut [Value],
+    _results: &mut [Option<Value>],
 ) -> HostOutcome {
     context.invocations += 1;
     HostOutcome::Failed(HostError::new(17))
@@ -136,13 +138,13 @@ fn reject(
 fn invalid_result(
     context: &mut ApplicationContext,
     _arguments: &[Value],
-    results: &mut [Value],
+    results: &mut [Option<Value>],
 ) -> HostOutcome {
     context.invocations += 1;
     let [result] = results else {
         return HostOutcome::Failed(HostError::new(7));
     };
-    *result = Value::Float(2.5);
+    *result = Some(Value::Float(2.5));
     HostOutcome::Completed
 }
 
@@ -152,13 +154,13 @@ fn invalid_result(
 fn double_operation(
     context: &mut ApplicationContext,
     arguments: &[Value],
-    results: &mut [Value],
+    results: &mut [Option<Value>],
 ) -> HostOutcome {
     context.invocations += 1;
     let ([Value::Integer(value)], [result]) = (arguments, results) else {
         return HostOutcome::Failed(HostError::new(8));
     };
-    *result = Value::Integer(value * 2);
+    *result = Some(Value::Integer(value * 2));
     HostOutcome::Completed
 }
 
@@ -521,7 +523,7 @@ impl Host for DirectHost {
         &mut self,
         function: HostFunctionId,
         arguments: &[Value],
-        results: &mut [Value],
+        results: &mut [Option<Value>],
     ) -> HostOutcome {
         match function.index() {
             0 => {
@@ -535,7 +537,7 @@ impl Host for DirectHost {
                 let [result] = results else {
                     return HostOutcome::Failed(HostError::new(11));
                 };
-                *result = Value::Integer(self.accepted_operations.len() as i64);
+                *result = Some(Value::Integer(self.accepted_operations.len() as i64));
                 HostOutcome::Completed
             }
             _ => HostOutcome::Failed(HostError::new(12)),
