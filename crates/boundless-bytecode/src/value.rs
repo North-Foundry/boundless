@@ -20,7 +20,7 @@ impl Value {
     /**
      * Return the canonical type descriptor for this value category.
      */
-    pub fn value_type(&self) -> ValueType {
+    pub const fn value_type(&self) -> ValueType {
         match self {
             Self::Bool(_) => ValueType::Bool,
             Self::Integer(_) => ValueType::Integer,
@@ -29,7 +29,8 @@ impl Value {
     }
 }
 
-/// The type category of a [`Value`] used in host function signatures.
+/// The canonical type category of a [`Value`], used in host function signatures
+/// and runtime validation.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum ValueType {
     /// Boolean value.

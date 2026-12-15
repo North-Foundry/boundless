@@ -1,5 +1,15 @@
 use boundless_bytecode::{Value, ValueType};
 
+const INTEGER_TYPE: ValueType = Value::Integer(0).value_type();
+
+/**
+ * Verifies value type classification is usable in constant contexts.
+ */
+#[test]
+fn value_type_is_usable_in_const_contexts() {
+    assert_eq!(INTEGER_TYPE, ValueType::Integer);
+}
+
 /**
  * Verifies every runtime value class reports the canonical bytecode type.
  */

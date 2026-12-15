@@ -3,6 +3,16 @@ use boundless_bytecode::{
     ValueType,
 };
 
+// Verify const-context access. `forget` avoids the non-const Vec destructor.
+const _: () = {
+    let signature = HostFunctionSignature::new(Vec::new(), Vec::new());
+    assert!(signature.parameter_types().is_empty());
+    assert!(signature.return_types().is_empty());
+    assert!(signature.parameter_count() == 0);
+    assert!(signature.return_count() == 0);
+    std::mem::forget(signature);
+};
+
 /**
  * Verifies host imports and host calls can be built and inspected.
  */

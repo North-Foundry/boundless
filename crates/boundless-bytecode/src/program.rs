@@ -69,29 +69,29 @@ impl Program {
     /**
      * Borrow the ordered instruction sequence.
      */
-    pub fn instructions(&self) -> &[Instruction] {
-        &self.instructions
+    pub const fn instructions(&self) -> &[Instruction] {
+        self.instructions.as_slice()
     }
 
     /**
      * Borrow the constant pool in registration order.
      */
-    pub fn constants(&self) -> &[Value] {
-        &self.constants
+    pub const fn constants(&self) -> &[Value] {
+        self.constants.as_slice()
     }
 
     /**
      * Return the number of declared local variable slots.
      */
-    pub fn local_count(&self) -> u32 {
+    pub const fn local_count(&self) -> u32 {
         self.local_count
     }
 
     /**
      * Borrow the program-local host function import table in declaration order.
      */
-    pub fn host_imports(&self) -> &[HostImport] {
-        &self.host_imports
+    pub const fn host_imports(&self) -> &[HostImport] {
+        self.host_imports.as_slice()
     }
 
     /**

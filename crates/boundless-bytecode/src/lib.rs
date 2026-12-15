@@ -3,7 +3,7 @@
 //! This crate owns a domain-independent representation only. It does not parse
 //! a source language, execute instructions, or define a finalized binary
 //! encoding. Programs are structural containers whose instruction semantics are
-//! interpreted by a future virtual machine.
+//! interpreted by `boundless-vm`.
 //!
 //! A [`ProgramBuilder`] registers constants, declares local slots, and appends
 //! instructions. [`ProgramBuilder::build`] consumes the builder and validates
