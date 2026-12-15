@@ -9,6 +9,11 @@ use serde_json::{Error, Map, Value};
 
 /**
  * Serialize a value to JSON while validating every floating-point value in one pass.
+ *
+ * Conversion and map-key acceptance follow serde_json's default-feature `Value`
+ * serializer, except that non-finite floats are rejected instead of becoming
+ * null. Private struct encodings used by serde_json's optional `raw_value` and
+ * `arbitrary_precision` features are outside this serializer's data model.
  */
 pub(super) fn to_value<T: Serialize + ?Sized>(value: &T) -> Result<Value, Error> {
     value.serialize(StateSerializer)
@@ -166,7 +171,7 @@ impl Serializer for StateSerializer {
         variant: &'static str,
         value: &T,
     ) -> Result<Value, Error> {
-        let mut object = Map::new();
+        let mut object = Map::with_capacity(1);
         object.insert(variant.to_owned(), value.serialize(self)?);
         Ok(Value::Object(object))
     }
@@ -214,11 +219,11 @@ impl Serializer for StateSerializer {
         _: &'static str,
         _: u32,
         variant: &'static str,
-        _: usize,
+        len: usize,
     ) -> Result<JsonStructVariant, Error> {
         Ok(JsonStructVariant {
             name: variant.to_owned(),
-            map: Map::new(),
+            map: Map::with_capacity(len),
         })
     }
 
@@ -286,7 +291,7 @@ impl SerializeTupleVariant for JsonTupleVariant {
     }
 
     fn end(self) -> Result<Value, Error> {
-        let mut object = Map::new();
+        let mut object = Map::with_capacity(1);
         object.insert(self.name, Value::Array(self.elements));
         Ok(Value::Object(object))
     }
@@ -369,7 +374,7 @@ impl SerializeStructVariant for JsonStructVariant {
     }
 
     fn end(self) -> Result<Value, Error> {
-        let mut object = Map::new();
+        let mut object = Map::with_capacity(1);
         object.insert(self.name, Value::Object(self.map));
         Ok(Value::Object(object))
     }
@@ -434,14 +439,7 @@ impl Serializer for MapKeySerializer {
 
     fn serialize_f32(self, value: f32) -> Result<String, Error> {
         if value.is_finite() {
-            let mut formatted = format!("{value:?}");
-            if let Some(index) = formatted.find('e') {
-                let exponent = &formatted[index + 1..];
-                if !exponent.starts_with('+') && !exponent.starts_with('-') {
-                    formatted.insert(index + 1, '+');
-                }
-            }
-            Ok(formatted)
+            Ok(serde_json::to_string(&value)?)
         } else {
             Err(non_finite_float())
         }
@@ -449,9 +447,7 @@ impl Serializer for MapKeySerializer {
 
     fn serialize_f64(self, value: f64) -> Result<String, Error> {
         if value.is_finite() {
-            Ok(serde_json::Number::from_f64(value)
-                .expect("finite float")
-                .to_string())
+            Ok(serde_json::to_string(&value)?)
         } else {
             Err(non_finite_float())
         }
