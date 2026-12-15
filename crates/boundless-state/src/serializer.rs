@@ -434,7 +434,14 @@ impl Serializer for MapKeySerializer {
 
     fn serialize_f32(self, value: f32) -> Result<String, Error> {
         if value.is_finite() {
-            Ok(value.to_string())
+            let mut formatted = format!("{value:?}");
+            if let Some(index) = formatted.find('e') {
+                let exponent = &formatted[index + 1..];
+                if !exponent.starts_with('+') && !exponent.starts_with('-') {
+                    formatted.insert(index + 1, '+');
+                }
+            }
+            Ok(formatted)
         } else {
             Err(non_finite_float())
         }
@@ -442,7 +449,9 @@ impl Serializer for MapKeySerializer {
 
     fn serialize_f64(self, value: f64) -> Result<String, Error> {
         if value.is_finite() {
-            Ok(value.to_string())
+            Ok(serde_json::Number::from_f64(value)
+                .expect("finite float")
+                .to_string())
         } else {
             Err(non_finite_float())
         }
