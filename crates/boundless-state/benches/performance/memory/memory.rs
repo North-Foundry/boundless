@@ -11,6 +11,7 @@ use boundless_benchmark::external::{
     ExternalBenchmark, ExternalBenchmarkIdentity, ExternalRequest, ExternalResult,
     MEASUREMENT_METHODOLOGY_VERSION,
 };
+use boundless_benchmark::measurement::SamplingPlan;
 use boundless_benchmark::measurement::allocations::{
     AllocationTracker, CountingAllocator, measure_operation_snapshot, sample_allocations,
 };
@@ -44,12 +45,13 @@ impl ExternalBenchmark for MemoryBenchmark {
     /** Run only the requested measurement families. */
     fn run(&self, request: &ExternalRequest) -> ExternalResult {
         let mut metrics = Vec::new();
+        let plan = SamplingPlan::from_settings(&request.settings);
         if request.modes.contains(&MetricMode::Memory) {
             registry_memory_workloads(&mut metrics);
             observer_memory_workloads(&mut metrics);
         }
         if request.modes.contains(&MetricMode::Allocations) {
-            allocation_workloads(&mut metrics);
+            allocation_workloads(&mut metrics, &plan);
         }
         ExternalResult::passed(&self.identity(), metrics).expect("valid memory metrics")
     }
@@ -74,7 +76,8 @@ fn record(
         MEASUREMENT_METHODOLOGY_VERSION,
         mode,
         MetricAggregation::Single,
-    );
+    )
+    .deterministic();
     for (key, value) in parameters {
         comparability = comparability.with_parameter(*key, value.to_string());
     }
@@ -125,8 +128,13 @@ fn record_allocations(
 /**
  * Warm an operation, then count its requests over a fixed number of calls.
  */
-fn measure_allocations(iterations: u64, operation: impl FnMut()) -> (f64, f64) {
-    let snapshot = sample_allocations(16, iterations, operation).expect("valid allocation plan");
+fn measure_allocations(
+    plan: &SamplingPlan,
+    iterations: u64,
+    operation: impl FnMut(),
+) -> (f64, f64) {
+    let snapshot = sample_allocations(plan.warmup_operations, iterations, operation)
+        .expect("valid allocation plan");
     (
         snapshot.allocations_per_operation(iterations),
         snapshot.bytes_per_operation(iterations),
@@ -327,7 +335,9 @@ fn observer_memory_workloads(metrics: &mut Vec<MetricValue>) {
 /**
  * Measure steady state, transaction, contention, and registration allocations.
  */
-fn allocation_workloads(metrics: &mut Vec<MetricValue>) {
+fn allocation_workloads(metrics: &mut Vec<MetricValue>, plan: &SamplingPlan) {
+    let warmup = plan.warmup_operations as usize;
+    let iterations = plan.iterations;
     let registry = Registry::new();
     let scalar = registry.register("/scalar", 42.0_f64).unwrap();
     let observer = registry.observer();
@@ -337,7 +347,7 @@ fn allocation_workloads(metrics: &mut Vec<MetricValue>) {
     black_box(observer.poll().unwrap());
     registry.transaction().commit().unwrap();
 
-    let (calls, bytes) = measure_allocations(1_000, || {
+    let (calls, bytes) = measure_allocations(plan, iterations, || {
         black_box(registry.read("/scalar").unwrap());
     });
     record_allocations(
@@ -346,9 +356,13 @@ fn allocation_workloads(metrics: &mut Vec<MetricValue>) {
         "f64 leaf read",
         calls,
         bytes,
-        &[("leaves", 1), ("warmup", 16), ("iterations", 1_000)],
+        &[
+            ("leaves", 1),
+            ("warmup", warmup),
+            ("iterations", iterations as usize),
+        ],
     );
-    let (calls, bytes) = measure_allocations(1_000, || {
+    let (calls, bytes) = measure_allocations(plan, iterations, || {
         black_box(scalar.read(&registry).unwrap());
     });
     record_allocations(
@@ -357,9 +371,13 @@ fn allocation_workloads(metrics: &mut Vec<MetricValue>) {
         "Typed f64 read",
         calls,
         bytes,
-        &[("leaves", 1), ("warmup", 16), ("iterations", 1_000)],
+        &[
+            ("leaves", 1),
+            ("warmup", warmup),
+            ("iterations", iterations as usize),
+        ],
     );
-    let (calls, bytes) = measure_allocations(1_000, || {
+    let (calls, bytes) = measure_allocations(plan, iterations, || {
         black_box(observer.poll().unwrap());
     });
     record_allocations(
@@ -371,11 +389,11 @@ fn allocation_workloads(metrics: &mut Vec<MetricValue>) {
         &[
             ("leaves", 1),
             ("observers", 1),
-            ("warmup", 16),
-            ("iterations", 1_000),
+            ("warmup", warmup),
+            ("iterations", iterations as usize),
         ],
     );
-    let (calls, bytes) = measure_allocations(1_000, || {
+    let (calls, bytes) = measure_allocations(plan, iterations, || {
         registry.transaction().commit().unwrap();
     });
     record_allocations(
@@ -384,7 +402,11 @@ fn allocation_workloads(metrics: &mut Vec<MetricValue>) {
         "Empty commit",
         calls,
         bytes,
-        &[("leaves", 1), ("warmup", 16), ("iterations", 1_000)],
+        &[
+            ("leaves", 1),
+            ("warmup", warmup),
+            ("iterations", iterations as usize),
+        ],
     );
 
     let paths: Vec<String> = (0..16).map(|index| format!("/scalar{index}")).collect();
@@ -393,7 +415,8 @@ fn allocation_workloads(metrics: &mut Vec<MetricValue>) {
         .enumerate()
         .map(|(index, path)| registry.register(path, index as f64).unwrap())
         .collect();
-    let (calls, bytes) = measure_allocations(500, || {
+    let half = plan.scaled(1, 2).iterations;
+    let (calls, bytes) = measure_allocations(plan, half, || {
         black_box(registry.read_many(&paths).unwrap());
     });
     record_allocations(
@@ -405,13 +428,13 @@ fn allocation_workloads(metrics: &mut Vec<MetricValue>) {
         &[
             ("leaves", 17),
             ("batch", 16),
-            ("warmup", 16),
-            ("iterations", 500),
+            ("warmup", warmup),
+            ("iterations", half as usize),
         ],
     );
 
     let mut next = 1.0_f64;
-    let (calls, bytes) = measure_allocations(500, || {
+    let (calls, bytes) = measure_allocations(plan, half, || {
         let mut transaction = registry.transaction();
         transaction.set(&scalar, next).unwrap();
         transaction.commit().unwrap();
@@ -426,12 +449,12 @@ fn allocation_workloads(metrics: &mut Vec<MetricValue>) {
         &[
             ("leaves", 17),
             ("batch", 1),
-            ("warmup", 16),
-            ("iterations", 500),
+            ("warmup", warmup),
+            ("iterations", half as usize),
         ],
     );
     let same = scalar.read(&registry).unwrap();
-    let (calls, bytes) = measure_allocations(500, || {
+    let (calls, bytes) = measure_allocations(plan, half, || {
         let mut transaction = registry.transaction();
         transaction.set(&scalar, same).unwrap();
         transaction.commit().unwrap();
@@ -445,8 +468,8 @@ fn allocation_workloads(metrics: &mut Vec<MetricValue>) {
         &[
             ("leaves", 17),
             ("batch", 1),
-            ("warmup", 16),
-            ("iterations", 500),
+            ("warmup", warmup),
+            ("iterations", half as usize),
         ],
     );
 
@@ -460,7 +483,8 @@ fn allocation_workloads(metrics: &mut Vec<MetricValue>) {
         .collect();
     let mut calls = 0_u64;
     let mut bytes = 0_u64;
-    for sequence in 1..=200_u64 {
+    let contended_iterations = plan.scaled(1, 5).iterations;
+    for sequence in 1..=contended_iterations {
         let value = sequence as f64;
         let mut staged = contended_registry.transaction();
         let mut preempt = contended_registry.transaction();
@@ -477,15 +501,21 @@ fn allocation_workloads(metrics: &mut Vec<MetricValue>) {
         metrics,
         "contended_refresh_16",
         "Contended refresh of 16 f64 leaves",
-        calls as f64 / 200.0,
-        bytes as f64 / 200.0,
-        &[("leaves", 16), ("batch", 16), ("iterations", 200)],
+        calls as f64 / contended_iterations as f64,
+        bytes as f64 / contended_iterations as f64,
+        &[
+            ("leaves", 16),
+            ("batch", 16),
+            ("warmup", 0),
+            ("iterations", contended_iterations as usize),
+        ],
     );
 
     let registration_registry = Registry::new();
+    let registration_iterations = iterations;
     let mut calls = 0_u64;
     let mut bytes = 0_u64;
-    for index in 0..1_000 {
+    for index in 0..registration_iterations {
         let path = format!("/register/leaf{index}");
         let (handle, snapshot) = measure_operation_snapshot(|| {
             registration_registry.register(&path, index as f64).unwrap()
@@ -498,9 +528,13 @@ fn allocation_workloads(metrics: &mut Vec<MetricValue>) {
         metrics,
         "register_f64_leaf",
         "Register f64 leaf",
-        calls as f64 / 1_000.0,
-        bytes as f64 / 1_000.0,
-        &[("leaves", 1_000), ("iterations", 1_000)],
+        calls as f64 / registration_iterations as f64,
+        bytes as f64 / registration_iterations as f64,
+        &[
+            ("leaves", registration_iterations as usize),
+            ("warmup", 0),
+            ("iterations", registration_iterations as usize),
+        ],
     );
 }
 

@@ -7,15 +7,17 @@
 use std::hint::black_box;
 use std::mem::{align_of, size_of};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::{Arc, Barrier};
+use std::sync::{Arc, Barrier, Mutex};
 use std::thread;
 
 use boundless_benchmark::external::{
     ExternalBenchmark, ExternalBenchmarkIdentity, ExternalRequest, ExternalResult,
     MEASUREMENT_METHODOLOGY_VERSION,
 };
-use boundless_benchmark::measurement::sampling::{
-    measure_once_ns, sample_average_ns, sample_prepared_average_ns, sample_prepared_individual_ns,
+use boundless_benchmark::measurement::sampling::{measure_once_ns, sample_prepared_individual_ns};
+use boundless_benchmark::measurement::{
+    AdaptiveSamples, AdaptiveSamplingRecord, SamplingPlan, sample_adaptive_average_ns,
+    sample_adaptive_prepared_ns,
 };
 use boundless_benchmark::metric::{
     MetricAggregation, MetricComparability, MetricDefinition, MetricDirection, MetricMode,
@@ -26,8 +28,6 @@ use serde::Serialize;
 
 /// Stable identifier used by requests and metric comparability metadata.
 const BENCHMARK_ID: &str = "boundless-state:registry";
-/// Repetition count used by the per-operation latency scenarios.
-const REPETITIONS: u32 = 3;
 
 /// Crate-owned state registry benchmark.
 struct RegistryBenchmark;
@@ -46,15 +46,16 @@ impl ExternalBenchmark for RegistryBenchmark {
     /** Run only the requested measurement families. */
     fn run(&self, request: &ExternalRequest) -> ExternalResult {
         let mut metrics = Vec::new();
+        let plan = SamplingPlan::from_settings(&request.settings);
         if request.modes.contains(&MetricMode::Latency) {
             layout_workloads(&mut metrics);
             registry_scenario_workloads(&mut metrics);
-            transaction_workloads(&mut metrics);
-            typed_read_workloads(&mut metrics);
-            read_and_observer_workloads(&mut metrics);
+            transaction_workloads(&mut metrics, &plan);
+            typed_read_workloads(&mut metrics, &plan);
+            read_and_observer_workloads(&mut metrics, &plan);
         }
         if request.modes.contains(&MetricMode::Throughput) {
-            contention_workloads(&mut metrics);
+            contention_workloads(&mut metrics, &plan);
         }
         ExternalResult::passed(&self.identity(), metrics).expect("valid registry metrics")
     }
@@ -74,6 +75,8 @@ fn record(
     aggregation: MetricAggregation,
     parameters: &[(&str, usize)],
     samples: &[f64],
+    plan: Option<&SamplingPlan>,
+    sampling: Option<&AdaptiveSamplingRecord>,
 ) {
     let mut comparability = MetricComparability::new(
         BENCHMARK_ID,
@@ -83,18 +86,49 @@ fn record(
         mode,
         aggregation,
     );
+    if direction == MetricDirection::Neutral {
+        comparability = comparability.deterministic();
+    }
     for (key, value) in parameters {
+        if plan.is_some() && matches!(*key, "warmup" | "iterations" | "repetitions") {
+            continue;
+        }
         comparability = comparability.with_parameter(*key, value.to_string());
+    }
+    if let Some(plan) = plan {
+        comparability = comparability
+            .with_parameter("warmup", plan.warmup_operations.to_string())
+            .with_parameter("iterations", plan.iterations.to_string());
+    }
+    if let Some(sampling) = sampling {
+        if let Some(plan) = plan {
+            comparability =
+                comparability.with_parameter("repetitions", plan.min_samples.to_string());
+        }
+        comparability = comparability
+            .with_parameter("min_samples", sampling.min_samples.to_string())
+            .with_parameter("max_samples", sampling.max_samples.to_string())
+            .with_parameter("sampling_budget_ns", sampling.budget_ns.to_string())
+            .with_parameter(
+                "relative_sample_error_target",
+                sampling.target_relative_standard_error.to_string(),
+            );
     }
     let tolerance = if direction == MetricDirection::Neutral {
         MetricTolerance::exact()
     } else {
-        MetricTolerance::noisy(0.10)
+        MetricTolerance::default_timing()
     };
     let definition = MetricDefinition::new(id, name, unit, direction, tolerance, comparability)
         .expect("valid metric definition");
     let summary = MetricSummary::from_samples(samples, aggregation).expect("finite samples");
-    metrics.push(MetricValue::new(definition, summary).expect("valid metric value"));
+    let mut value = MetricValue::new(definition, summary)
+        .expect("valid metric value")
+        .with_observations(samples.to_vec());
+    if let Some(sampling) = sampling {
+        value = value.with_sampling(sampling.clone());
+    }
+    metrics.push(value);
 }
 
 /**
@@ -117,6 +151,8 @@ fn record_total(
         MetricAggregation::Single,
         parameters,
         &[elapsed as f64],
+        None,
+        None,
     );
 }
 
@@ -127,10 +163,12 @@ fn record_average(
     metrics: &mut Vec<MetricValue>,
     id: &str,
     name: &str,
+    plan: &SamplingPlan,
     parameters: &[(&str, usize)],
-    samples: &[f64],
+    samples: &AdaptiveSamples,
     batch: Option<usize>,
 ) {
+    let values = &samples.samples;
     record(
         metrics,
         id,
@@ -140,10 +178,12 @@ fn record_average(
         MetricMode::Latency,
         MetricAggregation::Median,
         parameters,
-        samples,
+        values,
+        Some(plan),
+        Some(&samples.record),
     );
     if let Some(batch) = batch {
-        let per_leaf: Vec<_> = samples.iter().map(|value| value / batch as f64).collect();
+        let per_leaf: Vec<_> = values.iter().map(|value| value / batch as f64).collect();
         record(
             metrics,
             &format!("{id}_per_leaf"),
@@ -154,6 +194,8 @@ fn record_average(
             MetricAggregation::Median,
             parameters,
             &per_leaf,
+            Some(plan),
+            Some(&samples.record),
         );
     }
 }
@@ -161,35 +203,26 @@ fn record_average(
 /**
  * Collect three averages after the original two runs of warm-up.
  */
-fn average_samples(iterations: usize, operation: impl FnMut()) -> Vec<f64> {
-    sample_average_ns(
-        (2 * iterations) as u64,
-        iterations as u64,
-        REPETITIONS,
-        operation,
-    )
-    .expect("valid timing plan")
+fn average_samples(plan: &SamplingPlan, operation: impl FnMut()) -> AdaptiveSamples {
+    sample_adaptive_average_ns(plan, operation).expect("valid timing plan")
 }
 
 /**
  * Time only the staged commit after a preempting commit, excluding preparation.
  */
 fn contended_samples(
-    iterations: usize,
+    plan: &SamplingPlan,
     mut prepare: impl FnMut() -> (Transaction, Transaction),
-) -> Vec<f64> {
-    sample_prepared_average_ns(
-        (2 * iterations) as u64,
-        iterations as u64,
-        REPETITIONS,
+) -> AdaptiveSamples {
+    sample_adaptive_prepared_ns(
+        plan,
         || {
             let (staged, preempt) = prepare();
             preempt.commit().unwrap();
-            Ok::<_, ()>(Some(staged))
+            Some(staged)
         },
         |staged| {
             staged.take().unwrap().commit().unwrap();
-            Ok(())
         },
     )
     .expect("valid prepared timing plan")
@@ -240,6 +273,8 @@ fn layout_workloads(metrics: &mut Vec<MetricValue>) {
                 MetricAggregation::Single,
                 &[],
                 &[value as f64],
+                None,
+                None,
             );
         }
     }
@@ -358,7 +393,7 @@ fn registry_scenario_workloads(metrics: &mut Vec<MetricValue>) {
 /**
  * Measure scalar, structured, unchanged, and consistently preempted transactions.
  */
-fn transaction_workloads(metrics: &mut Vec<MetricValue>) {
+fn transaction_workloads(metrics: &mut Vec<MetricValue>, plan: &SamplingPlan) {
     let registry = Registry::new();
     let mut handles = Vec::with_capacity(10_000);
     for index in 0..10_000 {
@@ -369,13 +404,13 @@ fn transaction_workloads(metrics: &mut Vec<MetricValue>) {
         );
     }
     for batch in [1_usize, 16, 64] {
-        let iterations = match batch {
-            1 => 1_000,
-            16 => 300,
-            _ => 100,
+        let batch_plan = match batch {
+            1 => *plan,
+            16 => plan.scaled(3, 10),
+            _ => plan.scaled(1, 10),
         };
         let mut value = 1.0_f64;
-        let samples = average_samples(iterations, || {
+        let samples = average_samples(&batch_plan, || {
             let mut tx = registry.transaction();
             let start = (value as usize) % (handles.len() - batch);
             for handle in &handles[start..start + batch] {
@@ -388,13 +423,8 @@ fn transaction_workloads(metrics: &mut Vec<MetricValue>) {
             metrics,
             &format!("changed_f64_batch_{batch}"),
             "Changed f64 transaction",
-            &[
-                ("nodes", 10_000),
-                ("batch", batch),
-                ("iterations", iterations),
-                ("warmup", 2 * iterations),
-                ("repetitions", REPETITIONS as usize),
-            ],
+            &batch_plan,
+            &[("nodes", 10_000), ("batch", batch)],
             &samples,
             Some(batch),
         );
@@ -407,7 +437,8 @@ fn transaction_workloads(metrics: &mut Vec<MetricValue>) {
                 .unwrap()
         })
         .collect();
-    let samples = average_samples(300, || {
+    let unchanged_plan = plan.scaled(3, 10);
+    let samples = average_samples(&unchanged_plan, || {
         let mut tx = stable_registry.transaction();
         for handle in &stable_handles[..16] {
             tx.set(handle, 7.0_f64).unwrap();
@@ -418,13 +449,8 @@ fn transaction_workloads(metrics: &mut Vec<MetricValue>) {
         metrics,
         "unchanged_f64_batch_16",
         "Unchanged f64 transaction",
-        &[
-            ("nodes", 64),
-            ("batch", 16),
-            ("iterations", 300),
-            ("warmup", 600),
-            ("repetitions", REPETITIONS as usize),
-        ],
+        &unchanged_plan,
+        &[("nodes", 64), ("batch", 16)],
         &samples,
         Some(16),
     );
@@ -438,7 +464,8 @@ fn transaction_workloads(metrics: &mut Vec<MetricValue>) {
         })
         .collect();
     let mut sequence = 1_u64;
-    let samples = contended_samples(300, || {
+    let contended_plan = plan.scaled(3, 10);
+    let samples = contended_samples(&contended_plan, || {
         let value = sequence as f64;
         sequence += 1;
         let mut staged = contended_registry.transaction();
@@ -453,13 +480,8 @@ fn transaction_workloads(metrics: &mut Vec<MetricValue>) {
         metrics,
         "contended_refresh_f64_batch_16",
         "Contended f64 refresh commit",
-        &[
-            ("nodes", 16),
-            ("batch", 16),
-            ("iterations", 300),
-            ("warmup", 600),
-            ("repetitions", REPETITIONS as usize),
-        ],
+        &contended_plan,
+        &[("nodes", 16), ("batch", 16)],
         &samples,
         Some(16),
     );
@@ -481,7 +503,8 @@ fn transaction_workloads(metrics: &mut Vec<MetricValue>) {
         })
         .collect();
     let mut sequence = 1_u64;
-    let samples = average_samples(150, || {
+    let payload_plan = plan.scaled(3, 20);
+    let samples = average_samples(&payload_plan, || {
         let mut tx = payload_registry.transaction();
         for offset in 0..16 {
             let index = (sequence as usize + offset) % payload_handles.len();
@@ -503,13 +526,8 @@ fn transaction_workloads(metrics: &mut Vec<MetricValue>) {
         metrics,
         "changed_struct_batch_16",
         "Changed struct transaction",
-        &[
-            ("nodes", 1_000),
-            ("batch", 16),
-            ("iterations", 150),
-            ("warmup", 300),
-            ("repetitions", REPETITIONS as usize),
-        ],
+        &payload_plan,
+        &[("nodes", 1_000), ("batch", 16)],
         &samples,
         Some(16),
     );
@@ -531,7 +549,8 @@ fn transaction_workloads(metrics: &mut Vec<MetricValue>) {
         })
         .collect();
     let mut sequence = 1_u64;
-    let samples = contended_samples(150, || {
+    let contended_payload_plan = plan.scaled(3, 20);
+    let samples = contended_samples(&contended_payload_plan, || {
         let value = sequence;
         sequence += 1;
         let mut staged = contended_payload_registry.transaction();
@@ -566,13 +585,8 @@ fn transaction_workloads(metrics: &mut Vec<MetricValue>) {
         metrics,
         "contended_refresh_struct_batch_16",
         "Contended struct refresh commit",
-        &[
-            ("nodes", 16),
-            ("batch", 16),
-            ("iterations", 150),
-            ("warmup", 300),
-            ("repetitions", REPETITIONS as usize),
-        ],
+        &contended_payload_plan,
+        &[("nodes", 16), ("batch", 16)],
         &samples,
         Some(16),
     );
@@ -581,22 +595,19 @@ fn transaction_workloads(metrics: &mut Vec<MetricValue>) {
 /**
  * Measure typed handle reads for scalar and structured values.
  */
-fn typed_read_workloads(metrics: &mut Vec<MetricValue>) {
+fn typed_read_workloads(metrics: &mut Vec<MetricValue>, plan: &SamplingPlan) {
     let registry = Registry::new();
     let scalar = registry.register("/typed/scalar", 42.0_f64).unwrap();
-    let samples = average_samples(100_000, || {
+    let scalar_plan = plan.scaled(100, 1);
+    let samples = average_samples(&scalar_plan, || {
         black_box(scalar.read(&registry).unwrap());
     });
     record_average(
         metrics,
         "typed_read_f64",
         "Typed f64 read",
-        &[
-            ("nodes", 1),
-            ("iterations", 100_000),
-            ("warmup", 200_000),
-            ("repetitions", REPETITIONS as usize),
-        ],
+        &scalar_plan,
+        &[("nodes", 1)],
         &samples,
         None,
     );
@@ -612,19 +623,16 @@ fn typed_read_workloads(metrics: &mut Vec<MetricValue>) {
             },
         )
         .unwrap();
-    let samples = average_samples(10_000, || {
+    let payload_plan = plan.scaled(10, 1);
+    let samples = average_samples(&payload_plan, || {
         black_box(payload.read(&registry).unwrap());
     });
     record_average(
         metrics,
         "typed_read_struct",
         "Typed struct read",
-        &[
-            ("nodes", 2),
-            ("iterations", 10_000),
-            ("warmup", 20_000),
-            ("repetitions", REPETITIONS as usize),
-        ],
+        &payload_plan,
+        &[("nodes", 2)],
         &samples,
         None,
     );
@@ -645,7 +653,7 @@ impl Drop for CheckedPoll {
 /**
  * Measure hierarchical reads, multi-path snapshots, and observer polling.
  */
-fn read_and_observer_workloads(metrics: &mut Vec<MetricValue>) {
+fn read_and_observer_workloads(metrics: &mut Vec<MetricValue>, plan: &SamplingPlan) {
     let registry = Registry::new();
     let mut group_handles = Vec::new();
     for group in 0..100 {
@@ -661,37 +669,38 @@ fn read_and_observer_workloads(metrics: &mut Vec<MetricValue>) {
             }
         }
     }
-    for (id, name, path, iterations, leaves) in [
+    for (id, name, path, scaled_plan, leaves) in [
         (
             "subtree_read_100",
             "Read subtree of 100 leaves",
             "/tree/group0",
-            30,
+            plan.scaled(1, 32),
             100,
         ),
         (
             "subtree_read_10000",
             "Read subtree of 10000 leaves",
             "/tree",
-            5,
+            plan.scaled(1, 200),
             10_000,
         ),
-        ("leaf_read", "Read leaf", "/tree/group50/leaf50", 5_000, 1),
+        (
+            "leaf_read",
+            "Read leaf",
+            "/tree/group50/leaf50",
+            plan.scaled(5, 1),
+            1,
+        ),
     ] {
-        let samples = average_samples(iterations, || {
+        let samples = average_samples(&scaled_plan, || {
             black_box(registry.read(path).unwrap());
         });
         record_average(
             metrics,
             id,
             name,
-            &[
-                ("nodes", 10_000),
-                ("leaves", leaves),
-                ("iterations", iterations),
-                ("warmup", 2 * iterations),
-                ("repetitions", REPETITIONS as usize),
-            ],
+            &scaled_plan,
+            &[("nodes", 10_000), ("leaves", leaves)],
             &samples,
             None,
         );
@@ -699,59 +708,47 @@ fn read_and_observer_workloads(metrics: &mut Vec<MetricValue>) {
     let paths: Vec<String> = (0..16)
         .map(|index| format!("/tree/group{}/leaf{}", index * 5, index * 3))
         .collect();
-    let samples = average_samples(500, || {
+    let read_many_plan = plan.scaled(1, 2);
+    let samples = average_samples(&read_many_plan, || {
         black_box(registry.read_many(&paths).unwrap());
     });
     record_average(
         metrics,
         "read_many_16",
         "Read 16 leaves",
-        &[
-            ("nodes", 10_000),
-            ("batch", 16),
-            ("iterations", 500),
-            ("warmup", 1_000),
-            ("repetitions", REPETITIONS as usize),
-        ],
+        &read_many_plan,
+        &[("nodes", 10_000), ("batch", 16)],
         &samples,
         None,
     );
 
     let observer = registry.observer();
     let roots = vec!["/tree/group0".to_string()];
-    let samples = average_samples(30, || {
+    let observe_plan = plan.scaled(1, 32);
+    let samples = average_samples(&observe_plan, || {
         black_box(observer.observe(&roots).unwrap());
     });
     record_average(
         metrics,
         "observe_snapshot_100",
         "Observe snapshot of 100 leaves",
-        &[
-            ("nodes", 10_000),
-            ("leaves", 100),
-            ("iterations", 30),
-            ("warmup", 60),
-            ("repetitions", REPETITIONS as usize),
-        ],
+        &observe_plan,
+        &[("nodes", 10_000), ("leaves", 100)],
         &samples,
         None,
     );
     let batch = observer.poll().unwrap();
     assert!(batch.payload.is_empty() && batch.removed.is_empty());
-    let samples = average_samples(5_000, || {
+    let poll_plan = plan.scaled(5, 1);
+    let samples = average_samples(&poll_plan, || {
         black_box(observer.poll().unwrap());
     });
     record_average(
         metrics,
         "poll_unchanged",
         "Unchanged poll",
-        &[
-            ("nodes", 10_000),
-            ("leaves", 100),
-            ("iterations", 5_000),
-            ("warmup", 10_000),
-            ("repetitions", REPETITIONS as usize),
-        ],
+        &poll_plan,
+        &[("nodes", 10_000), ("leaves", 100)],
         &samples,
         None,
     );
@@ -759,9 +756,10 @@ fn read_and_observer_workloads(metrics: &mut Vec<MetricValue>) {
     assert!(batch.payload.is_empty() && batch.removed.is_empty());
 
     let mut iteration = 101_u64;
+    let poll_changed_plan = plan.scaled(1, 5);
     let samples = sample_prepared_individual_ns(
-        0,
-        200,
+        poll_changed_plan.warmup_operations,
+        poll_changed_plan.iterations,
         || {
             let mut tx = registry.transaction();
             for handle in &group_handles[..16] {
@@ -785,83 +783,129 @@ fn read_and_observer_workloads(metrics: &mut Vec<MetricValue>) {
         MetricDirection::LowerIsBetter,
         MetricMode::Latency,
         MetricAggregation::Mean,
-        &[
-            ("nodes", 10_000),
-            ("leaves", 100),
-            ("batch", 16),
-            ("iterations", 200),
-            ("warmup", 0),
-            ("repetitions", 1),
-        ],
+        &[("nodes", 10_000), ("leaves", 100), ("batch", 16)],
         &samples,
+        Some(&poll_changed_plan),
+        None,
     );
 }
 
 /**
  * Measure writer throughput alongside independent readers.
  */
-fn contention_workloads(metrics: &mut Vec<MetricValue>) {
+struct ContentionFixture {
+    registry: Registry,
+    handles: Vec<Handle<f64>>,
+    stop: Arc<AtomicBool>,
+    measuring: Arc<AtomicBool>,
+    read_count: Arc<AtomicUsize>,
+    read_counts: Arc<Mutex<Vec<u64>>>,
+    readers: Vec<thread::JoinHandle<()>>,
+}
+
+impl Drop for ContentionFixture {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::Relaxed);
+        for reader in self.readers.drain(..) {
+            reader.join().unwrap();
+        }
+        self.read_counts
+            .lock()
+            .unwrap()
+            .push(self.read_count.load(Ordering::Relaxed) as u64);
+    }
+}
+
+fn contention_workloads(metrics: &mut Vec<MetricValue>, plan: &SamplingPlan) {
     for readers in [0_usize, 1, 4] {
-        let mut writer_samples = Vec::new();
-        let mut reader_samples = Vec::new();
-        for _ in 0..REPETITIONS {
-            let registry = Registry::new();
-            let handles: Vec<Handle<f64>> = (0..256)
-                .map(|index| {
-                    registry
-                        .register(&format!("/contention/leaf{index}"), 0.0_f64)
-                        .unwrap()
-                })
-                .collect();
-            let stop = Arc::new(AtomicBool::new(false));
-            let barrier = Arc::new(Barrier::new(readers + 1));
-            let read_count = Arc::new(AtomicUsize::new(0));
-            let mut reader_threads = Vec::new();
-            for _ in 0..readers {
-                let registry = registry.clone();
-                let stop = Arc::clone(&stop);
-                let barrier = Arc::clone(&barrier);
-                let read_count = Arc::clone(&read_count);
-                reader_threads.push(thread::spawn(move || {
-                    barrier.wait();
-                    let mut local = 0_usize;
-                    while !stop.load(Ordering::Relaxed) {
-                        black_box(registry.read("/contention/leaf0").unwrap());
-                        local += 1;
-                    }
-                    read_count.fetch_add(local, Ordering::Relaxed);
-                }));
-            }
-            let transactions = 5_000_usize;
-            barrier.wait();
-            let elapsed = measure_once_ns(|| {
+        let contention_plan = plan.scaled(5, 1);
+        let transactions = contention_plan.iterations as usize;
+        let sample_plan = SamplingPlan {
+            warmup_operations: 0,
+            iterations: 1,
+            min_samples: contention_plan.min_samples,
+            max_samples: contention_plan.max_samples,
+            budget: contention_plan.budget,
+            relative_sample_error: contention_plan.relative_sample_error,
+        };
+        let read_counts = Arc::new(Mutex::new(Vec::new()));
+        let samples = sample_adaptive_prepared_ns(
+            &sample_plan,
+            || {
+                let registry = Registry::new();
+                let handles: Vec<Handle<f64>> = (0..256)
+                    .map(|index| {
+                        registry
+                            .register(&format!("/contention/leaf{index}"), 0.0_f64)
+                            .unwrap()
+                    })
+                    .collect();
+                let stop = Arc::new(AtomicBool::new(false));
+                let measuring = Arc::new(AtomicBool::new(false));
+                let barrier = Arc::new(Barrier::new(readers + 1));
+                let read_count = Arc::new(AtomicUsize::new(0));
+                let mut reader_threads = Vec::new();
+                for _ in 0..readers {
+                    let registry = registry.clone();
+                    let stop = Arc::clone(&stop);
+                    let barrier = Arc::clone(&barrier);
+                    let read_count = Arc::clone(&read_count);
+                    let measuring = Arc::clone(&measuring);
+                    reader_threads.push(thread::spawn(move || {
+                        barrier.wait();
+                        let mut local = 0_usize;
+                        while !stop.load(Ordering::Relaxed) {
+                            black_box(registry.read("/contention/leaf0").unwrap());
+                            if measuring.load(Ordering::Relaxed) {
+                                local += 1;
+                            }
+                        }
+                        read_count.fetch_add(local, Ordering::Relaxed);
+                    }));
+                }
+                barrier.wait();
+                ContentionFixture {
+                    registry,
+                    handles,
+                    stop,
+                    measuring,
+                    read_count,
+                    read_counts: Arc::clone(&read_counts),
+                    readers: reader_threads,
+                }
+            },
+            |fixture| {
+                fixture.measuring.store(true, Ordering::Relaxed);
                 for iteration in 0..transactions {
-                    let mut tx = registry.transaction();
+                    let mut tx = fixture.registry.transaction();
                     let base = (iteration * 16) % 256;
                     for offset in 0..16 {
-                        tx.set(&handles[(base + offset) % 256], iteration as f64)
+                        tx.set(&fixture.handles[(base + offset) % 256], iteration as f64)
                             .unwrap();
                     }
                     tx.commit().unwrap();
                 }
-            })
-            .max(1) as f64
-                / 1e9;
-            stop.store(true, Ordering::Relaxed);
-            for thread in reader_threads {
-                thread.join().unwrap();
-            }
-            writer_samples.push(transactions as f64 / elapsed);
-            reader_samples.push(read_count.load(Ordering::Relaxed) as f64 / elapsed);
-        }
-        let parameters = [
-            ("nodes", 256),
-            ("readers", readers),
-            ("batch", 16),
-            ("iterations", 5_000),
-            ("warmup", 0),
-            ("repetitions", REPETITIONS as usize),
-        ];
+                fixture.measuring.store(false, Ordering::Relaxed);
+            },
+        )
+        .expect("valid contention sampling plan");
+        let elapsed_seconds: Vec<f64> = samples
+            .samples
+            .iter()
+            .map(|nanoseconds| (nanoseconds / 1e9).max(1e-9))
+            .collect();
+        let writer_samples: Vec<f64> = elapsed_seconds
+            .iter()
+            .map(|seconds| transactions as f64 / seconds)
+            .collect();
+        let counts = read_counts.lock().unwrap().clone();
+        assert_eq!(counts.len(), samples.samples.len());
+        let reader_samples: Vec<f64> = counts
+            .iter()
+            .zip(&elapsed_seconds)
+            .map(|(count, seconds)| *count as f64 / seconds)
+            .collect();
+        let parameters = [("nodes", 256), ("readers", readers), ("batch", 16)];
         record(
             metrics,
             &format!("contention_writer_readers_{readers}"),
@@ -872,6 +916,8 @@ fn contention_workloads(metrics: &mut Vec<MetricValue>) {
             MetricAggregation::Median,
             &parameters,
             &writer_samples,
+            Some(&contention_plan),
+            Some(&samples.record),
         );
         record(
             metrics,
@@ -883,6 +929,8 @@ fn contention_workloads(metrics: &mut Vec<MetricValue>) {
             MetricAggregation::Median,
             &parameters,
             &reader_samples,
+            Some(&contention_plan),
+            Some(&samples.record),
         );
     }
 }

@@ -13,3 +13,7 @@ Separate latency measurements from allocation and memory measurements.
 Compact observer state and snapshot rendering.
 
 >>> setting modes allocations,memory
+>>> setting iterations 1000
+>>> setting warmup_operations 16
+>>> setting repetitions 3
+>>> setting timeout_ms 600000
