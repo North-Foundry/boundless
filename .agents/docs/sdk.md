@@ -194,9 +194,8 @@ values. Zero-result handlers receive an empty slice and write nothing.
 Concrete direct hosts and the concrete linked adapter are passed through the
 generic `Host + ?Sized` execution methods and can be monomorphized, leaving the
 registered handler function pointer as the intentional indirect call;
-`&mut dyn Host` remains supported. `ValueKind` is a compatibility alias for the
-canonical bytecode `ValueType`, and `Value::value_type()` classifies values in
-one place.
+`&mut dyn Host` remains supported. `Value::value_type()` classifies values using
+the canonical bytecode `ValueType`.
 
 Host backpressure is preserved: when a handler returns `WouldBlock`, the call
 is uncommitted, arguments and program counter are preserved, the instruction is

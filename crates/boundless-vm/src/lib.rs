@@ -301,14 +301,13 @@
 //! status while preserving the loaded program, configuration, and allocated
 //! vector capacities. It does not allocate or reconstruct the VM.
 //!
-//! # Streaming compatibility
+//! # Runtime use
 //!
-//! Bounded calls and preserved execution context are the mechanisms a future
-//! runtime can use to interleave VM execution with downstream capacity, using
-//! host backpressure to stop at an uncommitted call. This crate provides the
-//! generic host registry and linker, but does not implement streaming operation
-//! production, downstream queues, or integration with a planner or motion
-//! kernel.
+//! Bounded calls and preserved execution context let a runtime interleave VM
+//! execution with downstream capacity, using host backpressure to stop at an
+//! uncommitted call. This crate provides the host contract, registry, and
+//! linker; application runtimes own operation production, queues, and motion
+//! integration.
 //!
 //! After successful initialization, normal instruction execution and reset do
 //! not allocate because stack and local capacities are reserved up front.
@@ -424,10 +423,10 @@ mod state;
 mod vm;
 
 pub use config::VmConfig;
-pub use error::{ValueKind, VmError, VmInitError, VmResource};
+pub use error::{VmError, VmInitError, VmResource};
 pub use execution::{RunOutcome, StepOutcome, StopReason};
 pub use host::{Host, HostError, HostFunctionId, HostOutcome};
-pub use linked::{HostBindingError, INVALID_DISPATCH_ERROR, LinkedHost, LinkedVirtualMachine};
+pub use linked::{HostBindingError, LinkedHost, LinkedVirtualMachine};
 pub use registry::{HostHandler, HostLinkError, HostRegistrationError, HostRegistry};
 pub use state::VmStatus;
 pub use vm::VirtualMachine;

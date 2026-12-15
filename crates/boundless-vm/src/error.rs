@@ -6,14 +6,6 @@ use thiserror::Error;
 use crate::host::HostError;
 use crate::state::VmStatus;
 
-/**
- * Backward-compatible alias for the canonical bytecode [`ValueType`] descriptor.
- *
- * VM conditions and host signatures classify values with the same type enum
- * owned by `boundless-bytecode`; no separate VM value-category enum exists.
- */
-pub type ValueKind = ValueType;
-
 /// A VM-owned storage area that could not be initialized.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum VmResource {
@@ -104,7 +96,7 @@ pub enum VmError {
         /// Program counter of the failing instruction.
         program_counter: usize,
         /// Actual runtime value category.
-        actual: ValueKind,
+        actual: ValueType,
     },
     /// Execution was requested in a state that does not permit it.
     #[error("cannot execute while the VM is {status}")]
@@ -162,7 +154,7 @@ pub enum VmError {
     },
     /// A host call argument has a type different from its signature.
     #[error(
-        "host call at instruction {program_counter} argument {argument_index} expected {expected:?}, received {actual:?}"
+        "host call at instruction {program_counter} argument {argument_index} expected {expected}, received {actual}"
     )]
     InvalidHostArgumentType {
         /// Program counter of the failing instruction.
@@ -178,7 +170,7 @@ pub enum VmError {
     },
     /// A host call returned a value with the wrong declared type.
     #[error(
-        "host call at instruction {program_counter} result {result_index} expected {expected:?}, received {actual:?}"
+        "host call at instruction {program_counter} result {result_index} expected {expected}, received {actual}"
     )]
     InvalidHostResultType {
         /// Program counter of the failing instruction.

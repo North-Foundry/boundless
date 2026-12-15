@@ -3,8 +3,8 @@ mod snapshot;
 
 use std::sync::Arc;
 
-use boundless_bytecode::{Instruction, Program, Value};
-use boundless_vm::{StepOutcome, ValueKind, VirtualMachine, VmConfig, VmError, VmStatus};
+use boundless_bytecode::{Instruction, Program, Value, ValueType};
+use boundless_vm::{StepOutcome, VirtualMachine, VmConfig, VmError, VmStatus};
 use snapshot::{snapshot_locals, snapshot_values};
 
 struct FailureCase {
@@ -256,7 +256,7 @@ fn runtime_failures_are_systematically_atomic() {
             pre_steps: 3,
             expected_error: VmError::InvalidConditionType {
                 program_counter: 3,
-                actual: ValueKind::Integer,
+                actual: ValueType::Integer,
             },
             expected_program_counter: 3,
             expected_stack: vec![Value::Integer(1)],
@@ -283,7 +283,7 @@ fn runtime_failures_are_systematically_atomic() {
             pre_steps: 3,
             expected_error: VmError::InvalidConditionType {
                 program_counter: 3,
-                actual: ValueKind::Float,
+                actual: ValueType::Float,
             },
             expected_program_counter: 3,
             expected_stack: vec![Value::Float(1.0)],

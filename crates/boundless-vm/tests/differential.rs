@@ -2,10 +2,8 @@ mod common;
 
 use std::sync::Arc;
 
-use boundless_bytecode::{Instruction, Program, Value};
-use boundless_vm::{
-    RunOutcome, StopReason, ValueKind, VirtualMachine, VmConfig, VmError, VmStatus,
-};
+use boundless_bytecode::{Instruction, Program, Value, ValueType};
+use boundless_vm::{RunOutcome, StopReason, VirtualMachine, VmConfig, VmError, VmStatus};
 use common::reference::ReferenceMachine;
 use common::snapshot::{snapshot_locals, snapshot_values};
 
@@ -182,11 +180,11 @@ impl Coverage {
             VmError::StackOverflow { .. } => self.overflow_errors = true,
             VmError::UninitializedLocal { .. } => self.uninitialized_local_errors = true,
             VmError::InvalidConditionType {
-                actual: ValueKind::Integer,
+                actual: ValueType::Integer,
                 ..
             } => self.integer_condition_errors = true,
             VmError::InvalidConditionType {
-                actual: ValueKind::Float,
+                actual: ValueType::Float,
                 ..
             } => self.float_condition_errors = true,
             _ => {}

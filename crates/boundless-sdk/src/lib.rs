@@ -109,7 +109,6 @@ pub use boundless_core::{
 pub use boundless_math::{MathError, Point, Scalar, Tolerance, Vector, interpolate_component};
 pub use boundless_vm::{
     Host, HostBindingError, HostError, HostFunctionId, HostHandler, HostLinkError, HostOutcome,
-    HostRegistrationError, HostRegistry, INVALID_DISPATCH_ERROR, LinkedHost, LinkedVirtualMachine,
-    RunOutcome, StepOutcome, StopReason, ValueKind, VirtualMachine, VmConfig, VmError, VmInitError,
-    VmResource, VmStatus,
+    HostRegistrationError, HostRegistry, LinkedHost, LinkedVirtualMachine, RunOutcome, StepOutcome,
+    StopReason, VirtualMachine, VmConfig, VmError, VmInitError, VmResource, VmStatus,
 };

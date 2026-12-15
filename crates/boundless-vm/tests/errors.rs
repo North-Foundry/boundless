@@ -1,7 +1,7 @@
 mod support;
 
-use boundless_bytecode::{Instruction, Value};
-use boundless_vm::{StepOutcome, ValueKind, VmError, VmStatus};
+use boundless_bytecode::{Instruction, Value, ValueType};
+use boundless_vm::{StepOutcome, VmError, VmStatus};
 
 use support::{config, machine, program};
 
@@ -81,7 +81,7 @@ fn uninitialized_local_is_reported() {
 /**
  * Verify a failing condition preserves stack and local execution data.
  */
-fn assert_invalid_condition_preserves_data(condition: Value, expected: ValueKind) {
+fn assert_invalid_condition_preserves_data(condition: Value, expected: ValueType) {
     let mut vm = machine(
         program(
             vec![
@@ -113,7 +113,7 @@ fn assert_invalid_condition_preserves_data(condition: Value, expected: ValueKind
  */
 #[test]
 fn integer_condition_is_rejected() {
-    assert_invalid_condition_preserves_data(Value::Integer(1), ValueKind::Integer);
+    assert_invalid_condition_preserves_data(Value::Integer(1), ValueType::Integer);
 }
 
 /**
@@ -121,7 +121,7 @@ fn integer_condition_is_rejected() {
  */
 #[test]
 fn floating_point_condition_is_rejected() {
-    assert_invalid_condition_preserves_data(Value::Float(1.0), ValueKind::Float);
+    assert_invalid_condition_preserves_data(Value::Float(1.0), ValueType::Float);
 }
 
 /**
@@ -198,7 +198,7 @@ fn fault_preserves_previously_completed_instructions() {
         vm.step(),
         Err(VmError::InvalidConditionType {
             program_counter: 3,
-            actual: ValueKind::Integer,
+            actual: ValueType::Integer,
         })
     );
     assert_eq!(vm.locals(), &[Some(Value::Integer(50))]);
@@ -270,7 +270,7 @@ fn run_reports_stack_overflow_and_preserves_prior_work() {
 /**
  * Verify a single `run` call rejects an invalid condition while preserving data.
  */
-fn assert_run_rejects_condition(condition: Value, expected: ValueKind) {
+fn assert_run_rejects_condition(condition: Value, expected: ValueType) {
     let mut vm = machine(
         program(
             vec![
@@ -304,7 +304,7 @@ fn assert_run_rejects_condition(condition: Value, expected: ValueKind) {
  */
 #[test]
 fn run_reports_invalid_integer_condition() {
-    assert_run_rejects_condition(Value::Integer(1), ValueKind::Integer);
+    assert_run_rejects_condition(Value::Integer(1), ValueType::Integer);
 }
 
 /**
@@ -312,7 +312,7 @@ fn run_reports_invalid_integer_condition() {
  */
 #[test]
 fn run_reports_invalid_float_condition() {
-    assert_run_rejects_condition(Value::Float(1.0), ValueKind::Float);
+    assert_run_rejects_condition(Value::Float(1.0), ValueType::Float);
 }
 
 /**

@@ -164,19 +164,6 @@ fn direct_host_implementation_works_through_sdk() {
 }
 
 /**
- * Verifies `ValueKind` remains a compatible alias for canonical `ValueType`.
- */
-#[test]
-fn value_kind_alias_matches_canonical_value_type() {
-    let alias: ValueKind = ValueType::Integer;
-    let canonical: ValueType = alias;
-    assert_eq!(canonical, Value::Integer(0).value_type());
-    assert_eq!(ValueType::Bool.to_string(), "boolean");
-    assert_eq!(ValueType::Integer.to_string(), "integer");
-    assert_eq!(ValueType::Float.to_string(), "floating-point");
-}
-
-/**
  * Verifies SDK consumers receive the typed error for uninitialized results.
  */
 #[test]

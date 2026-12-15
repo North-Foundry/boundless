@@ -538,14 +538,7 @@ impl VirtualMachine {
             });
         }
         let argument_start = stack_len - argument_count;
-        let Some(arguments) = self.stack.get(argument_start..) else {
-            return Err(VmError::InsufficientHostArguments {
-                program_counter,
-                function_index: host_import_index,
-                required: argument_count,
-                available: stack_len,
-            });
-        };
+        let arguments = &self.stack[argument_start..];
         for (argument_index, (&argument, &expected)) in
             arguments.iter().zip(parameter_types.iter()).enumerate()
         {

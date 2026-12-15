@@ -11,9 +11,8 @@ use crate::{RunOutcome, StepOutcome, VirtualMachine, VmConfig, VmError, VmInitEr
 /// Reserved host error code reported for an out-of-range linked dispatch index.
 ///
 /// Safe linked execution validates every program-local index before dispatch,
-/// so this code is a defensive result for an internal or direct adapter misuse.
-/// Application handlers must not use this code for their own failures.
-pub const INVALID_DISPATCH_ERROR: HostError = HostError::new(u32::MAX);
+/// so this code is only reachable through internal adapter misuse.
+const INVALID_DISPATCH_ERROR: HostError = HostError::new(u32::MAX);
 
 /// An immutable, program-bound host dispatch table produced by linking.
 ///
@@ -157,13 +156,6 @@ impl<'linked, C> LinkedVirtualMachine<'linked, C> {
      */
     pub fn reset(&mut self) {
         self.vm.reset();
-    }
-
-    /**
-     * Borrow the wrapped virtual machine for read-only inspection.
-     */
-    pub fn virtual_machine(&self) -> &VirtualMachine {
-        &self.vm
     }
 }
 
