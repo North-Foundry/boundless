@@ -1,0 +1,15 @@
+# State allocations and memory
+
+Measure allocation requests for state operations, retained and peak registry
+and observer storage, and the memory plateau of a slow observer.
+
+>>> checkpoint cached_values e3a577ad46b00eff106f7208f0dac650c7267a38e0cea2efc4c38479a0115550
+Cache serialized values and reduce lock hold time.
+
+>>> checkpoint separate_benchmarks 9452566fa89f99fbe03280201d6f0ee83fb55e1dfebe72b4bc34d39dc8c33470
+Separate latency measurements from allocation and memory measurements.
+
+>>> checkpoint compact_observers e9087451f3c27858efe985aed2a7fbb92d1f9f2300a8427749dfc8eb97b1a43e
+Compact observer state and snapshot rendering.
+
+>>> setting modes allocations,memory

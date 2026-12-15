@@ -111,11 +111,29 @@ serializable values.
 
 ## Benchmark
 
-Run `cargo bench -p boundless-state --bench registry` to measure latency and
-throughput without allocation instrumentation: registration, handle updates,
-changed and unchanged batches, deterministic refresh-contention commits,
-typed and JSON reads, independent snapshots, observer polling, and concurrent
-reader/writer contention. Run `cargo bench -p boundless-state --bench memory`
-for isolated live/peak heap consumption, slow-observer memory plateaus, and
-allocation counts and bytes per operation. Results are samples from the current
-host and are not historical comparisons or real-time guarantees.
+The crate-owned benchmarks live in `benches/performance/`:
+
+- `registry/registry.{rs,blb}` measures layout, registration, updates,
+  changed/unchanged and refresh-contention transactions, typed/JSON reads,
+  observer snapshots/polls and reader/writer contention.
+- `memory/memory.{rs,blb}` measures isolated allocation counts/bytes, retained
+  and peak registry/observer storage, removal/drop cleanup and the
+  slow-observer memory plateau.
+
+Use the standardized Git-aware runner to generate reports and per-benchmark
+logs:
+
+```bash
+cargo run --release -p boundless-benchmark -- run --crate boundless-state --benchmark registry --profile smoke
+cargo run --release -p boundless-benchmark -- run --crate boundless-state --benchmark memory --profile smoke
+cargo run --release -p boundless-benchmark -- compare --crate boundless-state --benchmark memory --from first --to HEAD --profile smoke
+```
+
+Direct executables remain available with
+`cargo bench -p boundless-state --bench registry` and
+`cargo bench -p boundless-state --bench memory`. Both use the shared
+`boundless-benchmark` timing/allocation/metric primitives and declare their
+measurement plans in each metric's comparability metadata. Reports are written
+under the benchmark's own `logs/` directory; dirty snapshots use `.invalid`
+names and are excluded from official baselines. Results are samples from the
+current host and are not hard real-time guarantees.

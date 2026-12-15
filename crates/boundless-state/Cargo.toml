@@ -4,16 +4,22 @@ description = "Typed hierarchical observable state registry"
 version.workspace = true
 edition.workspace = true
 authors.workspace = true
+autobenches = false
 
 [dependencies]
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
 
+[dev-dependencies]
+boundless-benchmark = { path = "../boundless-benchmark" }
+
 [[bench]]
 name = "registry"
+path = "benches/performance/registry/registry.rs"
 harness = false
 
 [[bench]]
 name = "memory"
+path = "benches/performance/memory/memory.rs"
 harness = false
