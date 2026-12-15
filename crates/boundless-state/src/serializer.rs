@@ -5,7 +5,7 @@ use serde::ser::{
     SerializeStructVariant, SerializeTuple, SerializeTupleStruct, SerializeTupleVariant,
     Serializer,
 };
-use serde_json::{Error, Map, Value};
+use serde_json::{Error, Map, Number, Value};
 
 /**
  * Serialize a value to JSON while validating every floating-point value in one pass.
@@ -32,6 +32,60 @@ fn integer_out_of_range() -> Error {
 }
 
 /**
+ * Convert a finite floating-point value into a JSON number.
+ */
+fn finite_float(value: f64) -> Result<Value, Error> {
+    Number::from_f64(value)
+        .map(Value::Number)
+        .ok_or_else(non_finite_float)
+}
+
+macro_rules! integer_values {
+    ($($method:ident($type:ty) => $target:ident),* $(,)?) => {
+        $(fn $method(self, value: $type) -> Result<Value, Error> { self.$target(value.into()) })*
+    };
+}
+
+macro_rules! string_keys {
+    ($($method:ident($type:ty)),* $(,)?) => {
+        $(fn $method(self, value: $type) -> Result<String, Error> { Ok(value.to_string()) })*
+    };
+}
+
+macro_rules! rejected_keys {
+    ($($method:ident($($type:ty),*) -> $result:ty),* $(,)?) => {
+        $(fn $method(self $(, _: $type)*) -> Result<$result, Error> { Err(key_must_be_a_string()) })*
+    };
+}
+
+macro_rules! delegate_tuple {
+    ($trait:ident, $method:ident) => {
+        impl $trait for JsonArray {
+            type Ok = Value;
+            type Error = Error;
+            fn $method<T: ?Sized + Serialize>(&mut self, value: &T) -> Result<(), Error> {
+                SerializeSeq::serialize_element(self, value)
+            }
+            fn end(self) -> Result<Value, Error> {
+                SerializeSeq::end(self)
+            }
+        }
+    };
+}
+
+macro_rules! null_values {
+    ($($method:ident($($type:ty),*)),* $(,)?) => {
+        $(fn $method(self $(, _: $type)*) -> Result<Value, Error> { Ok(Value::Null) })*
+    };
+}
+
+macro_rules! float_keys {
+    ($($method:ident($type:ty)),* $(,)?) => {
+        $(fn $method(self, value: $type) -> Result<String, Error> { if value.is_finite() { Ok(serde_json::to_string(&value)?) } else { Err(non_finite_float()) } })*
+    };
+}
+
+/**
  * Convert serde data directly into JSON values while rejecting non-finite floats.
  */
 struct StateSerializer;
@@ -51,17 +105,14 @@ impl Serializer for StateSerializer {
         Ok(Value::Bool(value))
     }
 
-    fn serialize_i8(self, value: i8) -> Result<Value, Error> {
-        self.serialize_i64(value.into())
-    }
-
-    fn serialize_i16(self, value: i16) -> Result<Value, Error> {
-        self.serialize_i64(value.into())
-    }
-
-    fn serialize_i32(self, value: i32) -> Result<Value, Error> {
-        self.serialize_i64(value.into())
-    }
+    integer_values!(
+        serialize_i8(i8) => serialize_i64,
+        serialize_i16(i16) => serialize_i64,
+        serialize_i32(i32) => serialize_i64,
+        serialize_u8(u8) => serialize_u64,
+        serialize_u16(u16) => serialize_u64,
+        serialize_u32(u32) => serialize_u64,
+    );
 
     fn serialize_i64(self, value: i64) -> Result<Value, Error> {
         Ok(Value::Number(value.into()))
@@ -77,18 +128,6 @@ impl Serializer for StateSerializer {
         }
     }
 
-    fn serialize_u8(self, value: u8) -> Result<Value, Error> {
-        self.serialize_u64(value.into())
-    }
-
-    fn serialize_u16(self, value: u16) -> Result<Value, Error> {
-        self.serialize_u64(value.into())
-    }
-
-    fn serialize_u32(self, value: u32) -> Result<Value, Error> {
-        self.serialize_u64(value.into())
-    }
-
     fn serialize_u64(self, value: u64) -> Result<Value, Error> {
         Ok(Value::Number(value.into()))
     }
@@ -102,19 +141,11 @@ impl Serializer for StateSerializer {
     }
 
     fn serialize_f32(self, value: f32) -> Result<Value, Error> {
-        if value.is_finite() {
-            Ok(Value::from(value))
-        } else {
-            Err(non_finite_float())
-        }
+        finite_float(f64::from(value))
     }
 
     fn serialize_f64(self, value: f64) -> Result<Value, Error> {
-        if value.is_finite() {
-            Ok(Value::from(value))
-        } else {
-            Err(non_finite_float())
-        }
+        finite_float(value)
     }
 
     fn serialize_char(self, value: char) -> Result<Value, Error> {
@@ -131,20 +162,14 @@ impl Serializer for StateSerializer {
         ))
     }
 
-    fn serialize_none(self) -> Result<Value, Error> {
-        Ok(Value::Null)
-    }
+    null_values!(
+        serialize_none(),
+        serialize_unit(),
+        serialize_unit_struct(&'static str)
+    );
 
     fn serialize_some<T: ?Sized + Serialize>(self, value: &T) -> Result<Value, Error> {
         value.serialize(self)
-    }
-
-    fn serialize_unit(self) -> Result<Value, Error> {
-        Ok(Value::Null)
-    }
-
-    fn serialize_unit_struct(self, _: &'static str) -> Result<Value, Error> {
-        Ok(Value::Null)
     }
 
     fn serialize_unit_variant(
@@ -171,8 +196,9 @@ impl Serializer for StateSerializer {
         variant: &'static str,
         value: &T,
     ) -> Result<Value, Error> {
+        let value = value.serialize(self)?;
         let mut object = Map::with_capacity(1);
-        object.insert(variant.to_owned(), value.serialize(self)?);
+        object.insert(variant.to_owned(), value);
         Ok(Value::Object(object))
     }
 
@@ -198,7 +224,7 @@ impl Serializer for StateSerializer {
         len: usize,
     ) -> Result<JsonTupleVariant, Error> {
         Ok(JsonTupleVariant {
-            name: variant.to_owned(),
+            name: variant,
             elements: Vec::with_capacity(len),
         })
     }
@@ -222,7 +248,7 @@ impl Serializer for StateSerializer {
         len: usize,
     ) -> Result<JsonStructVariant, Error> {
         Ok(JsonStructVariant {
-            name: variant.to_owned(),
+            name: variant,
             map: Map::with_capacity(len),
         })
     }
@@ -250,34 +276,11 @@ impl SerializeSeq for JsonArray {
     }
 }
 
-impl SerializeTuple for JsonArray {
-    type Ok = Value;
-    type Error = Error;
-
-    fn serialize_element<T: ?Sized + Serialize>(&mut self, value: &T) -> Result<(), Error> {
-        SerializeSeq::serialize_element(self, value)
-    }
-
-    fn end(self) -> Result<Value, Error> {
-        SerializeSeq::end(self)
-    }
-}
-
-impl SerializeTupleStruct for JsonArray {
-    type Ok = Value;
-    type Error = Error;
-
-    fn serialize_field<T: ?Sized + Serialize>(&mut self, value: &T) -> Result<(), Error> {
-        SerializeSeq::serialize_element(self, value)
-    }
-
-    fn end(self) -> Result<Value, Error> {
-        SerializeSeq::end(self)
-    }
-}
+delegate_tuple!(SerializeTuple, serialize_element);
+delegate_tuple!(SerializeTupleStruct, serialize_field);
 
 struct JsonTupleVariant {
-    name: String,
+    name: &'static str,
     elements: Vec<Value>,
 }
 
@@ -292,7 +295,7 @@ impl SerializeTupleVariant for JsonTupleVariant {
 
     fn end(self) -> Result<Value, Error> {
         let mut object = Map::with_capacity(1);
-        object.insert(self.name, Value::Array(self.elements));
+        object.insert(self.name.to_owned(), Value::Array(self.elements));
         Ok(Value::Object(object))
     }
 }
@@ -344,8 +347,8 @@ impl SerializeStruct for JsonMap {
         key: &'static str,
         value: &T,
     ) -> Result<(), Error> {
-        self.map
-            .insert(key.to_owned(), value.serialize(StateSerializer)?);
+        let value = value.serialize(StateSerializer)?;
+        self.map.insert(key.to_owned(), value);
         Ok(())
     }
 
@@ -355,7 +358,7 @@ impl SerializeStruct for JsonMap {
 }
 
 struct JsonStructVariant {
-    name: String,
+    name: &'static str,
     map: Map<String, Value>,
 }
 
@@ -368,14 +371,14 @@ impl SerializeStructVariant for JsonStructVariant {
         key: &'static str,
         value: &T,
     ) -> Result<(), Error> {
-        self.map
-            .insert(key.to_owned(), value.serialize(StateSerializer)?);
+        let value = value.serialize(StateSerializer)?;
+        self.map.insert(key.to_owned(), value);
         Ok(())
     }
 
     fn end(self) -> Result<Value, Error> {
         let mut object = Map::with_capacity(1);
-        object.insert(self.name, Value::Object(self.map));
+        object.insert(self.name.to_owned(), Value::Object(self.map));
         Ok(Value::Object(object))
     }
 }
@@ -393,91 +396,39 @@ impl Serializer for MapKeySerializer {
     type SerializeStruct = Impossible<String, Error>;
     type SerializeStructVariant = Impossible<String, Error>;
 
-    fn serialize_bool(self, value: bool) -> Result<String, Error> {
-        Ok(value.to_string())
-    }
+    string_keys!(
+        serialize_bool(bool),
+        serialize_i8(i8),
+        serialize_i16(i16),
+        serialize_i32(i32),
+        serialize_i64(i64),
+        serialize_i128(i128),
+        serialize_u8(u8),
+        serialize_u16(u16),
+        serialize_u32(u32),
+        serialize_u64(u64),
+        serialize_u128(u128),
+        serialize_char(char),
+        serialize_str(&str),
+    );
 
-    fn serialize_i8(self, value: i8) -> Result<String, Error> {
-        Ok(value.to_string())
-    }
+    float_keys!(serialize_f32(f32), serialize_f64(f64));
 
-    fn serialize_i16(self, value: i16) -> Result<String, Error> {
-        Ok(value.to_string())
-    }
-
-    fn serialize_i32(self, value: i32) -> Result<String, Error> {
-        Ok(value.to_string())
-    }
-
-    fn serialize_i64(self, value: i64) -> Result<String, Error> {
-        Ok(value.to_string())
-    }
-
-    fn serialize_i128(self, value: i128) -> Result<String, Error> {
-        Ok(value.to_string())
-    }
-
-    fn serialize_u8(self, value: u8) -> Result<String, Error> {
-        Ok(value.to_string())
-    }
-
-    fn serialize_u16(self, value: u16) -> Result<String, Error> {
-        Ok(value.to_string())
-    }
-
-    fn serialize_u32(self, value: u32) -> Result<String, Error> {
-        Ok(value.to_string())
-    }
-
-    fn serialize_u64(self, value: u64) -> Result<String, Error> {
-        Ok(value.to_string())
-    }
-
-    fn serialize_u128(self, value: u128) -> Result<String, Error> {
-        Ok(value.to_string())
-    }
-
-    fn serialize_f32(self, value: f32) -> Result<String, Error> {
-        if value.is_finite() {
-            Ok(serde_json::to_string(&value)?)
-        } else {
-            Err(non_finite_float())
-        }
-    }
-
-    fn serialize_f64(self, value: f64) -> Result<String, Error> {
-        if value.is_finite() {
-            Ok(serde_json::to_string(&value)?)
-        } else {
-            Err(non_finite_float())
-        }
-    }
-
-    fn serialize_char(self, value: char) -> Result<String, Error> {
-        Ok(value.to_string())
-    }
-
-    fn serialize_str(self, value: &str) -> Result<String, Error> {
-        Ok(value.to_owned())
-    }
-
-    fn serialize_bytes(self, _: &[u8]) -> Result<String, Error> {
-        Err(key_must_be_a_string())
-    }
-
-    fn serialize_none(self) -> Result<String, Error> {
-        Err(key_must_be_a_string())
-    }
+    rejected_keys!(
+        serialize_bytes(&[u8]) -> String,
+        serialize_none() -> String,
+        serialize_unit() -> String,
+        serialize_unit_struct(&'static str) -> String,
+        serialize_seq(Option<usize>) -> Self::SerializeSeq,
+        serialize_tuple(usize) -> Self::SerializeTuple,
+        serialize_tuple_struct(&'static str, usize) -> Self::SerializeTupleStruct,
+        serialize_tuple_variant(&'static str, u32, &'static str, usize) -> Self::SerializeTupleVariant,
+        serialize_map(Option<usize>) -> Self::SerializeMap,
+        serialize_struct(&'static str, usize) -> Self::SerializeStruct,
+        serialize_struct_variant(&'static str, u32, &'static str, usize) -> Self::SerializeStructVariant,
+    );
 
     fn serialize_some<T: ?Sized + Serialize>(self, _: &T) -> Result<String, Error> {
-        Err(key_must_be_a_string())
-    }
-
-    fn serialize_unit(self) -> Result<String, Error> {
-        Err(key_must_be_a_string())
-    }
-
-    fn serialize_unit_struct(self, _: &'static str) -> Result<String, Error> {
         Err(key_must_be_a_string())
     }
 
@@ -505,50 +456,6 @@ impl Serializer for MapKeySerializer {
         _: &'static str,
         _: &T,
     ) -> Result<String, Error> {
-        Err(key_must_be_a_string())
-    }
-
-    fn serialize_seq(self, _: Option<usize>) -> Result<Self::SerializeSeq, Error> {
-        Err(key_must_be_a_string())
-    }
-
-    fn serialize_tuple(self, _: usize) -> Result<Self::SerializeTuple, Error> {
-        Err(key_must_be_a_string())
-    }
-
-    fn serialize_tuple_struct(
-        self,
-        _: &'static str,
-        _: usize,
-    ) -> Result<Self::SerializeTupleStruct, Error> {
-        Err(key_must_be_a_string())
-    }
-
-    fn serialize_tuple_variant(
-        self,
-        _: &'static str,
-        _: u32,
-        _: &'static str,
-        _: usize,
-    ) -> Result<Self::SerializeTupleVariant, Error> {
-        Err(key_must_be_a_string())
-    }
-
-    fn serialize_map(self, _: Option<usize>) -> Result<Self::SerializeMap, Error> {
-        Err(key_must_be_a_string())
-    }
-
-    fn serialize_struct(self, _: &'static str, _: usize) -> Result<Self::SerializeStruct, Error> {
-        Err(key_must_be_a_string())
-    }
-
-    fn serialize_struct_variant(
-        self,
-        _: &'static str,
-        _: u32,
-        _: &'static str,
-        _: usize,
-    ) -> Result<Self::SerializeStructVariant, Error> {
         Err(key_must_be_a_string())
     }
 
