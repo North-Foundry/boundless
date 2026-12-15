@@ -119,11 +119,24 @@ pub enum Error {
 }
 
 /// A typed reference to one registered leaf.
+///
+/// The handle is invariant in `T` so safe code cannot change the type
+/// associated with a registration. Staging relies on this static guarantee.
+///
+/// ```compile_fail
+/// use boundless_state::Handle;
+///
+/// fn shorten<'short, 'long: 'short>(
+///     handle: Handle<&'long str>,
+/// ) -> Handle<&'short str> {
+///     handle
+/// }
+/// ```
 pub struct Handle<T> {
     registry_id: u64,
     registration_id: u64,
     path: Arc<str>,
-    marker: PhantomData<fn() -> T>,
+    marker: PhantomData<fn(T) -> T>,
 }
 
 impl<T> Clone for Handle<T> {

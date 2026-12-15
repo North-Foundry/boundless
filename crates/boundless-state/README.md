@@ -4,7 +4,9 @@
 observable state. The registry preserves typed Rust values and caches their
 validated JSON representation so each value is serialized once. Handles resolve
 directly by registration ID and support typed reads through
-`Handle::read(&registry)`.
+`Handle::read(&registry)`. `Handle<T>` is invariant in `T`, so safe code cannot
+change the type associated with a registration; staging relies on this static
+guarantee.
 
 ## Registry and transactions
 
