@@ -421,14 +421,22 @@ impl Transaction {
     pub fn commit(self) -> Result<(), Error> {
         let mut staged = self.staged;
         let mut store = self.shared.store.write().map_err(|_| Error::Poisoned)?;
-        if validate_publications(&store, &staged)? {
-            commit_locked(&mut store, &mut staged);
-            drop(store);
-            drop(staged);
-            return Ok(());
+        for staged_entry in &staged {
+            let Some(entry) = store.by_id.get(&staged_entry.registration_id) else {
+                return Err(Error::StaleHandle(staged_entry.path.to_string()));
+            };
+            if entry.type_id != staged_entry.type_id {
+                return Err(Error::TypeMismatch(staged_entry.path.to_string()));
+            }
+            if !Arc::ptr_eq(&entry.publication, &staged_entry.expected) {
+                drop(store);
+                commit_contended(&self.shared, &mut staged)?;
+                drop(staged);
+                return Ok(());
+            }
         }
+        commit_locked(&mut store, &mut staged);
         drop(store);
-        commit_contended(&self.shared, &mut staged)?;
         drop(staged);
         Ok(())
     }
@@ -462,7 +470,6 @@ fn commit_contended(shared: &Shared, staged: &mut [Staged]) -> Result<(), Error>
 /**
  * Validate every staged registration and report whether all expected publications remain current.
  */
-#[inline]
 fn validate_publications(store: &Store, staged: &[Staged]) -> Result<bool, Error> {
     let mut matches = true;
     for staged_entry in staged {
@@ -482,7 +489,7 @@ fn validate_publications(store: &Store, staged: &[Staged]) -> Result<bool, Error
 /**
  * Publish all validated staged values under an existing write lock.
  */
-#[inline]
+#[inline(always)]
 fn commit_locked(store: &mut Store, staged: &mut [Staged]) {
     if staged.iter().any(|staged_entry| staged_entry.changed) {
         store.generation += 1;
