@@ -19,6 +19,7 @@ trait Publication: Send + Sync {
     fn as_any(&self) -> &dyn Any;
 }
 
+/// Immutable published state storing the typed value and its cached JSON together.
 struct ValueEntry<T> {
     value: T,
     json: Value,
@@ -115,8 +116,11 @@ impl<T> Handle<T> {
     /**
      * Read the latest typed value registered for this handle.
      *
-     * Returns a cloned value snapshot outside the registry lock. New reads
-     * through a stale handle fail with [`Error::StaleHandle`].
+     * Returns a cloned typed snapshot outside the registry lock. Registered
+     * values are immutable publications: mutating shared or interior-mutable
+     * state outside a transaction can diverge from the cached JSON. Publish
+     * updates through [`Transaction::set`] with a fresh value instead. New
+     * reads through a stale handle fail with [`Error::StaleHandle`].
      */
     pub fn read(&self, registry: &Registry) -> Result<T, Error>
     where
@@ -181,6 +185,15 @@ impl Registry {
     }
 
     /// Register a serializable typed value at a unique absolute leaf path.
+    ///
+    /// # Immutability contract
+    ///
+    /// Registration captures the typed value and its serialized JSON as one
+    /// immutable publication. `Serialize` must be deterministic and free of
+    /// state mutations or side effects that change the value. Do not mutate
+    /// interior-mutable fields or state shared through `Arc` after registration,
+    /// because the cached JSON cannot observe those changes. Publish every
+    /// change as a fresh value through [`Transaction::set`].
     pub fn register<T>(&self, path: &str, value: T) -> Result<Handle<T>, Error>
     where
         T: Serialize + Send + Sync + 'static,
@@ -333,8 +346,15 @@ pub struct Transaction {
 }
 
 impl Transaction {
-    /// Stage a replacement value for a handle, rejecting foreign handles,
-    /// stale registrations, and duplicate writes before commit.
+    /// Serialize and stage a replacement value for a handle outside registry
+    /// locks, rejecting foreign handles, stale registrations, and duplicate
+    /// writes before commit.
+    ///
+    /// The staged value is an immutable publication from this point onward:
+    /// serialize it deterministically and do not mutate it or shared state
+    /// reachable from it before commit. Commit publishes a fresh typed value
+    /// and matching cached JSON together; interactions with interior-mutable
+    /// state outside transactions are unsupported.
     pub fn set<T>(&mut self, handle: &Handle<T>, value: T) -> Result<(), Error>
     where
         T: Serialize + Send + Sync + 'static,
@@ -391,55 +411,100 @@ impl Transaction {
     }
 
     /// Validate all staged handles and publish every value atomically.
+    ///
+    /// The uncontended path publishes directly under one write lock. If a
+    /// concurrent publication changed a staged handle, one outside-lock JSON
+    /// comparison refreshes expectations and the commit is attempted once more.
+    /// Persistent contention falls back to comparing cached JSON and publishing
+    /// under one write lock, so commit attempts are bounded and progress is
+    /// guaranteed.
     pub fn commit(self) -> Result<(), Error> {
         let mut staged = self.staged;
-        loop {
-            let mut store = self.shared.store.write().map_err(|_| Error::Poisoned)?;
-            let mut refresh = false;
-            for staged_entry in &staged {
-                let Some(entry) = store.by_id.get(&staged_entry.registration_id) else {
-                    return Err(Error::StaleHandle(staged_entry.path.to_string()));
-                };
-                if entry.type_id != staged_entry.type_id {
-                    return Err(Error::TypeMismatch(staged_entry.path.to_string()));
-                }
-                if !Arc::ptr_eq(&entry.publication, &staged_entry.expected) {
-                    refresh = true;
-                    break;
-                }
-            }
-            if refresh {
-                drop(store);
-                refresh_staged(&self.shared, &mut staged)?;
-                continue;
-            }
-
-            if staged.iter().any(|staged_entry| staged_entry.changed) {
-                store.generation += 1;
-            }
-            let generation = store.generation;
-            for staged_entry in &mut staged {
-                let registration_id = staged_entry.registration_id;
-                let previous_version = {
-                    let entry = store
-                        .by_id
-                        .get_mut(&registration_id)
-                        .expect("validated staged entry");
-                    let previous_version = entry.version;
-                    std::mem::swap(&mut entry.publication, &mut staged_entry.publication);
-                    if staged_entry.changed {
-                        entry.version = generation;
-                    }
-                    previous_version
-                };
-                if staged_entry.changed {
-                    store.revisions.remove(&(previous_version, registration_id));
-                    store.revisions.insert((generation, registration_id));
-                }
-            }
+        let mut store = self.shared.store.write().map_err(|_| Error::Poisoned)?;
+        if validate_publications(&store, &staged)? {
+            commit_locked(&mut store, &mut staged);
             drop(store);
             drop(staged);
             return Ok(());
+        }
+        drop(store);
+        commit_contended(&self.shared, &mut staged)?;
+        drop(staged);
+        Ok(())
+    }
+}
+
+/**
+ * Complete a transaction after its expected publications moved concurrently.
+ *
+ * One outside-lock comparison refresh is attempted. If another writer wins the
+ * race again, cached JSON is compared under the final write lock instead of
+ * retrying again, bounding commit work and guaranteeing progress.
+ */
+#[cold]
+fn commit_contended(shared: &Shared, staged: &mut [Staged]) -> Result<(), Error> {
+    refresh_staged(shared, staged)?;
+    let mut store = shared.store.write().map_err(|_| Error::Poisoned)?;
+    if !validate_publications(&store, staged)? {
+        for staged_entry in staged.iter_mut() {
+            let entry = store
+                .by_id
+                .get(&staged_entry.registration_id)
+                .expect("validated staged entry");
+            staged_entry.changed = entry.publication.json() != staged_entry.publication.json();
+        }
+    }
+    commit_locked(&mut store, staged);
+    drop(store);
+    Ok(())
+}
+
+/**
+ * Validate every staged registration and report whether all expected publications remain current.
+ */
+#[inline]
+fn validate_publications(store: &Store, staged: &[Staged]) -> Result<bool, Error> {
+    let mut matches = true;
+    for staged_entry in staged {
+        let Some(entry) = store.by_id.get(&staged_entry.registration_id) else {
+            return Err(Error::StaleHandle(staged_entry.path.to_string()));
+        };
+        if entry.type_id != staged_entry.type_id {
+            return Err(Error::TypeMismatch(staged_entry.path.to_string()));
+        }
+        if !Arc::ptr_eq(&entry.publication, &staged_entry.expected) {
+            matches = false;
+        }
+    }
+    Ok(matches)
+}
+
+/**
+ * Publish all validated staged values under an existing write lock.
+ */
+#[inline]
+fn commit_locked(store: &mut Store, staged: &mut [Staged]) {
+    if staged.iter().any(|staged_entry| staged_entry.changed) {
+        store.generation += 1;
+    }
+    let generation = store.generation;
+    for staged_entry in staged {
+        let registration_id = staged_entry.registration_id;
+        let previous_version = {
+            let entry = store
+                .by_id
+                .get_mut(&registration_id)
+                .expect("validated staged entry");
+            let previous_version = entry.version;
+            std::mem::swap(&mut entry.publication, &mut staged_entry.publication);
+            if staged_entry.changed {
+                entry.version = generation;
+            }
+            previous_version
+        };
+        if staged_entry.changed {
+            store.revisions.remove(&(previous_version, registration_id));
+            store.revisions.insert((generation, registration_id));
         }
     }
 }

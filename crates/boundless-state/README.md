@@ -30,13 +30,14 @@ assert!(enabled.read(&state)?);
 
 Registration and transaction staging serialize and validate values once outside
 registry locks. Commit validates publication identity under one write lock and
-publishes every value at one generation; concurrent updates cause the staged
-comparison to retry against the latest publication. Readers and observers see
-either the previous values or the complete update, and cached JSON clones are
-rendered outside registry locks. Floating point `f32` and `f64` values must be
-finite, including inside nested and optional values; invalid values are rejected
-before they enter the registry. Nullable values such as `Option<String>`
-serialize to JSON null normally.
+publishes every value at one generation. One outside-lock comparison refresh
+handles a concurrent update; persistent contention falls back to comparing
+cached JSON and publishing under the same write lock, so commit retries are
+bounded. Readers and observers see either the previous values or the complete
+update, and cached JSON clones are rendered outside registry locks. Floating
+point `f32` and `f64` values must be finite, including inside nested and
+optional values; invalid values are rejected before they enter the registry.
+Nullable values such as `Option<String>` serialize to JSON null normally.
 
 `read` returns the actual JSON value for a leaf and a nested JSON object for a
 branch or `/`. A missing path is an error. Parent branches exist implicitly
@@ -44,6 +45,18 @@ when at least one leaf is registered beneath them. `read_many` accepts multiple
 paths and returns their values from one consistent registry snapshot.
 `Handle::read(&registry)` returns a cloned typed value snapshot without
 serializing or comparing JSON.
+
+## Immutability contract
+
+Registered and staged values are immutable publication snapshots. `Serialize`
+must be deterministic and side-effect free, and callers must not mutate
+interior-mutable fields or state shared through `Arc` after registration or
+staging. Such mutations would not update the cached JSON and could make typed
+reads and JSON reads disagree. Publish every change by staging a fresh value
+through `Transaction::set`. Returning a clone from `Handle::read` does not
+allow mutation of the published snapshot; mutating a clone only changes that
+clone unless the value itself contains shared mutable state, which is outside
+the contract.
 
 ## Observation
 
