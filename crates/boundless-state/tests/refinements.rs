@@ -1,5 +1,5 @@
 use std::collections::BTreeMap;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Barrier};
 use std::thread;
 
@@ -592,4 +592,61 @@ fn concurrent_transactions_and_reads_remain_atomic() {
     }
     let final_values = state.read_many(&paths).unwrap();
     assert_eq!(final_values["/pair/left"], final_values["/pair/right"]);
+}
+
+#[test]
+fn commit_makes_progress_under_continuous_writer_contention() {
+    let state = Registry::new();
+    let left = state.register("/hot/left", 0_u64).unwrap();
+    let right = state.register("/hot/right", 0_u64).unwrap();
+    let observer = state.observer();
+    observer.observe(&["/hot".into()]).unwrap();
+
+    let stop = Arc::new(AtomicBool::new(false));
+    let barrier = Arc::new(Barrier::new(3));
+    let mut writers = Vec::new();
+    for writer in 0..2_u64 {
+        let state = state.clone();
+        let left = left.clone();
+        let right = right.clone();
+        let stop = Arc::clone(&stop);
+        let barrier = Arc::clone(&barrier);
+        writers.push(thread::spawn(move || {
+            barrier.wait();
+            let mut sequence = writer * 1_000_000;
+            while !stop.load(Ordering::Relaxed) {
+                sequence += 1;
+                let mut transaction = state.transaction();
+                transaction.set(&left, sequence).unwrap();
+                transaction.set(&right, sequence).unwrap();
+                transaction.commit().unwrap();
+            }
+        }));
+    }
+
+    barrier.wait();
+    let paths = vec!["/hot/left".into(), "/hot/right".into()];
+    for value in 1..=100_u64 {
+        let value = 10_000_000 + value;
+        let mut transaction = state.transaction();
+        transaction.set(&left, value).unwrap();
+        transaction.set(&right, value).unwrap();
+        transaction.commit().unwrap();
+
+        let snapshot = state.read_many(&paths).unwrap();
+        assert_eq!(snapshot["/hot/left"], snapshot["/hot/right"]);
+        let batch = observer.poll().unwrap();
+        if !batch.payload.is_empty() {
+            assert_eq!(batch.payload["/hot/left"], batch.payload["/hot/right"]);
+        }
+    }
+    stop.store(true, Ordering::Relaxed);
+    for writer in writers {
+        writer.join().unwrap();
+    }
+
+    let final_values = state.read_many(&paths).unwrap();
+    assert_eq!(final_values["/hot/left"], final_values["/hot/right"]);
+    let typed = left.read(&state).unwrap();
+    assert_eq!(final_values["/hot/left"], json!(typed));
 }
