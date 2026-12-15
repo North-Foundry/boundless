@@ -13,3 +13,7 @@ thiserror.workspace = true
 [[bench]]
 name = "registry"
 harness = false
+
+[[bench]]
+name = "memory"
+harness = false

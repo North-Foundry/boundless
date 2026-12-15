@@ -1,61 +1,16 @@
-use std::alloc::{GlobalAlloc, Layout, System};
 use std::hint::black_box;
 use std::mem::{align_of, size_of};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Barrier};
 use std::thread;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
-use boundless_state::{Batch, Handle, Registry};
+use boundless_state::{Batch, Handle, Registry, Transaction};
 use serde::Serialize;
 
-// Allocation tracking is confined to this benchmark binary.
-struct TrackingAllocator;
-
-static LIVE_BYTES: AtomicUsize = AtomicUsize::new(0);
-
-unsafe impl GlobalAlloc for TrackingAllocator {
-    unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
-        let pointer = unsafe { System.alloc(layout) };
-        if !pointer.is_null() {
-            LIVE_BYTES.fetch_add(layout.size(), Ordering::Relaxed);
-        }
-        pointer
-    }
-
-    unsafe fn alloc_zeroed(&self, layout: Layout) -> *mut u8 {
-        let pointer = unsafe { System.alloc_zeroed(layout) };
-        if !pointer.is_null() {
-            LIVE_BYTES.fetch_add(layout.size(), Ordering::Relaxed);
-        }
-        pointer
-    }
-
-    unsafe fn dealloc(&self, pointer: *mut u8, layout: Layout) {
-        unsafe { System.dealloc(pointer, layout) };
-        LIVE_BYTES.fetch_sub(layout.size(), Ordering::Relaxed);
-    }
-
-    unsafe fn realloc(&self, pointer: *mut u8, layout: Layout, new_size: usize) -> *mut u8 {
-        let new_pointer = unsafe { System.realloc(pointer, layout, new_size) };
-        if !new_pointer.is_null() {
-            if new_size >= layout.size() {
-                LIVE_BYTES.fetch_add(new_size - layout.size(), Ordering::Relaxed);
-            } else {
-                LIVE_BYTES.fetch_sub(layout.size() - new_size, Ordering::Relaxed);
-            }
-        }
-        new_pointer
-    }
-}
-
-#[global_allocator]
-static ALLOCATOR: TrackingAllocator = TrackingAllocator;
-
-fn live_bytes() -> usize {
-    LIVE_BYTES.load(Ordering::Relaxed)
-}
-
+/**
+ * Return the median of nonempty elapsed-time samples.
+ */
 fn median(mut values: Vec<f64>) -> f64 {
     values.sort_by(f64::total_cmp);
     let middle = values.len() / 2;
@@ -66,6 +21,9 @@ fn median(mut values: Vec<f64>) -> f64 {
     }
 }
 
+/**
+ * Run a warmed operation repeatedly and return median nanoseconds per operation.
+ */
 fn measure_ns<F: FnMut()>(runs: usize, iterations: usize, mut operation: F) -> f64 {
     for _ in 0..2 {
         for _ in 0..iterations {
@@ -83,6 +41,36 @@ fn measure_ns<F: FnMut()>(runs: usize, iterations: usize, mut operation: F) -> f
     median(samples)
 }
 
+/**
+ * Measure only the contended commit after a concurrent transaction has preempted its handles.
+ */
+fn measure_contended_commit<F: FnMut() -> (Transaction, Transaction)>(
+    runs: usize,
+    iterations: usize,
+    mut prepare: F,
+) -> f64 {
+    for _ in 0..2 {
+        for _ in 0..iterations {
+            let (staged, preempt) = prepare();
+            preempt.commit().unwrap();
+            staged.commit().unwrap();
+        }
+    }
+    let mut samples = Vec::with_capacity(runs);
+    for _ in 0..runs {
+        let mut total = Duration::ZERO;
+        for _ in 0..iterations {
+            let (staged, preempt) = prepare();
+            preempt.commit().unwrap();
+            let start = Instant::now();
+            staged.commit().unwrap();
+            total += start.elapsed();
+        }
+        samples.push(total.as_secs_f64() * 1e9 / iterations as f64);
+    }
+    median(samples)
+}
+
 #[derive(Clone, Serialize)]
 struct Payload {
     position: f64,
@@ -91,6 +79,9 @@ struct Payload {
     label: String,
 }
 
+/**
+ * Measure registration, snapshots, per-leaf updates, and coalesced observer batches.
+ */
 fn legacy_workloads() {
     for node_count in [100, 1_000, 10_000] {
         let start = Instant::now();
@@ -155,51 +146,9 @@ fn legacy_workloads() {
     }
 }
 
-fn memory_workloads() {
-    let baseline_live = live_bytes();
-    {
-        let registry = Registry::new();
-        for index in 0..10_000 {
-            black_box(
-                registry
-                    .register(&format!("/mem/leaf{index}"), index as f64)
-                    .unwrap(),
-            );
-        }
-        println!(
-            "memory 10000 f64 leaves: {} bytes",
-            live_bytes().saturating_sub(baseline_live)
-        );
-    }
-    println!(
-        "memory 10000 f64 leaves after drop: {} bytes",
-        live_bytes().saturating_sub(baseline_live)
-    );
-
-    let baseline_live = live_bytes();
-    {
-        let registry = Registry::new();
-        for index in 0..1_000 {
-            black_box(
-                registry
-                    .register(
-                        &format!("/mem/leaf{index}"),
-                        format!("state-value-{index:04}-padding-padding"),
-                    )
-                    .unwrap(),
-            );
-        }
-        println!(
-            "memory 1000 string leaves: {} bytes",
-            live_bytes().saturating_sub(baseline_live)
-        );
-    }
-    println!(
-        "memory 1000 string leaves after drop: {} bytes",
-        live_bytes().saturating_sub(baseline_live)
-    );
-}
-
+/**
+ * Measure scalar, structured, unchanged, and consistently preempted transactions.
+ */
 fn transaction_workloads() {
     let registry = Registry::new();
     let mut handles = Vec::with_capacity(10_000);
@@ -232,6 +181,51 @@ fn transaction_workloads() {
             ns / batch as f64
         );
     }
+
+    let stable_registry = Registry::new();
+    let stable_handles: Vec<Handle<f64>> = (0..64)
+        .map(|index| {
+            stable_registry
+                .register(&format!("/stable/leaf{index}"), 7.0_f64)
+                .unwrap()
+        })
+        .collect();
+    let unchanged_ns = measure_ns(3, 300, || {
+        let mut tx = stable_registry.transaction();
+        for handle in &stable_handles[..16] {
+            tx.set(handle, 7.0_f64).unwrap();
+        }
+        tx.commit().unwrap();
+    });
+    println!(
+        "tx f64 unchanged batch=16: {unchanged_ns:.1} ns/tx, {:.1} ns/leaf",
+        unchanged_ns / 16.0
+    );
+
+    let contended_registry = Registry::new();
+    let contended_handles: Vec<Handle<f64>> = (0..16)
+        .map(|index| {
+            contended_registry
+                .register(&format!("/contended/leaf{index}"), 0.0_f64)
+                .unwrap()
+        })
+        .collect();
+    let mut sequence = 1_u64;
+    let contended_scalar = measure_contended_commit(3, 300, || {
+        let value = sequence as f64;
+        sequence += 1;
+        let mut staged = contended_registry.transaction();
+        let mut preempt = contended_registry.transaction();
+        for handle in &contended_handles {
+            staged.set(handle, value + 0.5).unwrap();
+            preempt.set(handle, value).unwrap();
+        }
+        (staged, preempt)
+    });
+    println!(
+        "tx f64 contended-refresh batch=16: {contended_scalar:.1} ns/commit, {:.1} ns/leaf",
+        contended_scalar / 16.0
+    );
 
     let payload_registry = Registry::new();
     let payload_handles: Vec<Handle<Payload>> = (0..1_000)
@@ -272,8 +266,92 @@ fn transaction_workloads() {
         "tx struct batch=16: {payload_ns:.1} ns/tx, {:.1} ns/leaf",
         payload_ns / 16.0
     );
+
+    let contended_payload_registry = Registry::new();
+    let contended_payload_handles: Vec<Handle<Payload>> = (0..16)
+        .map(|index| {
+            contended_payload_registry
+                .register(
+                    &format!("/contended-payload/leaf{index}"),
+                    Payload {
+                        position: 0.0,
+                        velocity: 0.0,
+                        flags: 0,
+                        label: format!("payload-{index:04}-label"),
+                    },
+                )
+                .unwrap()
+        })
+        .collect();
+    let mut sequence = 1_u64;
+    let contended_payload = measure_contended_commit(3, 150, || {
+        let value = sequence;
+        sequence += 1;
+        let mut staged = contended_payload_registry.transaction();
+        let mut preempt = contended_payload_registry.transaction();
+        for (index, handle) in contended_payload_handles.iter().enumerate() {
+            staged
+                .set(
+                    handle,
+                    Payload {
+                        position: value as f64 + 0.5,
+                        velocity: value as f64,
+                        flags: value,
+                        label: format!("staged-{value:08}-{index:04}"),
+                    },
+                )
+                .unwrap();
+            preempt
+                .set(
+                    handle,
+                    Payload {
+                        position: value as f64,
+                        velocity: value as f64,
+                        flags: value,
+                        label: format!("preempt-{value:08}-{index:04}"),
+                    },
+                )
+                .unwrap();
+        }
+        (staged, preempt)
+    });
+    println!(
+        "tx struct contended-refresh batch=16: {contended_payload:.1} ns/commit, {:.1} ns/leaf",
+        contended_payload / 16.0
+    );
 }
 
+/**
+ * Measure typed handle reads for scalar and structured values.
+ */
+fn typed_read_workloads() {
+    let registry = Registry::new();
+    let scalar = registry.register("/typed/scalar", 42.0_f64).unwrap();
+    let scalar_ns = measure_ns(3, 100_000, || {
+        black_box(scalar.read(&registry).unwrap());
+    });
+    println!("typed f64 read: {scalar_ns:.1} ns/call");
+
+    let payload = registry
+        .register(
+            "/typed/payload",
+            Payload {
+                position: 1.5,
+                velocity: -2.5,
+                flags: 7,
+                label: "typed-payload".into(),
+            },
+        )
+        .unwrap();
+    let payload_ns = measure_ns(3, 10_000, || {
+        black_box(payload.read(&registry).unwrap());
+    });
+    println!("typed struct read: {payload_ns:.1} ns/call");
+}
+
+/**
+ * Measure hierarchical reads, multi-path snapshots, and observer polling.
+ */
 fn read_and_observer_workloads() {
     let registry = Registry::new();
     let mut group_handles = Vec::new();
@@ -341,6 +419,9 @@ fn read_and_observer_workloads() {
     );
 }
 
+/**
+ * Measure writer throughput alongside independent readers and coalesced snapshots.
+ */
 fn contention_workloads() {
     for readers in [0_usize, 1, 4] {
         let mut writer_samples = Vec::new();
@@ -414,8 +495,8 @@ fn main() {
         align_of::<Batch>(),
     );
     legacy_workloads();
-    memory_workloads();
     transaction_workloads();
+    typed_read_workloads();
     read_and_observer_workloads();
     contention_workloads();
 }
