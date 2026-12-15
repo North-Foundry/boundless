@@ -1,0 +1,15 @@
+[package]
+name = "boundless-state"
+description = "Typed hierarchical observable state registry"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+
+[[bench]]
+name = "registry"
+harness = false
