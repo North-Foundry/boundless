@@ -25,6 +25,7 @@ boundless-sim = { path = "crates/boundless-sim" }
 boundless-core = { path = "crates/boundless-core" }
 boundless-bytecode = { path = "crates/boundless-bytecode" }
 boundless-vm = { path = "crates/boundless-vm" }
+boundless-gcode = { path = "crates/boundless-gcode" }
 boundless-standard = { path = "crates/boundless-standard" }
 boundless-math = { path = "crates/boundless-math" }
 boundless-kinematics = { path = "crates/boundless-kinematics" }

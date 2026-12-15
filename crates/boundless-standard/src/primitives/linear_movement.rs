@@ -3,6 +3,7 @@ use std::time::Duration;
 use boundless_sdk::Scalar;
 
 use super::TimedMovementPrimitive;
+use super::linear_planning::{LinearPlanning, plan_linear_primitive};
 use boundless_sdk::*;
 
 /// Explicit configuration for constrained feed-programmed planning.
@@ -194,7 +195,7 @@ impl MotionPrimitive for LinearMovement {
     fn initialize(&mut self, context: &ExecutionContext<'_>) -> Result<(), PrimitiveError> {
         let start = context.commanded_position();
         let target = resolve_axis_targets(start, &self.targets, self.distance_mode)?;
-        let movement = match &self.constrained {
+        let planning = match &self.constrained {
             Some(config) => {
                 let MotionTiming::FeedRate(feed) = self.timing else {
                     return Err(PrimitiveError::new(
@@ -202,19 +203,20 @@ impl MotionPrimitive for LinearMovement {
                         "constrained linear planning requires a feed rate",
                     ));
                 };
-                self.planner.plan_linear_constrained(
-                    start.clone(),
-                    target,
+                LinearPlanning::Constrained {
                     feed,
-                    &config.limits,
-                    config.generator.as_ref(),
-                )?
+                    limits: &config.limits,
+                    generator: config.generator.as_ref(),
+                }
             }
-            None => self
-                .planner
-                .plan_linear(start.clone(), target, self.timing)?,
+            None => LinearPlanning::Direct(self.timing),
         };
-        self.execution = Some(TimedMovementPrimitive::new(movement));
+        self.execution = Some(plan_linear_primitive(
+            &self.planner,
+            start.clone(),
+            target,
+            planning,
+        )?);
         Ok(())
     }
 

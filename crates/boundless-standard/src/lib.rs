@@ -1,6 +1,7 @@
-//! Standard motion behaviors, validation rules, and metrics for Boundless.
+//! Standard motion behaviors, validation rules, metrics, and G-code instructions for Boundless.
 #![forbid(unsafe_code)]
 
+pub mod gcode;
 pub mod look_ahead;
 pub mod metrics;
 pub mod path_strategy;

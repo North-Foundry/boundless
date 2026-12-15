@@ -96,7 +96,9 @@ dependencies = [
 name = "boundless-standard"
 version = "0.1.0"
 dependencies = [
+ "boundless-gcode",
  "boundless-sdk",
+ "thiserror",
 ]
 
 [[package]]
