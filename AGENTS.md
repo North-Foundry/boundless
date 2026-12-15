@@ -49,6 +49,9 @@ This is the single project instruction entry point. Read the applicable document
 14. Benchmarking instrumentation must not introduce overhead into production or real-time execution paths.
 15. Agents must not modify benchmark workloads merely to obtain better performance results.
 16. Benchmarking utilities must be tested before being relied upon for performance claims.
+17. Benchmark implementations must derive warm-up, iterations, repetitions, sampling and tolerance settings through `ExternalRequest` and shared `SamplingPlan`/metric primitives; workload-specific scales must be recorded in comparability metadata.
+18. Deterministic allocation and memory metrics must not be adaptively resampled, and performance tolerance must never be treated as statistical significance.
+19. Replay must restore the recorded workload, implementation and toolkit commits from Git; it must never silently substitute current sources.
 
 ## Agent benchmarking workflow
 

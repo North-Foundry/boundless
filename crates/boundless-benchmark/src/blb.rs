@@ -49,7 +49,7 @@ pub struct BlbCheckpoint {
 }
 
 /// Optional measurement configuration declared in a `.blb` file.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct BlbMeasurement {
     /// Override for the number of unmeasured operations per repetition.
@@ -64,6 +64,12 @@ pub struct BlbMeasurement {
     pub seed: Option<u64>,
     /// Optional per-worker timeout in milliseconds.
     pub timeout_ms: Option<u64>,
+    /// Optional maximum number of adaptive timing samples.
+    pub max_samples: Option<u32>,
+    /// Optional adaptive timing sample acquisition budget in milliseconds.
+    pub sampling_budget_ms: Option<u64>,
+    /// Optional relative standard error target for adaptive timing sampling.
+    pub relative_sample_error: Option<f64>,
     /// Optional list of measurement modes to run for this definition.
     pub modes: Option<Vec<MetricMode>>,
 }
@@ -77,6 +83,8 @@ impl BlbMeasurement {
             ("repetitions", self.repetitions.map(u64::from)),
             ("batch_size", self.batch_size),
             ("timeout_ms", self.timeout_ms),
+            ("max_samples", self.max_samples.map(u64::from)),
+            ("sampling_budget_ms", self.sampling_budget_ms),
         ] {
             if let Some(value) = value
                 && value == 0
@@ -101,6 +109,13 @@ impl BlbMeasurement {
                     )));
                 }
             }
+        }
+        if let Some(value) = self.relative_sample_error
+            && (!value.is_finite() || value <= 0.0 || value >= 1.0)
+        {
+            return Err(BlbError::InvalidField(format!(
+                "relative_sample_error must be in (0, 1), got {value}"
+            )));
         }
         Ok(())
     }
@@ -131,6 +146,20 @@ impl BlbMeasurement {
                 "max_workload_duration_ns",
                 None,
                 config.max_workload_duration_ns,
+            ),
+            max_samples: choose(config, "max_samples", self.max_samples, config.max_samples),
+            sampling_budget_ns: choose(
+                config,
+                "sampling_budget_ns",
+                self.sampling_budget_ms
+                    .map(|value| value.saturating_mul(1_000_000)),
+                config.sampling_budget_ns,
+            ),
+            relative_sample_error: choose(
+                config,
+                "relative_sample_error",
+                self.relative_sample_error,
+                config.relative_sample_error,
             ),
         }
     }
@@ -417,6 +446,17 @@ impl BlbDefinition {
         );
         Ok(format!("{:016x}", fnv1a(material.as_bytes())))
     }
+
+    /// Return a fingerprint of the workload definition and implementation
+    /// source that is independent of the toolkit version and methodology.
+    pub fn workload_fingerprint(&self) -> Result<String, BlbError> {
+        let source = self.implementation_source()?;
+        let material = format!(
+            "blb={};benchmark={};version={};source={}",
+            self.fingerprint, self.benchmark_id, self.benchmark_version, source
+        );
+        Ok(format!("{:016x}", fnv1a(material.as_bytes())))
+    }
 }
 
 /// Discover `.blb` definitions from explicit files/directories or from every
@@ -616,6 +656,21 @@ fn apply_setting(
         "batch_size" => measurement.batch_size = Some(parse_u64()?),
         "seed" => measurement.seed = Some(parse_u64()?),
         "timeout_ms" => measurement.timeout_ms = Some(parse_u64()?),
+        "max_samples" => {
+            let value = parse_u64()?;
+            measurement.max_samples = Some(u32::try_from(value).map_err(|_| BlbError::Syntax {
+                line,
+                message: "max_samples is too large".to_owned(),
+            })?);
+        }
+        "sampling_budget_ms" => measurement.sampling_budget_ms = Some(parse_u64()?),
+        "relative_sample_error" => {
+            let value = raw.parse::<f64>().map_err(|_| BlbError::Syntax {
+                line,
+                message: "setting relative_sample_error requires a decimal fraction".to_owned(),
+            })?;
+            measurement.relative_sample_error = Some(value);
+        }
         "modes" => {
             let mut modes = Vec::new();
             for token in raw.split(',').map(str::trim) {

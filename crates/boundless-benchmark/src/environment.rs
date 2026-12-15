@@ -54,6 +54,18 @@ pub struct Environment {
     pub cpu_governor: Option<String>,
     /// Recorded CPU affinity description, if supplied.
     pub cpu_affinity: Option<String>,
+    /// CPU instruction-set extensions exposed by the platform, if available.
+    #[serde(default)]
+    pub cpu_extensions: Option<String>,
+    /// Current CPU frequency in whole megahertz, if exposed by the platform.
+    #[serde(default)]
+    pub cpu_frequency_mhz: Option<u32>,
+    /// Maximum CPU frequency in whole megahertz, if exposed by the platform.
+    #[serde(default)]
+    pub cpu_max_frequency_mhz: Option<u32>,
+    /// Best-effort system load averages at measurement time, if observable.
+    #[serde(default)]
+    pub system_load_average: Option<String>,
 }
 
 /// One reason two environment records are not safely comparable.
@@ -88,6 +100,8 @@ pub enum CompatibilityReason {
     DifferentCompilerFlags,
     /// Runtime CPU governor or affinity observations differ.
     DifferentRuntimeEnvironment,
+    /// Observed CPU instruction-set extensions differ.
+    DifferentCpuExtensions,
     /// A relevant observation is missing on one side of the comparison.
     IncompleteMetadata,
 }
@@ -97,6 +111,7 @@ pub enum CompatibilityReason {
 #[serde(deny_unknown_fields)]
 pub struct CompatibilityReport {
     reasons: Vec<CompatibilityReason>,
+    warnings: Vec<String>,
 }
 
 impl CompatibilityReport {
@@ -108,6 +123,12 @@ impl CompatibilityReport {
     /// Borrow every observed difference or uncertainty.
     pub fn reasons(&self) -> &[CompatibilityReason] {
         &self.reasons
+    }
+
+    /// Advisory environmental differences that do not by themselves make two
+    /// records incompatible but can affect timing comparisons.
+    pub fn warnings(&self) -> &[String] {
+        &self.warnings
     }
 }
 
@@ -159,7 +180,11 @@ impl Environment {
             cargo_features,
             compiler_flags: nonempty(env!("BOUNDLESS_BENCHMARK_RUSTFLAGS")),
             cpu_governor: cpu_governor(),
-            cpu_affinity: None,
+            cpu_affinity: cpu_affinity(),
+            cpu_extensions: cpu_extensions(),
+            cpu_frequency_mhz: cpu_frequency_mhz(),
+            cpu_max_frequency_mhz: cpu_max_frequency_mhz(),
+            system_load_average: system_load_average(),
         })
     }
 
@@ -245,6 +270,9 @@ impl Environment {
         {
             reasons.push(CompatibilityReason::DifferentRuntimeEnvironment);
         }
+        if optional_difference(&self.cpu_extensions, &other.cpu_extensions) {
+            reasons.push(CompatibilityReason::DifferentCpuExtensions);
+        }
         if incomplete(&self.os_version, &other.os_version)
             || incomplete(&self.kernel_version, &other.kernel_version)
             || incomplete(&self.cpu_model, &other.cpu_model)
@@ -257,8 +285,22 @@ impl Environment {
             || incomplete(&self.target_features, &other.target_features)
             || incomplete(&self.compiler_flags, &other.compiler_flags)
             || incomplete(&self.cpu_governor, &other.cpu_governor)
+            || incomplete(&self.cpu_extensions, &other.cpu_extensions)
         {
             reasons.push(CompatibilityReason::IncompleteMetadata);
+        }
+        let mut warnings = Vec::new();
+        if matches!((&self.cpu_frequency_mhz, &other.cpu_frequency_mhz), (Some(left), Some(right)) if left != right)
+        {
+            warnings.push("CPU frequency differs".to_owned());
+        }
+        if let (Some(left), Some(right)) = (&self.system_load_average, &other.system_load_average)
+            && left != right
+        {
+            warnings.push("system load average differs".to_owned());
+        }
+        if self.cpu_max_frequency_mhz.is_some() != other.cpu_max_frequency_mhz.is_some() {
+            warnings.push("maximum CPU frequency is only partially observed".to_owned());
         }
         let mut unique = Vec::with_capacity(reasons.len());
         for reason in reasons {
@@ -266,7 +308,10 @@ impl Environment {
                 unique.push(reason);
             }
         }
-        CompatibilityReport { reasons: unique }
+        CompatibilityReport {
+            reasons: unique,
+            warnings,
+        }
     }
 }
 
@@ -448,6 +493,116 @@ fn cpu_governor() -> Option<String> {
         .ok()
         .map(|value| value.trim().to_owned())
         .filter(|value| !value.is_empty())
+}
+
+/**
+ * Read exposed CPU feature flags in a stable order.
+ */
+fn cpu_extensions() -> Option<String> {
+    match std::env::consts::OS {
+        "linux" => std::fs::read_to_string("/proc/cpuinfo")
+            .ok()
+            .and_then(|text| {
+                text.lines()
+                    .find_map(|line| line.strip_prefix("flags"))
+                    .and_then(|line| line.split_once(':'))
+                    .map(|(_, value)| value.split_whitespace().collect::<Vec<_>>().join(","))
+            }),
+        "macos" => {
+            let parts = [
+                command_output("sysctl", &["-n", "machdep.cpu.features"]),
+                command_output("sysctl", &["-n", "machdep.cpu.leaf7_features"]),
+            ];
+            let joined = parts.into_iter().flatten().collect::<Vec<_>>().join(" ");
+            nonempty(&joined)
+        }
+        "windows" => nonempty(
+            std::env::var("PROCESSOR_IDENTIFIER")
+                .unwrap_or_default()
+                .as_str(),
+        ),
+        _ => None,
+    }
+}
+
+/**
+ * Read the currently reported CPU frequency, when the platform exposes it.
+ */
+fn cpu_frequency_mhz() -> Option<u32> {
+    match std::env::consts::OS {
+        "linux" => first_frequency_mhz(&[
+            "/sys/devices/system/cpu/cpu0/cpufreq/scaling_cur_freq",
+            "/sys/devices/system/cpu/cpu0/cpufreq/cpuinfo_cur_freq",
+        ]),
+        "macos" => command_output("sysctl", &["-n", "hw.cpufrequency"])
+            .and_then(|value| value.trim().parse::<u64>().ok())
+            .and_then(|hertz| u32::try_from(hertz / 1_000_000).ok()),
+        _ => None,
+    }
+}
+
+/**
+ * Read the highest nominal CPU frequency, when the platform exposes it.
+ */
+fn cpu_max_frequency_mhz() -> Option<u32> {
+    match std::env::consts::OS {
+        "linux" => first_frequency_mhz(&[
+            "/sys/devices/system/cpu/cpu0/cpufreq/cpuinfo_max_freq",
+            "/sys/devices/system/cpu/cpu0/cpufreq/scaling_max_freq",
+        ]),
+        "macos" => command_output("sysctl", &["-n", "hw.cpufrequency_max"])
+            .and_then(|value| value.trim().parse::<u64>().ok())
+            .and_then(|hertz| u32::try_from(hertz / 1_000_000).ok()),
+        _ => None,
+    }
+}
+
+fn first_frequency_mhz(paths: &[&str]) -> Option<u32> {
+    for path in paths {
+        if let Ok(text) = std::fs::read_to_string(path)
+            && let Ok(kilohertz) = text.trim().parse::<u64>()
+        {
+            return u32::try_from(kilohertz / 1_000).ok();
+        }
+    }
+    None
+}
+
+/**
+ * Read the allowed CPU set for the current process without changing affinity.
+ */
+fn cpu_affinity() -> Option<String> {
+    match std::env::consts::OS {
+        "linux" => std::fs::read_to_string("/proc/self/status")
+            .ok()
+            .and_then(|text| {
+                text.lines()
+                    .find_map(|line| line.strip_prefix("Cpus_allowed_list:"))
+                    .map(|value| value.trim().to_owned())
+            })
+            .filter(|value| !value.is_empty()),
+        _ => None,
+    }
+}
+
+/**
+ * Read recent system load averages as an advisory environmental observation.
+ */
+fn system_load_average() -> Option<String> {
+    match std::env::consts::OS {
+        "linux" => std::fs::read_to_string("/proc/loadavg")
+            .ok()
+            .and_then(|text| {
+                let fields: Vec<&str> = text.split_whitespace().take(3).collect();
+                (fields.len() == 3).then(|| fields.join(" "))
+            }),
+        "macos" => command_output("sysctl", &["-n", "vm.loadavg"]).map(|value| {
+            value
+                .trim_matches(|c| c == '{' || c == '}' || c == ' ')
+                .to_owned()
+        }),
+        _ => None,
+    }
 }
 
 /**

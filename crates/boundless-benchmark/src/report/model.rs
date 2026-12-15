@@ -49,6 +49,63 @@ pub struct Validity {
     pub reasons: Vec<String>,
 }
 
+/// Provenance of the measurement toolkit that compiled and orchestrated the
+/// benchmark. Kept separate from the subject code and benchmark implementation.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ToolkitMetadata {
+    /// Cargo package name of the toolkit.
+    pub name: String,
+    /// Toolkit package version.
+    pub version: String,
+    /// Repository root recorded when the toolkit was compiled, if known.
+    pub repository_root: Option<String>,
+    /// Commit containing the toolkit source, if known.
+    pub commit: Option<String>,
+    /// Whether the toolkit source had uncommitted changes when compiled.
+    pub dirty: bool,
+    /// Content fingerprint of the toolkit sources and manifest.
+    pub fingerprint: String,
+    /// Measurement methodology version compiled into the toolkit.
+    pub methodology_version: u32,
+    /// Fingerprint of the methodology constants and sampling policy.
+    pub methodology_fingerprint: String,
+}
+
+impl ToolkitMetadata {
+    /// Capture the provenance compiled into this toolkit executable.
+    pub fn current() -> Self {
+        let commit = option_env!("BOUNDLESS_BENCHMARK_GIT_COMMIT")
+            .map(str::trim)
+            .filter(|value| !value.is_empty() && *value != "unknown")
+            .map(str::to_owned);
+        let repository_root = option_env!("BOUNDLESS_BENCHMARK_GIT_ROOT")
+            .map(str::trim)
+            .filter(|value| !value.is_empty() && *value != "unknown")
+            .map(str::to_owned);
+        Self {
+            name: env!("CARGO_PKG_NAME").to_owned(),
+            version: env!("CARGO_PKG_VERSION").to_owned(),
+            repository_root,
+            commit,
+            dirty: option_env!("BOUNDLESS_BENCHMARK_GIT_DIRTY") == Some("true"),
+            fingerprint: nonempty_build_value(option_env!(
+                "BOUNDLESS_BENCHMARK_TOOLKIT_FINGERPRINT"
+            )),
+            methodology_version: MEASUREMENT_METHODOLOGY_VERSION,
+            methodology_fingerprint: super::methodology_fingerprint(),
+        }
+    }
+}
+
+fn nonempty_build_value(value: Option<&str>) -> String {
+    value
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .unwrap_or("unavailable")
+        .to_owned()
+}
+
 impl Validity {
     /// Create a valid report status with no invalidation reasons.
     pub fn valid() -> Self {
@@ -389,6 +446,12 @@ pub struct ExecutionMetadata {
     pub sequential: bool,
     /// Number of benchmark runner processes launched.
     pub runner_processes: u32,
+    /// Checkpoint execution order, recorded to expose potential order bias.
+    #[serde(default)]
+    pub checkpoint_order: Vec<String>,
+    /// Whether two-checkpoint comparisons alternated execution order.
+    #[serde(default)]
+    pub order_balanced: bool,
 }
 
 /// Shared measurement methodology recorded with every report.
@@ -413,6 +476,9 @@ pub struct MethodologyMetadata {
     pub comparability_policy: String,
     /// Optional timer calibration measurements.
     pub calibration: Option<TimerCalibration>,
+    /// Central adaptive timing sampling and reliability policy.
+    #[serde(default)]
+    pub adaptive_sampling_policy: String,
 }
 
 /// Replay instructions and original configuration stored with a report.
@@ -427,8 +493,20 @@ pub struct ReplayMetadata {
     pub checkpoints: Vec<ReplayCheckpoint>,
     /// Commit containing the benchmark implementation, if known.
     pub implementation_commit: Option<String>,
+    /// Path of the benchmark definition relative to the implementation root.
+    #[serde(default)]
+    pub definition_path: Option<String>,
+    /// Commit containing the measurement toolkit, if known.
+    #[serde(default)]
+    pub toolkit_commit: Option<String>,
+    /// Content fingerprint of the measurement toolkit, if known.
+    #[serde(default)]
+    pub toolkit_fingerprint: Option<String>,
     /// Fingerprint of the original implementation source.
     pub implementation_fingerprint: String,
+    /// Toolkit-independent fingerprint of the definition and workload source.
+    #[serde(default)]
+    pub workload_fingerprint: String,
     /// Whether the implementation had uncommitted changes.
     pub implementation_dirty: bool,
     /// Measurement methodology required for replay.
@@ -536,6 +614,9 @@ pub struct ReplayReproducibility {
     pub reasons: Vec<String>,
     /// Observed differences from the original execution environment.
     pub environment_mismatches: Vec<String>,
+    /// Advisory environment observations that may affect timing comparisons.
+    #[serde(default)]
+    pub environment_warnings: Vec<String>,
 }
 
 /// One checkpoint identifier recorded in replay metadata.
@@ -581,6 +662,9 @@ pub struct BenchmarkReport {
     pub validity: Validity,
     /// Source revisions, fingerprints and cleanliness information.
     pub source: SourceMetadata,
+    /// Measurement toolkit provenance, kept separate from all measured code.
+    #[serde(default)]
+    pub toolkit: Option<ToolkitMetadata>,
     /// Build configuration of the benchmark executable.
     pub build: BuildMetadata,
     /// Effective run settings and observed environment.
@@ -604,11 +688,16 @@ pub struct BenchmarkReport {
 impl BenchmarkReport {
     /// Validate schema, identities, checkpoint data, definitions, and errors.
     pub fn validate(&self) -> Result<(), ReportFormatError> {
-        if self.schema_version != REPORT_SCHEMA_VERSION {
+        if self.schema_version == 0 || self.schema_version > REPORT_SCHEMA_VERSION {
             return Err(ReportFormatError::new(format!(
                 "unsupported report schema {}",
                 self.schema_version
             )));
+        }
+        if self.schema_version >= 2 && self.toolkit.is_none() {
+            return Err(ReportFormatError::new(
+                "schema 2 reports require toolkit provenance",
+            ));
         }
         if self.report_id.is_empty()
             || self.benchmark.benchmark_id.is_empty()

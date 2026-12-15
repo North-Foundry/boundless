@@ -15,8 +15,11 @@ The architecture follows the checkpoint model used by ECK, adapted for Rust:
   benchmark;
 - Git as the source of truth for subject revisions;
 - detached temporary worktrees for historical source checkouts;
-- the current benchmark implementation and shared methodology compiled against
-  each selected historical revision of the subject crate;
+- historical execution compiles a selected benchmark implementation and the
+  shared measurement toolkit against each selected historical revision of the
+  subject crate; normal runs use the current checkout, while true replay
+  restores the benchmark implementation and toolkit commits recorded in the
+  original report;
 - explicit compatibility/reporting when historical APIs no longer compile;
 - one structured `BenchmarkReport` model from which both Markdown and JSON are
   generated.
@@ -103,7 +106,8 @@ Implemented rules:
 - `>>> parameter <name> <toml-scalar>` adds an integer, finite float, boolean or
   string parameter. Duplicates are rejected.
 - `>>> setting <name> <value>` supports `warmup_operations`, `iterations`,
-  `repetitions`, `batch_size`, `seed`, `timeout_ms`, and comma-separated
+  `repetitions`, `max_samples`, `sampling_budget_ms`, `relative_sample_error`,
+  `batch_size`, `seed`, `timeout_ms`, and comma-separated
   `modes` (`latency`, `throughput`, `allocations`, `memory`, `workload`,
   `custom`). Zero counts, negative values and duplicate modes are rejected.
 - `>>> version <positive integer>` sets the benchmark definition version
@@ -135,6 +139,10 @@ Reusable primitives are public modules of `boundless-benchmark`:
   `sample_average_ns`, `sample_prepared_average_ns`,
   `sample_prepared_individual_ns`, `measure_batch`) with warm-up outside the
   timed interval and preallocated sample storage.
+- `measurement::adaptive`: `SamplingPlan` derived from effective request
+  settings, adaptive acquisition (`sample_adaptive_average_ns`,
+  `sample_adaptive_prepared_ns`), adaptive evidence (`AdaptiveSamplingRecord`),
+  and relative standard error measurement.
 - `measurement::calibration`: timer overhead, resolution, and `black_box`
   calibration metadata.
 - `metric`: `MetricDefinition`, units, `LowerIsBetter` / `HigherIsBetter` /
@@ -149,7 +157,9 @@ Reusable primitives are public modules of `boundless-benchmark`:
 - `blb`: parser, validation and discovery.
 - `external_runner`: Git worktree preparation, isolated build/execution,
   timeout/crash handling, caching, cleanup and report persistence.
-- `replay`: configuration recovery, reproducibility assessment and rerun plan.
+- `replay`: true historical replay from recorded subject/implementation/toolkit
+  commits, fingerprint verification, reproducibility assessment and structured
+  refusal when restoration is not possible.
 
 ### Allocation semantics
 
@@ -180,15 +190,42 @@ calibration is recorded metadata and is never subtracted from samples. High
 percentiles are unavailable when the sample count is insufficient; for example
 seven observations do not produce a meaningful P99.
 
+Timing workloads use the centralized adaptive sampler from `SamplingPlan`. A
+plan starts from `repetitions` (the minimum sample count), evaluates relative
+standard error after each sample at or above the minimum, and stops when the
+configured `relative_sample_error` target is reached, `max_samples` is reached,
+or `sampling_budget_ns` elapses. The sampler acquires samples sequentially. The
+recorded evidence includes the minimum, maximum, actual sample count, observed
+relative standard error, budget, elapsed time and stop reason. Deterministic
+allocation and memory counts are not adaptively resampled; they use fixed
+single-value observations with explicit warm-up/iteration metadata.
+
+Comparison tolerance and statistical significance are separate. Timing and
+throughput changes require at least three observations and at most 10% relative
+standard error on both sides; otherwise the comparison is `Inconclusive` even
+if the observed difference is larger than the performance tolerance. This guard
+never applies to metrics declared `deterministic` (for example type layouts,
+allocation counts and memory plateaus). Metrics with high dispersion do not
+claim an improvement or regression based on an extreme percentile.
+
+Pairwise comparisons (`compare`/`check`) run two sequential passes in opposite
+checkpoint order (baseline then candidate, then candidate then baseline).
+Per-repetition timing observations from the two passes are merged exactly before
+summary statistics are recomputed. Single-observation and deterministic metrics
+cannot be merged this way and retain the first pass; the report records the
+executed order, whether order balancing was applied, and any single-observation
+metric that could not be merged.
+
 Comparisons require compatible units, improvement direction, tolerance,
-aggregation, parameters, methodology, instrumentation mode, build settings and
-hardware/runtime environment. Absolute and relative tolerances must both be
-exceeded. Timing and throughput can additionally require separation beyond a
-combined standard-error noise guard; a difference that clears tolerance but not
-the noise guard is `Inconclusive`. Deterministic allocation/memory counts use
-zero tolerance. Neutral metrics never become regressions. Baseline zero never
-produces an infinite percentage; the absolute delta and lack of percentage are
-reported explicitly.
+aggregation, reliability class, parameters, methodology, instrumentation mode,
+build settings and hardware/runtime environment. Absolute and relative
+tolerances must both be exceeded. Timing and throughput additionally require
+sufficient sample count and relative standard error, and can require separation
+beyond a combined standard-error noise guard; a difference that clears tolerance
+but not the reliability or noise guard is `Inconclusive`. Deterministic
+allocation/memory counts use zero tolerance. Neutral metrics never become
+regressions. Baseline zero never produces an infinite percentage; the absolute
+delta and lack of percentage are reported explicitly.
 
 ## Authoring a crate-owned benchmark
 
@@ -199,7 +236,7 @@ use boundless_benchmark::external::{
     ExternalBenchmark, ExternalBenchmarkIdentity, ExternalRequest, ExternalResult, run_main,
     MEASUREMENT_METHODOLOGY_VERSION,
 };
-use boundless_benchmark::measurement::sampling::sample_average_ns;
+use boundless_benchmark::measurement::{SamplingPlan, sample_adaptive_average_ns};
 use boundless_benchmark::metric::{
     MetricAggregation, MetricComparability, MetricDefinition, MetricDirection, MetricUnit,
     MetricTolerance, MetricValue,
@@ -235,8 +272,11 @@ impl ExternalBenchmark for Memory {
                 MetricAggregation::Median,
             ),
         ).expect("definition");
-        let samples = sample_average_ns(100, 1_000, 7, || { /* workload */ }).expect("samples");
-        let value = MetricValue::from_samples(definition, &samples).expect("value");
+        let plan = SamplingPlan::from_settings(&request.settings);
+        let samples = sample_adaptive_average_ns(&plan, || { /* workload */ }).expect("samples");
+        let value = MetricValue::from_samples(definition, &samples.samples)
+            .expect("value")
+            .with_sampling(samples.record);
         ExternalResult::passed(&self.identity(), vec![value]).expect("result")
     }
 }
@@ -247,9 +287,13 @@ fn main() { run_main(Memory); }
 Keep preparation, setup, logging, serialization, and correctness verification
 outside the measured region. Use `std::hint::black_box` at the boundary so the
 compiler cannot remove the measured work, without adding it indiscriminately to
-every inner operation. Verify the result and iteration count. Record exact
-fixture/sample-plan parameters in `MetricComparability::parameters` and declare
-the measurement mode (`latency`, `throughput`, `allocations`, `memory`,
+every inner operation. Verify the result and iteration count. Derive measurement
+counts and limits from `request.settings` through `SamplingPlan` instead of
+hardcoding repetitions or warm-up. Workload-specific scale factors and fixture
+sizes may remain local when they are recorded in
+`MetricComparability::parameters` together with the actual warm-up, iteration
+and sample counts. Mark deterministic metrics with `.deterministic()` and
+declare the measurement mode (`latency`, `throughput`, `allocations`, `memory`,
 `workload`, `custom`). Do not mix instrumented latency with uninstrumented
 latency as if equivalent. Use one process per isolated benchmark execution;
 do not parallelize measurements to shorten suite runtime.
@@ -262,19 +306,22 @@ check, but official reports and logs must come from the runner.
 
 ## Historical execution
 
-The runner follows the ECK principle: the **current benchmark definition,
-implementation and measurement methodology** are run against the selected
-historical **subject crate source**. For each revision it:
+The runner follows the ECK principle. Normal execution compiles the current
+benchmark definition, implementation and measurement toolkit against each
+selected historical **subject crate source**. True replay compiles the original
+benchmark implementation and toolkit commits against the original subject
+revisions. For each revision it:
 
 1. resolves the reference to a complete Git object ID;
 2. creates a detached temporary worktree below a unique runner-owned container;
-3. copies the current benchmark Rust implementation into an isolated temporary
+3. copies the selected benchmark Rust implementation into an isolated temporary
    harness crate whose path dependency points to the subject crate inside that
-   worktree;
+   worktree and to the selected toolkit crate;
 4. compiles the harness in release mode with a shared per-run target directory
-   (reusing dependencies between checkpoints) and records effective Cargo
-   compiler-artifact profile data, lockfile/config fingerprints, toolchain and
-   command;
+   (reusing dependencies between checkpoints), stages the repository Cargo
+   configuration, and records effective Cargo compiler-artifact profile data,
+   observed target features, dependency/lockfile/config fingerprints, toolchain
+   and command;
 5. copies the executable to a runner-owned binary cache and cleans the
    worktree/harness immediately;
 6. executes the benchmark process sequentially through `--request`/`--response`
@@ -284,6 +331,10 @@ historical **subject crate source**. For each revision it:
    wall time;
 8. cleans runner-owned resources even after errors and reports cleanup
    failures.
+
+Pairwise comparisons run two sequential passes in opposite checkpoint order and
+merge raw per-repetition observations exactly. The report records the full
+execution order and whether order balancing was applied.
 
 The caller's checkout is never checked out, reset, or stashed. Worktree removal
 targets only paths created by the current run. Missing subject crates yield
@@ -318,13 +369,17 @@ cargo run --release -p boundless-benchmark -- replay <report-json-or-md-path>
 ```
 
 `run` options include `--crate`, `--benchmark`, `--all`, `--profile`,
-`--config`, `--filter`, `--mode`, `--timeout-ms`, `--environment`, `--policy`,
+`--config`, `--filter`, `--mode`, `--timeout-ms`, `--iterations`,
+`--repetitions`, `--warmup`, `--batch-size`, `--max-samples`,
+`--sampling-budget-ms`, `--relative-sample-error`, `--environment`, `--policy`,
 `--no-save`, `--output <json>`, `--markdown <md>`, and `--json`. `--all` after
 `run` runs every discovered `.blb` benchmark. Positional `.blb` paths or
 directories can also be supplied. `compare --from/--to` accepts declared
 checkpoint names, `first`, `last`, `HEAD`, `WORKTREE`, short/full commit
-references, and branches/tags. The current benchmark implementation is always
-used for execution; `--from`/`--to` select the subject revisions.
+references, and branches/tags. Normal `run`/`compare`/`check` execution uses the
+current benchmark implementation and toolkit; `--from`/`--to` select subject
+revisions. `replay` restores the implementation and toolkit commits recorded in
+the report instead.
 
 ### Exit codes
 
@@ -343,21 +398,32 @@ and JSON output identify the same structured status.
 
 ## Reports, logs and baselines
 
-Every run creates one `BenchmarkReport` (schema version 1) containing:
+Every run creates one `BenchmarkReport` (schema version 2; schema 1 reports
+remain readable but lack toolkit/workload provenance and cannot be truly
+replayed) containing:
 
 - benchmark identity, version, implementation version, title and description;
-- source metadata (full commit, implementation commit/ref, dirty status and
-  paths, definition and implementation fingerprints, methodology version);
-- build metadata (Rust/Cargo versions, target triple, actual Cargo artifact
-  profile, optimization/debug/LTO/codegen/panic settings, features, RUSTFLAGS,
-  target features, Cargo config and lockfile fingerprints, build command);
+- source metadata (subject checkpoints, benchmark implementation commit/ref,
+  dirty status and paths, definition path/fingerprint, workload fingerprint,
+  implementation fingerprint and methodology version);
+- toolkit provenance kept separate from the subject (toolkit package version,
+  commit, dirty flag, source fingerprint, methodology version and methodology
+  fingerprint);
+- effective build metadata (Rust/Cargo versions, rustup toolchain, target
+  triple, actual Cargo artifact profile, optimization/debug/LTO/codegen/panic
+  settings, features, effective RUSTFLAGS and their source, target CPU and
+  features, Cargo config/dependency/lockfile fingerprints, build command);
 - execution metadata (UTC timestamps, environment identifier, OS/architecture/
-  CPU/cores/memory, profile, effective request settings, parameters, modes,
-  sequential process count);
+  CPU model/vendor/extensions/frequency/governor/affinity/cores/memory, kernel,
+  advisory system load, profile, effective request settings including adaptive
+  sampling limits, parameters, modes, sequential process count, execution order
+  and order-balanced flag);
 - methodology metadata (timer/sampling/percentile/allocation/comparability
-  policy and timer calibration);
+  policy, adaptive sampling and reliability policy, timer calibration);
 - checkpoint rows with resolved full commits, status, errors/diagnostics,
-  source/build/process metadata, measurements and workload notes/details;
+  source/build/process metadata, measurements, adaptive sampling evidence and
+  workload notes/details; raw per-repetition observations are retained in JSON
+  for exact order-balanced merging;
 - metric definitions, values/statistics, tolerances and computed comparisons
   (`versus previous`, `versus first`, `pairwise`);
 - validity status and reasons, explicit errors, and replay metadata.
@@ -402,48 +468,61 @@ selection and issues explicitly.
 ## Replay
 
 `boundless-benchmark replay <report>` reads the JSON report (or its companion
-JSON when given the `.md` path) and recovers the original resolved commits,
-benchmark definition/implementation fingerprint, version, parameters, warm-up,
-iteration, repetition, batch, seed and timeout settings, modes, toolchain,
-Cargo version, target, profile, features and RUSTFLAGS. It resolves each
-original full commit again, restores matching `RUSTFLAGS` and build-profile
-environment overrides, and attempts to select a recorded Rust toolchain already
-installed through `rustup`. It then builds the same benchmark implementation
-against those historical revisions and writes a fresh report pair with a
-`ReplayReproducibility` record.
+JSON when given the `.md` path) and performs true historical replay. It resolves
+the recorded subject commits, benchmark implementation commit and toolkit commit
+again, materializes the original implementation and toolkit in detached
+temporary Git worktrees, and verifies the recorded definition, workload and
+implementation fingerprints before compiling. It restores parameters, warm-up,
+iteration, adaptive sampling limits, batch, seed, timeout, modes, toolchain,
+Cargo version, target, profile, feature set, RUSTFLAGS and Cargo configuration,
+then builds the original benchmark implementation with the original toolkit
+against the original subject revisions and writes a fresh report pair with a
+`ReplayReproducibility` record. The original report's order-balanced pairwise
+schedule is reproduced when it recorded a pairwise comparison.
 
 Replay statuses are explicit:
 
-- `configuration_restored`: software configuration matched and environment
+- `configuration_restored`: original implementation/toolkit/workload and
+  software configuration matched and environment
   compatibility passed.
 - `environment_differs`: software configuration restored, but hardware/runtime
   environment observed differences.
-- `partially_restored`: an allowed or unavoidable difference (for example
-  original invalid/dirty snapshot, changed implementation with
-  `--allow-changed-implementation`, or current toolchain explicitly accepted
-  with `--allow-current-toolchain`) is recorded.
+- `partially_restored`: an explicitly accepted difference (for example the
+  current toolchain accepted with `--allow-current-toolchain`) is recorded.
 - `not_reproducible`: a required commit, toolchain, target, profile, feature set,
-  methodology or implementation fingerprint cannot be restored. The command
-  refuses to substitute silently and exits 6 unless the relevant explicit flag
-  permits the substitution.
+  methodology, workload or implementation fingerprint cannot be restored, or
+  the original implementation/toolkit was dirty and cannot be proven identical.
+  The command refuses to substitute the current implementation silently, emits
+  a structured refusal with reasons and exits 6. Dirty subject snapshots remain
+  invalid even when replayed.
 
-Environment differences are never hidden when reporting a replay result. The
+`--allow-current-toolchain` and `--allow-changed-implementation` are explicit
+opt-ins. The latter permits the current implementation only when the original
+workload/implementation sources cannot be restored; the result is marked
+`partially_restored` and records both original and current fingerprints. The
+default behavior never falls back to current sources.
+
+Environment differences are never hidden when reporting a replay result. Build,
+runtime and component-specific environment differences are reported separately
+from advisory observations such as current CPU frequency and system load. The
 replayed measurement is a new measurement on the current machine, not a claim
 of exact hardware reproduction.
 
 ## ECK comparison and limitations
 
-ECK's `.eckb` format, checkpoint ordering, detached worktrees, current-source-
-against-historical-runtime model, and `git worktree` cleanup were used as the
-architectural reference (MIT license; no code copied). Differences:
+ECK's `.eckb` format, checkpoint ordering, detached worktrees,
+current-implementation-against-historical-runtime model, and `git worktree`
+cleanup were used as the architectural reference (MIT license; no code copied).
+Differences:
 
 - ECK executes one interpreted source file through runtime revisions and
   reports median wall time of complete process launches (two untimed launches
   plus seven timed launches) with simple consecutive percentages. Boundless
   builds Rust benchmark harnesses against historical subject crates, excludes
   process startup and compilation from internal measurements, and records
-  per-operation/per-repetition statistics, p95/p99 sample gates, calibrated
-  timer metadata, metric directions, tolerances and noise guards.
+  per-operation/per-repetition statistics, adaptive sampling evidence,
+  p95/p99 sample gates, calibrated timer metadata, metric directions,
+  tolerances, reliability guards, order-balanced pairwise passes and noise guards.
 - Boundless's `.blb` references the Rust implementation and crate by directory
   layout, so parameters/settings are optional directives rather than duplicated
   paths. ECK has prepare/source sections specific to interpreted sources.
@@ -462,6 +541,16 @@ results. Cross-machine results must not be interpreted as code deltas without
 same-machine historical execution. Replay can be partial or non-reproducible
 when a toolchain, dependency or dirty snapshot is unavailable.
 
+Workloads that record one whole-scenario observation (for example the
+whole-registry setup totals) deliberately keep a sample count of one. Their
+deltas are reported, but timing comparisons involving them are classified as
+`Inconclusive` because a single observation cannot establish statistical
+reliability. Dependency and lockfile fingerprints are recorded in build
+metadata for auditability; historical checkpoints may legitimately carry
+different subject lockfiles across revisions. Ambient CPU frequency and system
+load observations are advisory; unavailable platform observations are reported
+explicitly as unavailable rather than inferred.
+
 ## Verification commands
 
 ```bash
@@ -473,6 +562,11 @@ cargo run --release -p boundless-benchmark -- run --crate boundless-state --benc
 ```
 
 End-to-end tests create a controlled temporary Git repository, build two
-historical revisions, compare them, check dirty `.invalid` behavior, verify log
-discovery/baseline exclusion, replay the saved structured report, and check an
-API-incompatible revision.
+historical revisions with forward/reverse sequential passes, compare them,
+check dirty `.invalid` behavior, verify log discovery/baseline exclusion, replay
+the saved structured report from the original implementation and toolkit
+commits, advance the benchmark implementation and replay again to prove the
+original sources are restored, and check an API-incompatible revision. Unit
+tests cover adaptive min/max/budget/target boundaries, configurable operation
+counts, deterministic versus statistical comparability, percentile gates and
+structured report/environment metadata.

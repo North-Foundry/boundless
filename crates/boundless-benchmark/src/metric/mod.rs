@@ -12,9 +12,13 @@ mod summary;
 #[cfg(test)]
 mod tests;
 
-pub use comparison::{MetricComparison, MetricStatus, compare_metric_values};
+pub use comparison::{
+    MAX_TIMING_RELATIVE_STANDARD_ERROR, MIN_TIMING_SAMPLES, MetricComparison, MetricStatus,
+    compare_metric_values,
+};
 pub use definition::{
-    METRIC_SCHEMA_VERSION, MetricAggregation, MetricComparability, MetricDefinition,
-    MetricDirection, MetricMode, MetricTolerance, MetricUnit,
+    DEFAULT_TIMING_RELATIVE_TOLERANCE, METRIC_SCHEMA_VERSION, MetricAggregation,
+    MetricComparability, MetricDefinition, MetricDirection, MetricMode, MetricReliability,
+    MetricTolerance, MetricUnit,
 };
 pub use summary::{MetricError, MetricSummary, MetricValue, percentile_available};

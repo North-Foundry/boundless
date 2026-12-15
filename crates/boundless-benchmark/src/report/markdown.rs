@@ -77,6 +77,32 @@ pub(super) fn render_markdown(report: &BenchmarkReport) -> String {
         "- Implementation fingerprint: `{}`",
         report.source.implementation_fingerprint
     );
+    let _ = writeln!(
+        output,
+        "- Definition path: `{}`; workload fingerprint: `{}`",
+        report
+            .source
+            .definition_path
+            .as_deref()
+            .unwrap_or("unavailable"),
+        report.source.workload_fingerprint
+    );
+    if let Some(toolkit) = &report.toolkit {
+        let _ = writeln!(
+            output,
+            "- Toolkit: `{}` {} commit `{}` fingerprint `{}` (clean: {})",
+            toolkit.name,
+            toolkit.version,
+            toolkit.commit.as_deref().unwrap_or("unavailable"),
+            toolkit.fingerprint,
+            !toolkit.dirty
+        );
+        let _ = writeln!(
+            output,
+            "- Methodology fingerprint: `{}`",
+            toolkit.methodology_fingerprint
+        );
+    }
     if !report.source.implementation_dirty_paths.is_empty() {
         let _ = writeln!(
             output,
@@ -143,6 +169,40 @@ pub(super) fn render_markdown(report: &BenchmarkReport) -> String {
         environment.cpu_model.as_deref().unwrap_or("unavailable"),
         environment.logical_processors,
         environment.physical_cores
+    );
+    let _ = writeln!(
+        output,
+        "- CPU frequency: `{} MHz`; maximum `{} MHz`; governor `{}`; affinity `{}`",
+        environment
+            .cpu_frequency_mhz
+            .map(|value| value.to_string())
+            .unwrap_or_else(|| "unavailable".to_owned()),
+        environment
+            .cpu_max_frequency_mhz
+            .map(|value| value.to_string())
+            .unwrap_or_else(|| "unavailable".to_owned()),
+        environment.cpu_governor.as_deref().unwrap_or("unavailable"),
+        environment.cpu_affinity.as_deref().unwrap_or("unavailable")
+    );
+    let _ = writeln!(
+        output,
+        "- CPU extensions: `{}`",
+        environment
+            .cpu_extensions
+            .as_deref()
+            .unwrap_or("unavailable")
+    );
+    let _ = writeln!(
+        output,
+        "- System load average: `{}`; kernel: `{}`",
+        environment
+            .system_load_average
+            .as_deref()
+            .unwrap_or("unavailable"),
+        environment
+            .kernel_version
+            .as_deref()
+            .unwrap_or("unavailable")
     );
     let _ = writeln!(
         output,
@@ -248,6 +308,30 @@ pub(super) fn render_markdown(report: &BenchmarkReport) -> String {
     );
     let _ = writeln!(
         output,
+        "- Target CPU: `{}`; RUSTFLAGS source: `{}`; rustup toolchain: `{}`",
+        report.build.target_cpu.as_deref().unwrap_or("unavailable"),
+        report
+            .build
+            .rustflags_source
+            .as_deref()
+            .unwrap_or("unavailable"),
+        report
+            .build
+            .rustup_toolchain
+            .as_deref()
+            .unwrap_or("unavailable")
+    );
+    let _ = writeln!(
+        output,
+        "- Dependency fingerprint: `{}`",
+        report
+            .build
+            .dependency_fingerprint
+            .as_deref()
+            .unwrap_or("unavailable")
+    );
+    let _ = writeln!(
+        output,
         "- Cargo config fingerprint: `{}`",
         report
             .build
@@ -288,6 +372,11 @@ pub(super) fn render_markdown(report: &BenchmarkReport) -> String {
     let _ = writeln!(output, "- Sampling: {}", report.methodology.sample_policy);
     let _ = writeln!(
         output,
+        "- Adaptive sampling: {}",
+        report.methodology.adaptive_sampling_policy
+    );
+    let _ = writeln!(
+        output,
         "- Percentiles: {}",
         report.methodology.percentile_policy
     );
@@ -325,13 +414,29 @@ pub(super) fn render_markdown(report: &BenchmarkReport) -> String {
     );
     let _ = writeln!(
         output,
-        "- Settings: warmup={}, iterations={}, repetitions={}, batch_size={}, seed={}",
+        "- Settings: warmup={}, iterations={}, repetitions={}, batch_size={}, seed={}, max_samples={}, sampling_budget_ms={}, relative_sample_error={:.3}",
         report.execution.settings.warmup_operations,
         report.execution.settings.iterations,
         report.execution.settings.repetitions,
         report.execution.settings.batch_size,
-        report.execution.settings.seed
+        report.execution.settings.seed,
+        report.execution.settings.max_samples,
+        report.execution.settings.sampling_budget_ns / 1_000_000,
+        report.execution.settings.relative_sample_error
     );
+    if !report.execution.checkpoint_order.is_empty() {
+        let _ = writeln!(
+            output,
+            "- Execution order: {}",
+            report.execution.checkpoint_order.join(" -> ")
+        );
+    }
+    if report.execution.order_balanced {
+        let _ = writeln!(
+            output,
+            "- Order-bias mitigation: sequential forward and reverse passes; per-repetition timing observations merged exactly"
+        );
+    }
     if let Some(calibration) = &report.methodology.calibration {
         let _ = writeln!(
             output,
@@ -430,6 +535,25 @@ pub(super) fn render_markdown(report: &BenchmarkReport) -> String {
             );
         }
         let _ = writeln!(output);
+        for metric in &checkpoint.metrics {
+            if let Some(sampling) = &metric.sampling {
+                let _ = writeln!(
+                    output,
+                    "- Adaptive sampling for `{}`: min={}, max={}, taken={}, relative_error={}, target={:.3}, elapsed={}, stop={:?}",
+                    metric.definition.id,
+                    sampling.min_samples,
+                    sampling.max_samples,
+                    sampling.samples_taken,
+                    sampling
+                        .relative_standard_error
+                        .map(|value| format!("{:.3}", value))
+                        .unwrap_or_else(|| "unavailable".to_owned()),
+                    sampling.target_relative_standard_error,
+                    format_duration_ns(sampling.elapsed_ns as f64),
+                    sampling.stop_reason
+                );
+            }
+        }
         for note in &checkpoint.notes {
             let _ = writeln!(output, "- Note: {}", escape_markdown(note));
         }
@@ -561,6 +685,31 @@ pub(super) fn render_markdown(report: &BenchmarkReport) -> String {
     }
 
     let _ = writeln!(output, "## Replay\n");
+    if let Some(reproducibility) = &report.replay.reproducibility {
+        let _ = writeln!(
+            output,
+            "- Replay status: `{}` (original: `{}`)",
+            reproducibility.status.as_str(),
+            reproducibility.original_report
+        );
+        for reason in &reproducibility.reasons {
+            let _ = writeln!(output, "- Replay note: {}", escape_markdown(reason));
+        }
+        for mismatch in &reproducibility.environment_mismatches {
+            let _ = writeln!(
+                output,
+                "- Environment difference: {}",
+                escape_markdown(mismatch)
+            );
+        }
+        for warning in &reproducibility.environment_warnings {
+            let _ = writeln!(
+                output,
+                "- Environment advisory: {}",
+                escape_markdown(warning)
+            );
+        }
+    }
     let _ = writeln!(
         output,
         "Command: `{}`",
@@ -588,6 +737,30 @@ pub(super) fn render_markdown(report: &BenchmarkReport) -> String {
         output,
         "- Implementation fingerprint: `{}` (source clean: {})",
         report.replay.implementation_fingerprint, !report.replay.implementation_dirty
+    );
+    let _ = writeln!(
+        output,
+        "- Definition path: `{}`; workload fingerprint: `{}`",
+        report
+            .replay
+            .definition_path
+            .as_deref()
+            .unwrap_or("unavailable"),
+        report.replay.workload_fingerprint
+    );
+    let _ = writeln!(
+        output,
+        "- Toolkit commit: `{}`; toolkit fingerprint: `{}`",
+        report
+            .replay
+            .toolkit_commit
+            .as_deref()
+            .unwrap_or("unavailable"),
+        report
+            .replay
+            .toolkit_fingerprint
+            .as_deref()
+            .unwrap_or("unavailable")
     );
     let _ = writeln!(
         output,
@@ -621,12 +794,15 @@ pub(super) fn render_markdown(report: &BenchmarkReport) -> String {
     );
     let _ = writeln!(
         output,
-        "- Settings: warmup={}, iterations={}, repetitions={}, batch_size={}, seed={}",
+        "- Settings: warmup={}, iterations={}, repetitions={}, batch_size={}, seed={}, max_samples={}, sampling_budget_ms={}, relative_sample_error={:.3}",
         report.replay.settings.warmup_operations,
         report.replay.settings.iterations,
         report.replay.settings.repetitions,
         report.replay.settings.batch_size,
-        report.replay.settings.seed
+        report.replay.settings.seed,
+        report.replay.settings.max_samples,
+        report.replay.settings.sampling_budget_ns / 1_000_000,
+        report.replay.settings.relative_sample_error
     );
     let _ = writeln!(output);
     output

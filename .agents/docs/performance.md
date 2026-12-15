@@ -27,8 +27,14 @@ and use the Git-aware runner for historical comparisons.
 
 State the operations, parameters, units, logical tick, and execution budget so a
 measurement can be reproduced and compared. Use the shared timing, allocation
-and metric primitives from `boundless-benchmark`; dirty snapshots are invalid
-and must never support official performance claims.
+and metric primitives from `boundless-benchmark`, deriving warm-up, iterations,
+repetitions, adaptive sampling limits and tolerances through `ExternalRequest`
+and `SamplingPlan` rather than hardcoding them. Do not apply adaptive sampling
+to deterministic allocation/memory counts. Pairwise comparisons should use the
+runner's sequential forward/reverse order balancing. Dirty snapshots are
+invalid and must never support official performance claims; true replay
+restores recorded implementation and toolkit commits instead of substituting
+current sources.
 
 ## Hot-path benchmarking
 

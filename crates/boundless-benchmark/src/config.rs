@@ -101,6 +101,14 @@ pub struct BenchmarkConfig {
     pub execution_budget_ns: u64,
     /// Maximum simulated workload duration in nanoseconds.
     pub max_workload_duration_ns: u64,
+    /// Maximum number of adaptive timing samples.
+    pub max_samples: u32,
+    /// Upper bound on adaptive timing sample acquisition time, in nanoseconds.
+    pub sampling_budget_ns: u64,
+    /// Relative standard error target for adaptive timing sampling.
+    pub relative_sample_error: f64,
+    /// Hard per-worker process timeout, in milliseconds.
+    pub process_timeout_ms: u64,
     /// Stable, path safe label identifying the measurement environment.
     pub environment_id: String,
     /// Settings explicitly selected on the command line; these override
@@ -111,11 +119,40 @@ pub struct BenchmarkConfig {
 impl BenchmarkConfig {
     /// Initialize the built-in defaults for the selected measurement profile.
     pub fn for_profile(profile: Profile) -> Self {
-        let (warmup_operations, iterations, repetitions, batch_size, max_duration_s) = match profile
-        {
-            Profile::Smoke => (100, 1_000, 1, 100, 60),
-            Profile::Standard => (1_000, 10_000, 7, 1_000, 3_600),
-            Profile::Extended => (10_000, 100_000, 7, 10_000, 7_200),
+        let (
+            warmup_operations,
+            iterations,
+            repetitions,
+            batch_size,
+            max_samples,
+            sampling_budget_ns,
+            relative_sample_error,
+            process_timeout_ms,
+            max_duration_s,
+        ) = match profile {
+            Profile::Smoke => (100, 1_000, 1, 100, 3, 2_000_000_000, 0.10, 120_000, 60),
+            Profile::Standard => (
+                1_000,
+                10_000,
+                7,
+                1_000,
+                21,
+                15_000_000_000,
+                0.05,
+                600_000,
+                3_600,
+            ),
+            Profile::Extended => (
+                10_000,
+                100_000,
+                7,
+                10_000,
+                31,
+                60_000_000_000,
+                0.03,
+                1_200_000,
+                7_200,
+            ),
         };
         Self {
             profile,
@@ -128,6 +165,10 @@ impl BenchmarkConfig {
             logical_tick_ns: 1_000_000,
             execution_budget_ns: 1_000_000,
             max_workload_duration_ns: max_duration_s * 1_000_000_000,
+            max_samples,
+            sampling_budget_ns,
+            relative_sample_error,
+            process_timeout_ms,
             environment_id: "local-development".to_owned(),
             explicit: BTreeSet::new(),
         }
@@ -173,10 +214,34 @@ impl BenchmarkConfig {
             ("logical_tick_ns", self.logical_tick_ns),
             ("execution_budget_ns", self.execution_budget_ns),
             ("max_workload_duration_ns", self.max_workload_duration_ns),
+            ("max_samples", u64::from(self.max_samples)),
+            ("sampling_budget_ns", self.sampling_budget_ns),
+            ("process_timeout_ms", self.process_timeout_ms),
         ] {
             if value == 0 {
                 return Err(ConfigError::ZeroValue { name });
             }
+        }
+        if self.max_samples < self.repetitions {
+            return Err(ConfigError::InvalidSamplePlan(format!(
+                "max_samples ({}) must not be smaller than repetitions ({})",
+                self.max_samples, self.repetitions
+            )));
+        }
+        if !self.relative_sample_error.is_finite()
+            || self.relative_sample_error <= 0.0
+            || self.relative_sample_error >= 1.0
+        {
+            return Err(ConfigError::InvalidSamplePlan(format!(
+                "relative_sample_error must be in (0, 1), got {}",
+                self.relative_sample_error
+            )));
+        }
+        if self.sampling_budget_ns > self.process_timeout_ms.saturating_mul(1_000_000) {
+            return Err(ConfigError::InvalidSamplePlan(format!(
+                "sampling budget {} ns exceeds the {} ms process timeout",
+                self.sampling_budget_ns, self.process_timeout_ms
+            )));
         }
         if self.max_workload_duration_ns < self.logical_tick_ns {
             return Err(ConfigError::MaxDurationTooSmall);
@@ -233,6 +298,9 @@ pub enum ConfigError {
     #[error("maximum workload duration must not be shorter than one logical tick")]
     /// The workload duration limit is shorter than one logical tick.
     MaxDurationTooSmall,
+    #[error("invalid adaptive sampling plan: {0}")]
+    /// Adaptive sampling counts, budget or target are inconsistent.
+    InvalidSamplePlan(String),
     #[error("invalid {kind} identifier: {value:?}")]
     /// An identifier contains disallowed characters or has an invalid length.
     InvalidIdentifier {
@@ -263,6 +331,10 @@ struct ProfileFile {
     logical_tick_ns: Option<u64>,
     execution_budget_ns: Option<u64>,
     max_workload_duration_ns: Option<u64>,
+    max_samples: Option<u32>,
+    sampling_budget_ns: Option<u64>,
+    relative_sample_error: Option<f64>,
+    process_timeout_ms: Option<u64>,
 }
 
 impl ProfileFile {
@@ -287,6 +359,18 @@ impl ProfileFile {
         }
         if let Some(value) = self.max_workload_duration_ns {
             config.max_workload_duration_ns = value;
+        }
+        if let Some(value) = self.max_samples {
+            config.max_samples = value;
+        }
+        if let Some(value) = self.sampling_budget_ns {
+            config.sampling_budget_ns = value;
+        }
+        if let Some(value) = self.relative_sample_error {
+            config.relative_sample_error = value;
+        }
+        if let Some(value) = self.process_timeout_ms {
+            config.process_timeout_ms = value;
         }
     }
 }

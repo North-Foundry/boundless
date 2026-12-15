@@ -115,6 +115,8 @@ pub fn build_compatibility_issue(
             }
             if baseline.rustflags != candidate.rustflags
                 || baseline.target_features != candidate.target_features
+                || baseline.target_cpu != candidate.target_cpu
+                || baseline.rustflags_source != candidate.rustflags_source
             {
                 return Some("compiler flags differ".to_owned());
             }

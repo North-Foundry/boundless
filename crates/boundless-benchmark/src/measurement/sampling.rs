@@ -36,6 +36,12 @@ pub enum SamplingError {
         /// Requested number of samples.
         u64,
     ),
+    #[error("invalid adaptive sampling plan: {0}")]
+    /// Adaptive sample counts, budget or target are inconsistent.
+    InvalidAdaptivePlan(
+        /// Description of the invalid plan.
+        String,
+    ),
 }
 
 /// Error returned by fallible sampling helpers.

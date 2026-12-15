@@ -2,6 +2,7 @@ use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
 use super::definition::{MetricAggregation, MetricDefinition};
+use crate::measurement::AdaptiveSamplingRecord;
 
 /// Statistical summary computed from one or more finite observations.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -181,6 +182,13 @@ pub struct MetricValue {
     pub definition: MetricDefinition,
     /// Statistics of the observed values in the declared unit.
     pub summary: MetricSummary,
+    /// Adaptive sampling evidence for timing metrics, when collected.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sampling: Option<AdaptiveSamplingRecord>,
+    /// Raw per-repetition observations used to build the summary. Kept for
+    /// exact merging of order-balanced comparison passes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub observations: Option<Vec<f64>>,
 }
 
 impl MetricValue {
@@ -189,6 +197,8 @@ impl MetricValue {
         let value = Self {
             definition,
             summary,
+            sampling: None,
+            observations: None,
         };
         value.validate()?;
         Ok(value)
@@ -200,19 +210,73 @@ impl MetricValue {
         samples: &[f64],
     ) -> Result<Self, MetricError> {
         let summary = MetricSummary::from_samples(samples, definition.comparability.aggregation)?;
-        Self::new(definition, summary)
+        Ok(Self::new(definition, summary)?.with_observations(samples.to_vec()))
     }
 
     /// Build a deterministic single-value observation.
     pub fn from_value(definition: MetricDefinition, value: f64) -> Result<Self, MetricError> {
         let summary = MetricSummary::from_value(value)?;
-        Self::new(definition, summary)
+        Ok(Self::new(definition, summary)?.with_observations(vec![value]))
+    }
+
+    /// Attach raw observations that produced the summary.
+    pub fn with_observations(mut self, observations: Vec<f64>) -> Self {
+        self.observations = Some(observations);
+        self
+    }
+
+    /// Attach evidence describing how timing observations were acquired.
+    pub fn with_sampling(mut self, sampling: AdaptiveSamplingRecord) -> Self {
+        self.sampling = Some(sampling);
+        self
     }
 
     /// Validate definition and summary.
     pub fn validate(&self) -> Result<(), MetricError> {
         self.definition.validate()?;
-        self.summary.validate()
+        self.summary.validate()?;
+        if let Some(sampling) = &self.sampling {
+            if u64::from(sampling.samples_taken) != self.summary.sample_count {
+                return Err(MetricError::InvalidSamplingEvidence(
+                    "adaptive sample count differs from the summary sample count".to_owned(),
+                ));
+            }
+            if sampling.min_samples == 0
+                || sampling.max_samples < sampling.min_samples
+                || sampling.samples_taken == 0
+                || sampling.samples_taken > sampling.max_samples
+            {
+                return Err(MetricError::InvalidSamplingEvidence(
+                    "adaptive sample counts are inconsistent".to_owned(),
+                ));
+            }
+        }
+        if let Some(observations) = &self.observations
+            && (observations.is_empty()
+                || observations.len() as u64 != self.summary.sample_count
+                || observations.iter().any(|value| !value.is_finite()))
+        {
+            return Err(MetricError::InvalidObservations);
+        }
+        Ok(())
+    }
+
+    /// Return the relative standard error of the sample mean, if defined.
+    pub fn relative_standard_error(&self) -> Option<f64> {
+        if self.summary.sample_count < 2 {
+            return None;
+        }
+        let mean = self.summary.mean;
+        let standard_error = self.summary.standard_error();
+        if mean == 0.0 {
+            Some(if standard_error == 0.0 {
+                0.0
+            } else {
+                f64::INFINITY
+            })
+        } else {
+            Some(standard_error / mean.abs())
+        }
     }
 }
 
@@ -276,4 +340,13 @@ pub enum MetricError {
     /// The sample count is too small for the requested percentile.
     #[error("P{0} requires more observations than were supplied")]
     UnavailablePercentile(f64),
+    /// Adaptive sampling evidence is inconsistent with the summarized samples.
+    #[error("invalid sampling evidence: {0}")]
+    InvalidSamplingEvidence(
+        /// Description of the inconsistency.
+        String,
+    ),
+    /// Raw observations are missing, nonfinite, or inconsistent with the summary.
+    #[error("metric observations are inconsistent with the summary sample count")]
+    InvalidObservations,
 }

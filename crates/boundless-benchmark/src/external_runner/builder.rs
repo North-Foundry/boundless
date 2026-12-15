@@ -36,6 +36,10 @@ enum CachedBuild {
 pub(super) struct ExternalBuildManager {
     repository_root: PathBuf,
     toolkit_path: PathBuf,
+    lockfile_source: Option<PathBuf>,
+    subject_features: Vec<String>,
+    toolkit_features: Vec<String>,
+    target: Option<String>,
     pub(super) env_overrides: Vec<(String, String)>,
     bin_directory: Option<PathBuf>,
     target_directory: Option<PathBuf>,
@@ -44,10 +48,22 @@ pub(super) struct ExternalBuildManager {
 }
 
 impl ExternalBuildManager {
-    pub(super) fn new(repository_root: &Path, env_overrides: Vec<(String, String)>) -> Self {
+    pub(super) fn new(
+        repository_root: &Path,
+        toolkit_path: PathBuf,
+        lockfile_source: Option<PathBuf>,
+        subject_features: Vec<String>,
+        toolkit_features: Vec<String>,
+        target: Option<String>,
+        env_overrides: Vec<(String, String)>,
+    ) -> Self {
         Self {
             repository_root: repository_root.to_path_buf(),
-            toolkit_path: PathBuf::from(env!("CARGO_MANIFEST_DIR")),
+            toolkit_path,
+            lockfile_source,
+            subject_features,
+            toolkit_features,
+            target,
             env_overrides,
             bin_directory: None,
             target_directory: None,
@@ -76,11 +92,15 @@ impl ExternalBuildManager {
             commit.to_owned()
         };
         let key = format!(
-            "{source_identity}|{}|{implementation_fingerprint}|{}|{}|{:?}",
+            "{source_identity}|{}|{implementation_fingerprint}|{}|{}|{}|{:?}|{:?}|{:?}|{:?}",
             definition.crate_name,
             definition.benchmark_id,
             env!("CARGO_PKG_VERSION"),
-            self.env_overrides
+            self.toolkit_path.display(),
+            self.subject_features,
+            self.toolkit_features,
+            self.target,
+            self.env_overrides,
         );
         if let Some(cached) = self.cache.get(&key) {
             return match cached {
@@ -194,7 +214,13 @@ impl ExternalBuildManager {
                 None,
             );
         }
-        let manifest = harness_manifest(&definition.crate_name, &subject_crate, &self.toolkit_path);
+        let manifest = harness_manifest(
+            &definition.crate_name,
+            &subject_crate,
+            &self.toolkit_path,
+            &self.subject_features,
+            &self.toolkit_features,
+        );
         if let Err(error) = fs::write(harness.join("Cargo.toml"), manifest) {
             self.cleanup_workspace(worktree, &container);
             return ExternalBuildOutcome::Failed(
@@ -202,16 +228,43 @@ impl ExternalBuildManager {
                 None,
             );
         }
+        // Configure Cargo explicitly from the checked-out repository so local
+        // configuration actually participates in both normal and replay builds.
+        for relative in [".cargo/config.toml", ".cargo/config"] {
+            let source = subject_root.join(relative);
+            if source.is_file() {
+                let destination = container.join(relative);
+                if let Some(parent) = destination.parent() {
+                    let _ = fs::create_dir_all(parent);
+                }
+                if let Err(error) = fs::copy(&source, &destination) {
+                    self.cleanup_workspace(worktree, &container);
+                    return ExternalBuildOutcome::Failed(
+                        format!("cannot stage Cargo configuration: {error}"),
+                        None,
+                    );
+                }
+                break;
+            }
+        }
         // Seed the isolated harness with the repository lockfile so offline
         // resolution reuses already pinned dependency versions, including
         // versions that the registry index has marked yanked since the lock
         // was created. Cargo may update the root package entry without
         // selecting a different dependency version.
-        let repository_lock = if self.repository_root.join("Cargo.lock").is_file() {
-            self.repository_root.join("Cargo.lock")
-        } else {
-            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../Cargo.lock")
-        };
+        let repository_lock = self
+            .lockfile_source
+            .clone()
+            .filter(|path| path.is_file())
+            .or_else(|| {
+                let worktree_lock = subject_root.join("Cargo.lock");
+                worktree_lock.is_file().then_some(worktree_lock)
+            })
+            .or_else(|| {
+                let current = self.repository_root.join("Cargo.lock");
+                current.is_file().then_some(current)
+            })
+            .unwrap_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../../Cargo.lock"));
         if repository_lock.is_file()
             && let Err(error) = fs::copy(&repository_lock, harness.join("Cargo.lock"))
         {
@@ -241,6 +294,11 @@ impl ExternalBuildManager {
             .arg(harness.join("Cargo.toml"))
             .arg("--target-dir")
             .arg(&target_directory)
+            .current_dir(&harness);
+        if let Some(target) = &self.target {
+            command.arg("--target").arg(target);
+        }
+        command
             .args(["--message-format=json-render-diagnostics"])
             .stdin(Stdio::null());
         apply_env(&mut command, &self.env_overrides);
@@ -320,28 +378,42 @@ impl ExternalBuildManager {
         let build_duration_ns = duration_ns(start.elapsed());
         let harness_lock = harness.join("Cargo.lock");
         let subject_lock = subject_root.join("Cargo.lock");
-        let mut metadata = BuildMetadata::collect_current_with_env(
-            &subject_root,
-            &subject_root,
-            &self.env_overrides,
-        );
+        let mut metadata =
+            BuildMetadata::collect_current_with_env(&container, &subject_root, &self.env_overrides);
         metadata.cargo_profile = "release".to_owned();
+        metadata.apply_release_profile_defaults(&container, &subject_root, &self.env_overrides);
+        metadata.target_triple = self.target.clone().or_else(|| metadata.rustc_host.clone());
+        if let Some(target) = metadata.target_triple.clone()
+            && let Some(cfg) = rustc_target_cfg(&target, &self.env_overrides)
+        {
+            metadata.apply_rustc_target_cfg(&cfg);
+        }
         if let Some(profile) = profile {
             metadata.apply_cargo_artifact_profile(&profile);
         }
         metadata.features = final_features;
         metadata.lockfile_fingerprint =
-            file_fingerprint(&harness_lock).or_else(|| file_fingerprint(&subject_lock));
-        metadata.build_command = vec![
+            file_fingerprint(&subject_lock).or_else(|| file_fingerprint(&harness_lock));
+        metadata.dependency_fingerprint =
+            dependency_fingerprint(&harness, &harness_lock, &self.env_overrides);
+        let mut build_command = vec![
             "cargo".to_owned(),
             "build".to_owned(),
             "--release".to_owned(),
             "--offline".to_owned(),
-            "--message-format=json-render-diagnostics".to_owned(),
         ];
+        if let Some(target) = &self.target {
+            build_command.push("--target".to_owned());
+            build_command.push(target.clone());
+        }
+        build_command.push("--message-format=json-render-diagnostics".to_owned());
+        metadata.build_command = build_command;
         let mut details = BTreeMap::new();
         if let Some(fingerprint) = file_fingerprint(&subject_lock) {
             details.insert("subject_lockfile_fingerprint".to_owned(), fingerprint);
+        }
+        if let Some(fingerprint) = file_fingerprint(&harness_lock) {
+            details.insert("harness_lockfile_fingerprint".to_owned(), fingerprint);
         }
         details.insert(
             "benchmark_implementation_fingerprint".to_owned(),
@@ -350,6 +422,16 @@ impl ExternalBuildManager {
                 .unwrap_or_else(|_| "unavailable".to_owned()),
         );
         details.insert("toolkit_path".to_owned(), display_path(&self.toolkit_path));
+        if let Some(config) = [".cargo/config.toml", ".cargo/config"]
+            .into_iter()
+            .map(|relative| container.join(relative))
+            .find(|path| path.is_file())
+        {
+            details.insert(
+                "cargo_config_fingerprint".to_owned(),
+                file_fingerprint(&config).unwrap_or_else(|| "unavailable".to_owned()),
+            );
+        }
         self.cleanup_workspace(worktree, &container);
         let _ = repository;
         ExternalBuildOutcome::Ready(Box::new(ExternalBuild {
@@ -427,7 +509,17 @@ fn implementation_fingerprint_safe(definition: &BlbDefinition) -> String {
         .unwrap_or_else(|_| definition.fingerprint.clone())
 }
 
-fn harness_manifest(crate_name: &str, subject_crate: &Path, toolkit_path: &Path) -> String {
+fn harness_manifest(
+    crate_name: &str,
+    subject_crate: &Path,
+    toolkit_path: &Path,
+    subject_features: &[String],
+    toolkit_features: &[String],
+) -> String {
+    let subject_dependency =
+        dependency_spec(&toml_string(&display_path(subject_crate)), subject_features);
+    let toolkit_dependency =
+        dependency_spec(&toml_string(&display_path(toolkit_path)), toolkit_features);
     format!(
         r#"[package]
 name = "boundless-benchmark-harness"
@@ -442,15 +534,26 @@ name = "boundless-benchmark-harness"
 path = "src/main.rs"
 
 [dependencies]
-"{crate_name}" = {{ path = "{subject}" }}
-"boundless-benchmark" = {{ path = "{toolkit}", default-features = false }}
+"{crate_name}" = {{ {subject_dependency} }}
+"boundless-benchmark" = {{ {toolkit_dependency}, default-features = false }}
 serde = {{ version = "1", features = ["derive"] }}
 serde_json = "1"
 "#,
         crate_name = crate_name.replace('"', "\\\""),
-        subject = toml_string(&display_path(subject_crate)),
-        toolkit = toml_string(&display_path(toolkit_path)),
     )
+}
+
+fn dependency_spec(path_literal: &str, features: &[String]) -> String {
+    if features.is_empty() {
+        format!("path = \"{path_literal}\"")
+    } else {
+        let features = features
+            .iter()
+            .map(|feature| format!("\"{}\"", feature.replace('"', "\\\"")))
+            .collect::<Vec<_>>()
+            .join(", ");
+        format!("path = \"{path_literal}\", features = [{features}]")
+    }
 }
 
 fn toml_string(value: &str) -> String {
@@ -546,5 +649,62 @@ impl DiagnosticsExt for Option<String> {
 
 fn file_fingerprint(path: &Path) -> Option<String> {
     let bytes = fs::read(path).ok()?;
+    Some(format!("{:016x}", fnv1a(&bytes)))
+}
+
+fn rustc_target_cfg(target: &str, env_overrides: &[(String, String)]) -> Option<String> {
+    let mut command = Command::new("rustc");
+    command.args(["--print", "cfg", "--target", target]);
+    apply_env(&mut command, env_overrides);
+    let output = command.output().ok()?;
+    output
+        .status
+        .success()
+        .then(|| String::from_utf8_lossy(&output.stdout).into_owned())
+}
+
+fn dependency_fingerprint(
+    harness: &Path,
+    lockfile: &Path,
+    env_overrides: &[(String, String)],
+) -> Option<String> {
+    let mut bytes = fs::read(lockfile).ok()?;
+    let mut command = Command::new("cargo");
+    command
+        .args([
+            "metadata",
+            "--format-version",
+            "1",
+            "--offline",
+            "--locked",
+            "--manifest-path",
+        ])
+        .arg(harness.join("Cargo.toml"))
+        .current_dir(harness)
+        .stdin(Stdio::null());
+    apply_env(&mut command, env_overrides);
+    if let Ok(output) = command.output()
+        && output.status.success()
+        && let Ok(document) = serde_json::from_slice::<serde_json::Value>(&output.stdout)
+        && let Some(packages) = document
+            .get("packages")
+            .and_then(serde_json::Value::as_array)
+    {
+        let mut identities: Vec<String> = packages
+            .iter()
+            .filter_map(|package| {
+                let name = package.get("name")?.as_str()?;
+                let version = package.get("version")?.as_str()?;
+                let source = package
+                    .get("source")
+                    .and_then(serde_json::Value::as_str)
+                    .unwrap_or("local");
+                Some(format!("{name}@{version}:{source}"))
+            })
+            .collect();
+        identities.sort();
+        identities.dedup();
+        bytes.extend_from_slice(identities.join("\n").as_bytes());
+    }
     Some(format!("{:016x}", fnv1a(&bytes)))
 }

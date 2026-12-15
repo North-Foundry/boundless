@@ -24,6 +24,16 @@ fn definition(
     .expect("definition")
 }
 
+fn deterministic_definition(
+    id: &str,
+    unit: MetricUnit,
+    direction: MetricDirection,
+) -> MetricDefinition {
+    let mut definition = definition(id, unit, direction, MetricTolerance::exact());
+    definition.comparability.reliability = MetricReliability::Deterministic;
+    definition
+}
+
 #[test]
 fn summarizes_and_gates_percentiles_from_the_available_samples() {
     let samples: Vec<f64> = (1..=100).map(f64::from).collect();
@@ -56,23 +66,18 @@ fn converts_time_units_and_rejects_cross_family_conversion() {
 
 #[test]
 fn classifies_directions_tolerances_and_zero_baselines() {
-    let exact = definition(
-        "allocs",
-        MetricUnit::Count,
-        MetricDirection::LowerIsBetter,
-        MetricTolerance::exact(),
-    );
+    let exact =
+        deterministic_definition("allocs", MetricUnit::Count, MetricDirection::LowerIsBetter);
     let baseline = MetricValue::from_value(exact.clone(), 0.0).expect("baseline");
     let candidate = MetricValue::from_value(exact.clone(), 1.0).expect("candidate");
     let comparison = compare_metric_values(Some(&baseline), Some(&candidate));
     assert_eq!(comparison.status, MetricStatus::Regressed);
     assert_eq!(comparison.percent_difference, None);
 
-    let throughput = definition(
+    let throughput = deterministic_definition(
         "throughput",
         MetricUnit::OperationsPerSecond,
         MetricDirection::HigherIsBetter,
-        MetricTolerance::exact(),
     );
     let baseline = MetricValue::from_value(throughput.clone(), 100.0).expect("baseline");
     let candidate = MetricValue::from_value(throughput, 120.0).expect("candidate");
@@ -81,12 +86,8 @@ fn classifies_directions_tolerances_and_zero_baselines() {
         MetricStatus::Improved
     );
 
-    let neutral = definition(
-        "operations",
-        MetricUnit::Count,
-        MetricDirection::Neutral,
-        MetricTolerance::exact(),
-    );
+    let neutral =
+        deterministic_definition("operations", MetricUnit::Count, MetricDirection::Neutral);
     let baseline = MetricValue::from_value(neutral.clone(), 10.0).expect("baseline");
     let candidate = MetricValue::from_value(neutral, 12.0).expect("candidate");
     assert_eq!(
@@ -127,4 +128,69 @@ fn statistical_variation_can_make_a_difference_inconclusive() {
         MetricValue::from_samples(latency, &[120.0, 80.0, 130.0, 90.0]).expect("candidate");
     let comparison = compare_metric_values(Some(&baseline), Some(&candidate));
     assert_eq!(comparison.status, MetricStatus::Inconclusive);
+}
+
+#[test]
+fn sparse_or_noisy_timing_evidence_is_inconclusive_while_deterministic_metrics_compare() {
+    let latency = definition(
+        "sparse_latency",
+        MetricUnit::Nanoseconds,
+        MetricDirection::LowerIsBetter,
+        MetricTolerance::noisy(0.05),
+    );
+    let baseline = MetricValue::from_value(latency.clone(), 100.0).expect("baseline");
+    let candidate = MetricValue::from_value(latency.clone(), 10.0).expect("candidate");
+    let comparison = compare_metric_values(Some(&baseline), Some(&candidate));
+    assert_eq!(comparison.status, MetricStatus::Inconclusive);
+    assert!(
+        comparison
+            .explanation
+            .as_deref()
+            .is_some_and(|text| text.contains("observation"))
+    );
+
+    let noisy_baseline =
+        MetricValue::from_samples(latency.clone(), &[60.0, 100.0, 140.0, 80.0, 100.0])
+            .expect("baseline");
+    let noisy_candidate =
+        MetricValue::from_samples(latency, &[6.0, 10.0, 14.0, 8.0, 10.0]).expect("candidate");
+    let comparison = compare_metric_values(Some(&noisy_baseline), Some(&noisy_candidate));
+    assert_eq!(comparison.status, MetricStatus::Inconclusive);
+    assert!(
+        comparison
+            .explanation
+            .as_deref()
+            .is_some_and(|text| text.contains("reliability limit"))
+    );
+
+    let deterministic = deterministic_definition(
+        "deterministic_layout",
+        MetricUnit::Bytes,
+        MetricDirection::LowerIsBetter,
+    );
+    let baseline = MetricValue::from_value(deterministic.clone(), 16.0).expect("baseline");
+    let candidate = MetricValue::from_value(deterministic, 8.0).expect("candidate");
+    assert_eq!(
+        compare_metric_values(Some(&baseline), Some(&candidate)).status,
+        MetricStatus::Improved
+    );
+}
+
+#[test]
+fn performance_tolerance_does_not_override_reliability() {
+    let latency = definition(
+        "noisy_latency",
+        MetricUnit::Nanoseconds,
+        MetricDirection::LowerIsBetter,
+        MetricTolerance::noisy(0.50),
+    );
+    let baseline = MetricValue::from_samples(latency.clone(), &[80.0, 100.0, 120.0, 90.0, 110.0])
+        .expect("baseline");
+    let candidate =
+        MetricValue::from_samples(latency, &[70.0, 90.0, 110.0, 80.0, 100.0]).expect("candidate");
+    // Difference is inside the wide performance tolerance, so it is unchanged.
+    assert_eq!(
+        compare_metric_values(Some(&baseline), Some(&candidate)).status,
+        MetricStatus::Unchanged
+    );
 }

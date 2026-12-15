@@ -51,6 +51,27 @@ impl MetricMode {
             Self::Custom => "custom",
         }
     }
+
+    /// Return whether this mode measures elapsed time or a rate derived from it.
+    pub fn is_timing(self) -> bool {
+        matches!(self, Self::Latency | Self::Throughput)
+    }
+
+    /// Return whether this mode is expected to be deterministic under one build.
+    pub fn is_deterministic(self) -> bool {
+        matches!(self, Self::Allocations | Self::Memory | Self::Workload)
+    }
+}
+
+/// Whether repeated observations are expected to vary statistically.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MetricReliability {
+    /// Observations vary; sample count and relative error govern significance.
+    #[default]
+    Statistical,
+    /// Observations are deterministic under a fixed build and environment.
+    Deterministic,
 }
 
 /// Aggregation rule applied to raw observations before comparison.
@@ -268,6 +289,11 @@ impl MetricTolerance {
         }
     }
 
+    /// Central default tolerance for timing and throughput metrics.
+    pub fn default_timing() -> Self {
+        Self::noisy(DEFAULT_TIMING_RELATIVE_TOLERANCE)
+    }
+
     /// Reject negative or nonfinite tolerances.
     pub fn validate(&self) -> Result<(), MetricError> {
         if !self.relative.is_finite()
@@ -287,6 +313,9 @@ impl MetricTolerance {
     }
 }
 
+/// Default relative tolerance for timing and throughput metrics.
+pub const DEFAULT_TIMING_RELATIVE_TOLERANCE: f64 = 0.10;
+
 /// Information required to judge whether two metric observations are
 /// semantically comparable.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -304,6 +333,9 @@ pub struct MetricComparability {
     pub mode: MetricMode,
     /// Rule used to reduce raw observations to a value.
     pub aggregation: MetricAggregation,
+    /// Whether observations are deterministic or statistically variable.
+    #[serde(default)]
+    pub reliability: MetricReliability,
     /// Stable workload parameters that must match for comparison.
     #[serde(default)]
     pub parameters: BTreeMap<String, String>,
@@ -326,8 +358,16 @@ impl MetricComparability {
             methodology_version,
             mode,
             aggregation,
+            reliability: MetricReliability::Statistical,
             parameters: BTreeMap::new(),
         }
+    }
+
+    /// Declare that this metric is deterministic and does not require a
+    /// statistical reliability guard.
+    pub fn deterministic(mut self) -> Self {
+        self.reliability = MetricReliability::Deterministic;
+        self
     }
 
     /// Attach a stable string parameter used to reconstruct the workload.
@@ -356,6 +396,9 @@ impl MetricComparability {
         }
         if self.aggregation != other.aggregation {
             differences.push("sample aggregation differs".to_owned());
+        }
+        if self.reliability != other.reliability {
+            differences.push("metric reliability class differs".to_owned());
         }
         if self.parameters != other.parameters {
             differences.push("workload parameters differ".to_owned());

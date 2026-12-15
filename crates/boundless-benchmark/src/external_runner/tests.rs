@@ -24,6 +24,9 @@ fn sample_request() -> ExternalRequest {
             batch_size: 1,
             seed: 1,
             max_workload_duration_ns: 60_000_000_000,
+            max_samples: 3,
+            sampling_budget_ns: 1_000_000_000,
+            relative_sample_error: 0.05,
         },
         modes: vec![MetricMode::Latency],
     }

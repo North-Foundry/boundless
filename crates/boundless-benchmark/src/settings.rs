@@ -254,8 +254,15 @@ impl From<String> for ParameterValue {
     }
 }
 
+/// Maximum number of adaptive timing samples when a report does not record one.
+pub const DEFAULT_MAX_SAMPLES: u32 = 21;
+/// Default time budget for adaptive timing sampling, in nanoseconds.
+pub const DEFAULT_SAMPLING_BUDGET_NS: u64 = 15_000_000_000;
+/// Default relative standard error target for adaptive timing sampling.
+pub const DEFAULT_RELATIVE_SAMPLE_ERROR: f64 = 0.05;
+
 /// Effective settings passed to a benchmark executable.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct WorkloadSettings {
     /// Duration of one logical interpolation tick in nanoseconds.
@@ -274,6 +281,15 @@ pub struct WorkloadSettings {
     pub seed: u64,
     /// Upper bound on simulated workload duration in nanoseconds.
     pub max_workload_duration_ns: u64,
+    /// Maximum number of timing samples the adaptive sampler may acquire.
+    #[serde(default = "default_max_samples")]
+    pub max_samples: u32,
+    /// Upper bound on elapsed time spent acquiring timing samples.
+    #[serde(default = "default_sampling_budget_ns")]
+    pub sampling_budget_ns: u64,
+    /// Relative standard error at which adaptive sampling may stop early.
+    #[serde(default = "default_relative_sample_error")]
+    pub relative_sample_error: f64,
 }
 
 impl WorkloadSettings {
@@ -292,7 +308,8 @@ impl WorkloadSettings {
         self.warmup_operations.saturating_add(self.iterations)
     }
 
-    /// Require positive counts and durations for measurement; warm-up may be zero.
+    /// Require positive counts and durations, a valid adaptive sample range,
+    /// and a finite relative-error target. Warm-up may be zero.
     pub fn validate(&self) -> Result<(), SettingsError> {
         for (name, value) in [
             ("iterations", self.iterations),
@@ -308,8 +325,35 @@ impl WorkloadSettings {
                 )));
             }
         }
+        if self.max_samples < self.repetitions {
+            return Err(SettingsError::InvalidSettings(format!(
+                "max_samples ({}) must not be smaller than repetitions ({})",
+                self.max_samples, self.repetitions
+            )));
+        }
+        if !self.relative_sample_error.is_finite()
+            || self.relative_sample_error <= 0.0
+            || self.relative_sample_error >= 1.0
+        {
+            return Err(SettingsError::InvalidSettings(format!(
+                "relative_sample_error must be a fraction in (0, 1), got {}",
+                self.relative_sample_error
+            )));
+        }
         Ok(())
     }
+}
+
+fn default_max_samples() -> u32 {
+    DEFAULT_MAX_SAMPLES
+}
+
+fn default_sampling_budget_ns() -> u64 {
+    DEFAULT_SAMPLING_BUDGET_NS
+}
+
+fn default_relative_sample_error() -> f64 {
+    DEFAULT_RELATIVE_SAMPLE_ERROR
 }
 
 fn validate_parameter_name(name: &str) -> Result<(), SettingsError> {
@@ -367,10 +411,16 @@ mod tests {
             batch_size: 1,
             seed: 1,
             max_workload_duration_ns: 1_000_000,
+            max_samples: 3,
+            sampling_budget_ns: 1_000_000,
+            relative_sample_error: 0.05,
         };
         assert!(settings.validate().is_ok());
-        let mut invalid = settings;
+        let mut invalid = settings.clone();
         invalid.iterations = 0;
+        assert!(invalid.validate().is_err());
+        let mut invalid = settings;
+        invalid.max_samples = 0;
         assert!(invalid.validate().is_err());
     }
 }

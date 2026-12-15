@@ -560,11 +560,11 @@ mod tests {
         MetricSummary, MetricTolerance, MetricUnit, MetricValue,
     };
     use crate::report::{
-        ALLOCATION_POLICY, BenchmarkIdentity, BenchmarkReport, COMPARABILITY_POLICY,
-        ComparisonKind, ErrorKind, ExecutionMetadata, MethodologyMetadata, PERCENTILE_POLICY,
-        REPORT_SCHEMA_VERSION, ReplayCheckpoint, ReplayMetadata, ReportCheckpoint,
-        ReportCheckpointStatus, SAMPLE_POLICY, TIMER_POLICY, Validity, compare_checkpoints,
-        replay_command,
+        ADAPTIVE_SAMPLING_POLICY, ALLOCATION_POLICY, BenchmarkIdentity, BenchmarkReport,
+        COMPARABILITY_POLICY, ComparisonKind, ErrorKind, ExecutionMetadata, MethodologyMetadata,
+        PERCENTILE_POLICY, REPORT_SCHEMA_VERSION, ReplayCheckpoint, ReplayMetadata,
+        ReportCheckpoint, ReportCheckpointStatus, SAMPLE_POLICY, TIMER_POLICY, ToolkitMetadata,
+        Validity, compare_checkpoints, replay_command,
     };
     use crate::settings::{BenchmarkParameters, WorkloadSettings};
 
@@ -608,9 +608,13 @@ mod tests {
             panic_strategy: Some("Unwind".to_owned()),
             features: Vec::new(),
             rustflags: None,
+            rustflags_source: None,
+            target_cpu: None,
+            rustup_toolchain: None,
             target_features: Some("sse2".to_owned()),
             cargo_config_fingerprint: None,
             lockfile_fingerprint: Some("lock".to_owned()),
+            dependency_fingerprint: None,
             build_command: Vec::new(),
         };
         let checkpoint = ReportCheckpoint {
@@ -656,6 +660,9 @@ mod tests {
             batch_size: 1,
             seed: 1,
             max_workload_duration_ns: 60_000_000_000,
+            max_samples: 3,
+            sampling_budget_ns: 1_000_000_000,
+            relative_sample_error: 0.05,
         };
         let mut validity = Validity::valid();
         if !valid {
@@ -675,10 +682,13 @@ mod tests {
                 implementation_dirty_paths: Vec::new(),
                 definition_fingerprint: "def".to_owned(),
                 implementation_fingerprint: "impl".to_owned(),
+                workload_fingerprint: "workload".to_owned(),
+                definition_path: None,
                 benchmark_version: 1,
                 implementation_version: 1,
                 methodology_version: MEASUREMENT_METHODOLOGY_VERSION,
             },
+            toolkit: Some(ToolkitMetadata::current()),
             build,
             execution: ExecutionMetadata {
                 started_at: "2026-12-15T10:30:00Z".to_owned(),
@@ -691,6 +701,8 @@ mod tests {
                 modes: vec![MetricMode::Latency],
                 sequential: true,
                 runner_processes: 1,
+                checkpoint_order: vec!["HEAD".to_owned()],
+                order_balanced: false,
             },
             methodology: MethodologyMetadata {
                 toolkit_version: "test".to_owned(),
@@ -702,6 +714,7 @@ mod tests {
                 allocation_policy: ALLOCATION_POLICY.to_owned(),
                 comparability_policy: COMPARABILITY_POLICY.to_owned(),
                 calibration: None,
+                adaptive_sampling_policy: ADAPTIVE_SAMPLING_POLICY.to_owned(),
             },
             checkpoints,
             metric_definitions,
@@ -717,7 +730,11 @@ mod tests {
                     resolved_commit: Some(commit.to_owned()),
                 }],
                 implementation_commit: Some(commit.to_owned()),
+                definition_path: None,
+                toolkit_commit: None,
+                toolkit_fingerprint: None,
                 implementation_fingerprint: "impl".to_owned(),
+                workload_fingerprint: "workload".to_owned(),
                 implementation_dirty: !valid,
                 methodology_version: MEASUREMENT_METHODOLOGY_VERSION,
                 parameters: BenchmarkParameters::new(),

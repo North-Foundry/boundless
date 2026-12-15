@@ -1,4 +1,4 @@
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 
 /**
@@ -17,7 +17,9 @@ fn main() {
     let branch = git(&["rev-parse", "--abbrev-ref", "HEAD"])
         .filter(|branch| branch != "HEAD")
         .unwrap_or_default();
-    let dirty = git(&["status", "--porcelain"]).is_some_and(|status| !status.trim().is_empty());
+    let dirty = git_toolkit(&["status", "--porcelain", "--", "."])
+        .is_some_and(|status| !status.trim().is_empty());
+    let root = git(&["rev-parse", "--show-toplevel"]).unwrap_or_else(|| "unknown".to_owned());
 
     println!("cargo:rustc-env=BOUNDLESS_BENCHMARK_GIT_COMMIT={commit}");
     println!(
@@ -29,6 +31,11 @@ fn main() {
     println!(
         "cargo:rustc-env=BOUNDLESS_BENCHMARK_GIT_KNOWN={}",
         commit != "unknown"
+    );
+    println!("cargo:rustc-env=BOUNDLESS_BENCHMARK_GIT_ROOT={root}");
+    println!(
+        "cargo:rustc-env=BOUNDLESS_BENCHMARK_TOOLKIT_FINGERPRINT={}",
+        toolkit_fingerprint()
     );
     println!(
         "cargo:rustc-env=BOUNDLESS_BENCHMARK_TARGET={}",
@@ -85,6 +92,49 @@ fn main() {
 }
 
 /**
+ * Hash the toolkit manifest, build script and Rust sources so reports can
+ * distinguish toolkits even when they share a package version.
+ */
+fn toolkit_fingerprint() -> String {
+    let Ok(root) = std::env::var("CARGO_MANIFEST_DIR") else {
+        return "unavailable".to_owned();
+    };
+    let root = PathBuf::from(root);
+    let mut hash = 0xcbf2_9ce4_8422_2325_u64;
+    for relative in ["Cargo.toml", "build.rs"] {
+        hash_path(&root.join(relative), &mut hash);
+    }
+    hash_directory(&root.join("src"), &mut hash);
+    format!("{hash:016x}")
+}
+
+fn hash_directory(directory: &Path, hash: &mut u64) {
+    let Ok(entries) = std::fs::read_dir(directory) else {
+        return;
+    };
+    let mut entries: Vec<_> = entries.filter_map(Result::ok).collect();
+    entries.sort_by_key(|entry| entry.file_name());
+    for entry in entries {
+        let path = entry.path();
+        if path.is_dir() {
+            hash_directory(&path, hash);
+        } else if path.extension().and_then(|value| value.to_str()) == Some("rs") {
+            hash_path(&path, hash);
+        }
+    }
+}
+
+fn hash_path(path: &Path, hash: &mut u64) {
+    let Ok(bytes) = std::fs::read(path) else {
+        return;
+    };
+    for byte in bytes {
+        *hash ^= u64::from(byte);
+        *hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
+    }
+}
+
+/**
  * Read a short command identity without failing the build when a tool is absent.
  */
 fn command_output(program: &str, arguments: &[&str]) -> Option<String> {
@@ -112,6 +162,16 @@ fn reread_git_state() {
             println!("cargo:rerun-if-changed={}", path.display());
         }
     }
+    for relative in ["Cargo.toml", "build.rs"] {
+        let path = Path::new(&manifest).join(relative);
+        if path.exists() {
+            println!("cargo:rerun-if-changed={}", path.display());
+        }
+    }
+    println!(
+        "cargo:rerun-if-changed={}",
+        Path::new(&manifest).join("src").display()
+    );
 }
 
 /**
@@ -122,6 +182,24 @@ fn git(arguments: &[&str]) -> Option<String> {
     let output = Command::new("git")
         .args(arguments)
         .current_dir(Path::new(&manifest).join("../.."))
+        .output()
+        .ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    let text = String::from_utf8(output.stdout).ok()?;
+    let trimmed = text.trim();
+    (!trimmed.is_empty()).then(|| trimmed.to_owned())
+}
+
+/**
+ * Run one Git query limited to this toolkit crate's working tree.
+ */
+fn git_toolkit(arguments: &[&str]) -> Option<String> {
+    let manifest = std::env::var("CARGO_MANIFEST_DIR").ok()?;
+    let output = Command::new("git")
+        .args(arguments)
+        .current_dir(manifest)
         .output()
         .ok()?;
     if !output.status.success() {

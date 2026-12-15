@@ -13,8 +13,10 @@ instrumentation is linked into CNC production code.
 - Decentralized workloads and histories: each crate owns
   `benches/performance/<name>/<name>.rs`, `<name>.blb`, and `logs/`.
 - Git-aware execution: selected subject revisions are checked out into
-  detached temporary worktrees and the current crate benchmark implementation
-  is compiled against each one. The caller's checkout is never modified.
+  detached temporary worktrees and compiled against the selected workload and
+  toolkit. Normal runs use the current checkout; true replay restores the
+  original benchmark implementation and toolkit commits. The caller's checkout
+  is never modified.
 - One structured `BenchmarkReport` is validated and serialized as JSON and
   rendered as deterministic Markdown. Dirty or incomplete runs get
   `.invalid.md`/`.invalid.json` names and never become official baselines.
@@ -47,7 +49,10 @@ cargo run --release -p boundless-benchmark -- replay <report-json-or-md-path>
 `compare --from/--to` accepts checkpoint names, `first`, `last`, `HEAD`,
 `WORKTREE`, and arbitrary Git references. `--json`, `--output`, `--markdown`,
 `--no-save`, `--profile`, `--config`, `--filter`, `--mode`, `--timeout-ms`,
-`--environment` and `--policy` are supported.
+`--iterations`, `--repetitions`, `--warmup`, `--batch-size`, `--max-samples`,
+`--sampling-budget-ms`, `--relative-sample-error`, `--environment` and
+`--policy` are supported. Pairwise comparisons run forward and reverse passes
+sequentially and merge raw per-repetition observations exactly.
 
 Exit codes: `0` success/valid, `2` usage/configuration error, `3` execution,
 build, correctness, timeout or crash failure, `4` strict blocking regression,
@@ -84,24 +89,28 @@ baselines. `history` and `baseline show` expose first/last official,
 commit-associated, compatible and invalid entries.
 
 Reports contain source/build/execution metadata, effective Cargo profile facts,
-metric definitions/values, tolerances, comparisons, errors and replay metadata.
-Dirty source snapshots are marked invalid automatically.
+toolkit provenance, adaptive sampling evidence, metric definitions/values,
+tolerances, comparisons, errors and replay metadata. Dirty source snapshots are
+marked invalid automatically.
 
 ## Replay
 
 `replay <report>` loads structured JSON (or the companion JSON for a `.md`
-path), resolves the original full commits, restores settings/parameters and
-attempts matching toolchain/`RUSTFLAGS`/profile restoration. It reports one of
-`configuration_restored`, `environment_differs`, `partially_restored`, or
-`not_reproducible`; it refuses to substitute an unavailable toolchain or
-changed implementation unless explicitly allowed by
-`--allow-current-toolchain`/`--allow-changed-implementation`.
+path), resolves the original subject, implementation and toolkit commits, and
+materializes the original implementation and toolkit in detached temporary Git
+worktrees. It verifies definition/workload/implementation fingerprints, restores
+settings, parameters, features, target, `RUSTFLAGS` and profile settings, and
+reports one of `configuration_restored`, `environment_differs`,
+`partially_restored`, or `not_reproducible`. A missing commit or changed source
+produces a structured refusal and exit 6; the current implementation is never
+substituted silently.
 
 ## Limitations
 
 Benchmarks are not hard real-time certification. Process startup and compile
 time are excluded from internal operation timing; observed maxima are not
 proven worst-case latencies. Historical incompatibilities, unavailable
-toolchains/dependencies, hardware differences and statistical inconclusiveness
-are reported explicitly rather than hidden. See the full documentation at
+toolchains/dependencies, unavailable environment observations, hardware
+differences and statistical inconclusiveness are reported explicitly rather
+than hidden. See the full documentation at
 [.agents/docs/benchmarking.md](../../.agents/docs/benchmarking.md).

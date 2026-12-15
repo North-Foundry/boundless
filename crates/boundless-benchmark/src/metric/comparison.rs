@@ -2,8 +2,13 @@ use std::fmt;
 
 use serde::{Deserialize, Serialize};
 
-use super::definition::{MetricDirection, MetricTolerance, MetricUnit};
+use super::definition::{MetricDirection, MetricReliability, MetricTolerance, MetricUnit};
 use super::summary::{MetricSummary, MetricValue};
+
+/// Minimum timing observations for a change to be classified as significant.
+pub const MIN_TIMING_SAMPLES: u64 = 3;
+/// Maximum relative standard error allowed for a significant timing change.
+pub const MAX_TIMING_RELATIVE_STANDARD_ERROR: f64 = 0.10;
 
 /// Classification of one metric comparison.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -178,6 +183,22 @@ pub fn compare_metric_values(
             explanation: Some("difference is within the configured tolerance".to_owned()),
         };
     }
+    if let Some(reason) = reliability_issue(baseline_value, candidate_value) {
+        return MetricComparison {
+            metric_id,
+            name,
+            unit,
+            direction,
+            baseline: baseline_summary,
+            candidate: candidate_summary,
+            absolute_difference: Some(absolute),
+            percent_difference: percent,
+            tolerance,
+            noise_uncertainty: noise_uncertainty(baseline_value, candidate_value, tolerance),
+            status: MetricStatus::Inconclusive,
+            explanation: Some(reason),
+        };
+    }
     let uncertainty = noise_uncertainty(baseline_value, candidate_value, tolerance);
     if let Some(uncertainty) = uncertainty
         && absolute.abs() <= uncertainty
@@ -231,6 +252,44 @@ pub fn compare_metric_values(
             _ => None,
         },
     }
+}
+
+/// Judge whether timing evidence is precise enough to support a performance
+/// claim. This is deliberately separate from the performance tolerance: a
+/// large observed difference in a noisy or very small sample remains
+/// inconclusive rather than becoming a regression.
+fn reliability_issue(baseline: &MetricValue, candidate: &MetricValue) -> Option<String> {
+    if baseline.definition.comparability.reliability == MetricReliability::Deterministic
+        || !baseline.definition.comparability.mode.is_timing()
+    {
+        return None;
+    }
+    for (label, value) in [("baseline", baseline), ("candidate", candidate)] {
+        if value.summary.sample_count < MIN_TIMING_SAMPLES {
+            return Some(format!(
+                "{label} has {} observation(s); at least {MIN_TIMING_SAMPLES} are required for a timing comparison",
+                value.summary.sample_count
+            ));
+        }
+        if let Some(record) = &value.sampling
+            && !record.reached_minimum()
+        {
+            return Some(format!(
+                "{label} stopped after {} of {} required adaptive samples ({:?})",
+                record.samples_taken, record.min_samples, record.stop_reason
+            ));
+        }
+        if let Some(error) = value.relative_standard_error()
+            && error > MAX_TIMING_RELATIVE_STANDARD_ERROR
+        {
+            return Some(format!(
+                "{label} relative standard error {:.1}% exceeds the {:.1}% reliability limit",
+                error * 100.0,
+                MAX_TIMING_RELATIVE_STANDARD_ERROR * 100.0
+            ));
+        }
+    }
+    None
 }
 
 fn noise_uncertainty(

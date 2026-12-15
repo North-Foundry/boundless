@@ -94,6 +94,9 @@ pub(crate) fn run_run(parsed: &ParsedArguments, current_dir: &Path) -> Result<i3
         "iterations",
         "repetitions",
         "warmup",
+        "max_samples",
+        "sampling_budget_ms",
+        "relative_sample_error",
         "batch_size",
         "seed",
         "max_duration_ms",
@@ -133,6 +136,9 @@ pub(crate) fn run_run(parsed: &ParsedArguments, current_dir: &Path) -> Result<i3
         env_overrides: Vec::new(),
         replay: None,
         parameters_override: None,
+        settings_override: None,
+        source_override: None,
+        pairwise_override: None,
     };
     let mut outcomes = Vec::new();
     let mut exit_code = EXIT_OK;
@@ -166,6 +172,9 @@ pub(crate) fn run_compare(
         "iterations",
         "repetitions",
         "warmup",
+        "max_samples",
+        "sampling_budget_ms",
+        "relative_sample_error",
         "batch_size",
         "seed",
         "max_duration_ms",
@@ -210,6 +219,9 @@ pub(crate) fn run_compare(
         env_overrides: Vec::new(),
         replay: None,
         parameters_override: None,
+        settings_override: None,
+        source_override: None,
+        pairwise_override: None,
     };
     let mut outcomes = Vec::new();
     let mut exit_code = EXIT_OK;
@@ -383,8 +395,14 @@ pub(crate) fn run_replay(parsed: &ParsedArguments, current_dir: &Path) -> Result
         timeout_ms_override: parsed.number("timeout_ms")?,
         original_command: std::env::args().collect(),
     };
-    let outcome =
-        replay::execute_replay(&options).map_err(|error| CliError::execution(error.to_string()))?;
+    let outcome = replay::execute_replay(&options).map_err(|error| CliError {
+        message: error.to_string(),
+        code: if matches!(error, replay::ReplayError::Io(_)) {
+            crate::cli::EXIT_EXECUTION
+        } else {
+            EXIT_INCOMPATIBLE
+        },
+    })?;
     let reproducibility = &outcome.plan.reproducibility;
     let mut exit_code = if outcome.outcome.is_some() {
         EXIT_OK
@@ -416,6 +434,9 @@ pub(crate) fn run_replay(parsed: &ParsedArguments, current_dir: &Path) -> Result
         for mismatch in &reproducibility.environment_mismatches {
             println!("- Environment difference: {mismatch}");
         }
+        for warning in &reproducibility.environment_warnings {
+            println!("- Environment advisory: {warning}");
+        }
         if let Some(run) = &outcome.outcome {
             println!();
             print!("{}", run.report.render_markdown());
@@ -427,7 +448,7 @@ pub(crate) fn run_replay(parsed: &ParsedArguments, current_dir: &Path) -> Result
         write_extra_outputs(parsed, current_dir, &run.report)?;
         let config = &outcome.plan.run_options.config;
         exit_code = combine_run_exit(EXIT_OK, &run.report, config);
-        if exit_code == EXIT_OK && matches!(reproducibility.status, ReplayStatus::NotReproducible) {
+        if matches!(reproducibility.status, ReplayStatus::NotReproducible) {
             exit_code = EXIT_INCOMPATIBLE;
         }
     }
@@ -508,6 +529,23 @@ fn build_config(parsed: &ParsedArguments, current_dir: &Path) -> Result<Benchmar
         config.warmup_operations = value;
         config.explicit.insert("warmup_operations".to_owned());
     }
+    if let Some(value) = parsed.number("max_samples")? {
+        config.max_samples =
+            u32::try_from(value).map_err(|_| CliError::usage("max_samples is too large"))?;
+        config.explicit.insert("max_samples".to_owned());
+    }
+    if let Some(value) = parsed.number("sampling_budget_ms")? {
+        config.sampling_budget_ns = value
+            .checked_mul(1_000_000)
+            .ok_or_else(|| CliError::usage("sampling_budget_ms overflows"))?;
+        config.explicit.insert("sampling_budget_ns".to_owned());
+    }
+    if let Some(value) = parsed.value("relative_sample_error") {
+        config.relative_sample_error = value.parse::<f64>().map_err(|_| {
+            CliError::usage("--relative-sample-error requires a decimal fraction in (0, 1)")
+        })?;
+        config.explicit.insert("relative_sample_error".to_owned());
+    }
     if let Some(value) = parsed.number("batch_size")? {
         config.batch_size = value;
         config.explicit.insert("batch_size".to_owned());
@@ -549,6 +587,9 @@ fn config_for_saved_report(report: &BenchmarkReport, base: &BenchmarkConfig) -> 
     config.logical_tick_ns = settings.logical_tick_ns;
     config.execution_budget_ns = settings.execution_budget_ns;
     config.max_workload_duration_ns = settings.max_workload_duration_ns;
+    config.max_samples = settings.max_samples;
+    config.sampling_budget_ns = settings.sampling_budget_ns;
+    config.relative_sample_error = settings.relative_sample_error;
     config.environment_id = base.environment_id.clone();
     for key in [
         "warmup_operations",
@@ -559,6 +600,9 @@ fn config_for_saved_report(report: &BenchmarkReport, base: &BenchmarkConfig) -> 
         "logical_tick_ns",
         "execution_budget_ns",
         "max_workload_duration_ns",
+        "max_samples",
+        "sampling_budget_ns",
+        "relative_sample_error",
     ] {
         config.explicit.insert(key.to_owned());
     }

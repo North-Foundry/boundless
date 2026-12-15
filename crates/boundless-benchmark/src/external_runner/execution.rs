@@ -304,6 +304,35 @@ fn interpret_response(
         );
     };
     let benchmark_status = result.status;
+    let mut response_details = result.details;
+    response_details.insert(
+        "response_toolkit_version".to_owned(),
+        response.identity.toolkit_version.clone(),
+    );
+    response_details.insert(
+        "response_toolkit_commit".to_owned(),
+        response
+            .identity
+            .toolkit_commit
+            .clone()
+            .unwrap_or_else(|| "unavailable".to_owned()),
+    );
+    response_details.insert(
+        "response_toolkit_fingerprint".to_owned(),
+        response
+            .identity
+            .toolkit_fingerprint
+            .clone()
+            .unwrap_or_else(|| "unavailable".to_owned()),
+    );
+    response_details.insert(
+        "response_methodology_version".to_owned(),
+        response.identity.methodology_version.to_string(),
+    );
+    response_details.insert(
+        "response_methodology_fingerprint".to_owned(),
+        response.identity.methodology_fingerprint.clone(),
+    );
     if result.status == ResultStatus::Failed {
         let mut checkpoint = failed_checkpoint(
             target,
@@ -324,7 +353,7 @@ fn interpret_response(
         checkpoint.benchmark_status = Some(ResultStatus::Failed);
         checkpoint.metrics = result.metrics;
         checkpoint.notes = result.notes;
-        checkpoint.details = result.details;
+        checkpoint.details = response_details;
         checkpoint.calibration = Some(response.calibration);
         return checkpoint;
     }
@@ -344,7 +373,7 @@ fn interpret_response(
         process_exit_code: exit_code,
         metrics: result.metrics,
         notes: result.notes,
-        details: result.details,
+        details: response_details,
         error: None,
     }
 }

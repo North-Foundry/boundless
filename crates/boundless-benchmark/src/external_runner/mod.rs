@@ -16,22 +16,25 @@ use crate::blb::{BlbDefinition, BlbMeasurement};
 use crate::config::{BenchmarkConfig, Profile};
 use crate::environment::Environment;
 use crate::external::{
-    EXTERNAL_PROTOCOL_VERSION, ExternalRequest, MEASUREMENT_METHODOLOGY_VERSION,
+    EXTERNAL_PROTOCOL_VERSION, ExternalRequest, MEASUREMENT_METHODOLOGY_VERSION, ResultStatus,
 };
 use crate::git::{GitError, GitRepository};
 use crate::history::{self, WrittenReport};
+use crate::measurement::{AdaptiveSamplingRecord, AdaptiveStopReason, relative_standard_error};
 use crate::metadata::{
     BuildMetadata, SourceMetadata, display_path, normalize_environment, source_status,
 };
-use crate::metric::MetricMode;
+use crate::metric::{MetricAggregation, MetricMode, MetricReliability, MetricSummary, MetricValue};
 use crate::report::{
-    ALLOCATION_POLICY, BenchmarkIdentity, BenchmarkReport, COMPARABILITY_POLICY, ComparisonKind,
-    ErrorKind, ExecutionMetadata, MethodologyMetadata, PERCENTILE_POLICY, REPORT_SCHEMA_VERSION,
+    ADAPTIVE_SAMPLING_POLICY, ALLOCATION_POLICY, BenchmarkIdentity, BenchmarkReport,
+    COMPARABILITY_POLICY, CheckpointError, ComparisonKind, ErrorKind, ExecutionMetadata,
+    MethodologyMetadata, PERCENTILE_POLICY, RELIABILITY_POLICY, REPORT_SCHEMA_VERSION,
     ReplayCheckpoint, ReplayMetadata, ReplayReproducibility, ReportCheckpoint,
-    ReportCheckpointStatus, ReportComparison, ReportError, SAMPLE_POLICY, TIMER_POLICY, Validity,
-    compare_checkpoints, replay_command, report_id,
+    ReportCheckpointStatus, ReportComparison, ReportError, SAMPLE_POLICY, TIMER_POLICY,
+    ToolkitMetadata, Validity, compare_checkpoints, replay_command, report_id,
 };
 use crate::revision::format_utc;
+use crate::settings::WorkloadSettings;
 
 mod builder;
 mod execution;
@@ -93,6 +96,56 @@ pub struct BlbRunOptions {
     pub replay: Option<ReplayReproducibility>,
     /// Optional replacement for the definition's workload parameters.
     pub parameters_override: Option<crate::settings::BenchmarkParameters>,
+    /// Optional exact replacement for the effective workload settings.
+    pub settings_override: Option<WorkloadSettings>,
+    /// Optional historical source snapshot prepared for a replay.
+    pub source_override: Option<BenchmarkSource>,
+    /// Force pairwise comparison semantics (including order-balanced passes)
+    /// when replay restores a recorded comparison by immutable commit IDs.
+    pub pairwise_override: Option<bool>,
+}
+
+/// Source snapshot used to compile a crate-owned benchmark.
+///
+/// Normal runs use the current checkout. Replay builds a snapshot from
+/// temporary Git worktrees containing the original benchmark implementation
+/// and measurement toolkit.
+#[derive(Clone, Debug)]
+pub struct BenchmarkSource {
+    /// Parsed benchmark definition from the source snapshot.
+    pub definition: BlbDefinition,
+    /// Rust benchmark source text from the source snapshot.
+    pub implementation_source: String,
+    /// Fingerprint recorded for the benchmark implementation.
+    pub implementation_fingerprint: String,
+    /// Toolkit-independent fingerprint of the definition and workload source.
+    pub workload_fingerprint: String,
+    /// Commit of the implementation repository.
+    pub implementation_commit: Option<String>,
+    /// Reference or description of the implementation snapshot.
+    pub implementation_ref: Option<String>,
+    /// Repository containing the benchmark implementation.
+    pub implementation_repository_root: PathBuf,
+    /// Display path of the benchmark implementation recorded in reports.
+    pub implementation_path_display: String,
+    /// Whether the implementation snapshot contains uncommitted source.
+    pub implementation_dirty: bool,
+    /// Paths contributing to implementation dirtiness.
+    pub implementation_dirty_paths: Vec<String>,
+    /// Directory where report logs are written.
+    pub logs_dir: PathBuf,
+    /// Path of the measurement toolkit crate used for the harness build.
+    pub toolkit_path: PathBuf,
+    /// Expected toolkit provenance for this source snapshot.
+    pub toolkit: ToolkitMetadata,
+    /// Optional historical lockfile used to seed harness resolution.
+    pub lockfile_source: Option<PathBuf>,
+    /// Subject crate features restored for the harness build.
+    pub subject_features: Vec<String>,
+    /// Toolkit crate features restored for the harness build.
+    pub toolkit_features: Vec<String>,
+    /// Optional explicit compilation target restored for the harness build.
+    pub target: Option<String>,
 }
 
 /// Result of running one benchmark definition.
@@ -124,13 +177,58 @@ pub fn run_benchmark(
     let repository = GitRepository::discover(&options.repository_root)?;
     let repository_root = repository.root().to_path_buf();
     let head = repository.head()?;
-    let current_status = source_status(&repository)?;
-    let current_source_fingerprint = repository.source_fingerprint()?;
+    let status = source_status(&repository)?;
     let implementation_source = definition.implementation_source()?;
     let implementation_fingerprint = definition.implementation_fingerprint()?;
+    let workload_fingerprint = definition.workload_fingerprint()?;
+    let source = BenchmarkSource {
+        definition: definition.clone(),
+        implementation_source,
+        implementation_fingerprint,
+        workload_fingerprint,
+        implementation_commit: Some(head),
+        implementation_ref: repository.branch().or_else(|| Some("detached".to_owned())),
+        implementation_repository_root: repository_root.clone(),
+        implementation_path_display: definition
+            .implementation_path
+            .strip_prefix(&repository_root)
+            .map(display_path)
+            .unwrap_or_else(|_| display_path(&definition.implementation_path)),
+        implementation_dirty: status.dirty,
+        implementation_dirty_paths: status.dirty_paths,
+        logs_dir: definition.logs_dir.clone(),
+        toolkit_path: PathBuf::from(env!("CARGO_MANIFEST_DIR")),
+        toolkit: ToolkitMetadata::current(),
+        lockfile_source: None,
+        subject_features: Vec::new(),
+        toolkit_features: Vec::new(),
+        target: None,
+    };
+    run_benchmark_with_source(options, source)
+}
+
+/// Run one benchmark from an explicit source snapshot. Normal runs use the
+/// current checkout; true replay passes a snapshot prepared from temporary Git
+/// worktrees containing the original implementation and toolkit.
+pub fn run_benchmark_with_source(
+    options: &BlbRunOptions,
+    source: BenchmarkSource,
+) -> Result<BlbRunOutcome, RunnerError> {
+    let repository = GitRepository::discover(&source.implementation_repository_root)?;
+    let repository_root = repository.root().to_path_buf();
+    let definition = &source.definition;
+    let head = source.implementation_commit.clone().ok_or_else(|| {
+        RunnerError::Selection("source snapshot has no committed implementation".to_owned())
+    })?;
+    let current_source_fingerprint = repository
+        .source_fingerprint()
+        .unwrap_or_else(|_| "unknown".to_owned());
     let started_at = format_utc(SystemTime::now());
     let started = Instant::now();
-    let settings = definition.measurement.resolve_settings(&options.config);
+    let settings = options
+        .settings_override
+        .clone()
+        .unwrap_or_else(|| definition.measurement.resolve_settings(&options.config));
     let modes = resolve_modes(
         &options.modes_override,
         &definition.measurement,
@@ -139,7 +237,7 @@ pub fn run_benchmark(
     let timeout_ms = options
         .timeout_ms_override
         .or(definition.measurement.timeout_ms)
-        .unwrap_or_else(|| (options.config.max_workload_duration_ns / 1_000_000).max(1));
+        .unwrap_or(options.config.process_timeout_ms.max(1));
     let targets = resolve_targets(
         &repository,
         &head,
@@ -154,53 +252,103 @@ pub fn run_benchmark(
         benchmark_id: definition.benchmark_id.clone(),
         benchmark_version: definition.benchmark_version,
         implementation_version: 1,
-        implementation_path: display_path(&definition.implementation_path),
+        implementation_path: source.implementation_path_display.clone(),
         target_name: definition.target_name.clone(),
         title: definition.title.clone(),
         description: definition.description.clone(),
     };
+    let parameters = options
+        .parameters_override
+        .clone()
+        .unwrap_or_else(|| definition.parameters.clone());
     let request = ExternalRequest {
         protocol_version: EXTERNAL_PROTOCOL_VERSION,
         benchmark_id: identity.benchmark_id.clone(),
         benchmark_version: identity.benchmark_version,
         implementation_version: identity.implementation_version,
-        parameters: options
-            .parameters_override
-            .clone()
-            .unwrap_or_else(|| definition.parameters.clone()),
+        parameters: parameters.clone(),
         settings: settings.clone(),
         modes: modes.clone(),
     };
 
-    let mut builds = ExternalBuildManager::new(&repository_root, options.env_overrides.clone());
-    let mut checkpoints = Vec::with_capacity(targets.len());
+    let mut builds = ExternalBuildManager::new(
+        &repository_root,
+        source.toolkit_path.clone(),
+        source.lockfile_source.clone(),
+        source.subject_features.clone(),
+        source.toolkit_features.clone(),
+        source.target.clone(),
+        options.env_overrides.clone(),
+    );
+    let pairwise = options
+        .pairwise_override
+        .unwrap_or(matches!(&options.selection, BlbSelection::Revisions { .. }));
+    let order_balanced = pairwise && targets.len() >= 2;
+    let pass_count = if order_balanced { 2 } else { 1 };
+    let mut collected: Vec<Vec<ReportCheckpoint>> =
+        (0..targets.len()).map(|_| Vec::new()).collect();
+    let mut executed_order = Vec::new();
     let mut runner_processes = 0_u32;
-    for target in &targets {
-        let checkpoint = execute_target(
-            &repository,
-            definition,
-            &implementation_source,
-            target,
-            &request,
-            &settings,
-            timeout_ms,
-            &mut builds,
-            &current_status.dirty,
-            &current_status.dirty_paths,
-        )?;
-        if checkpoint.runner_duration_ns.is_some() {
-            runner_processes += 1;
+    for pass in 0..pass_count {
+        let indices: Vec<usize> = if pass == 0 {
+            (0..targets.len()).collect()
+        } else {
+            (0..targets.len()).rev().collect()
+        };
+        for index in indices {
+            let target = &targets[index];
+            let mut checkpoint = execute_target(
+                &repository,
+                definition,
+                &source.implementation_source,
+                target,
+                &request,
+                &settings,
+                timeout_ms,
+                &mut builds,
+                &source.implementation_dirty,
+                &source.implementation_dirty_paths,
+            )?;
+            if checkpoint.status == ReportCheckpointStatus::Measured
+                && let Some(actual) = checkpoint.details.get("response_toolkit_fingerprint")
+                && actual != &source.toolkit.fingerprint
+            {
+                checkpoint.status = ReportCheckpointStatus::Failed;
+                checkpoint.benchmark_status = Some(ResultStatus::Failed);
+                checkpoint.metrics.clear();
+                checkpoint.notes.clear();
+                checkpoint.error = Some(CheckpointError::new(
+                    ErrorKind::Incompatible,
+                    format!(
+                        "benchmark executable used toolkit fingerprint {} instead of the expected {}",
+                        actual, source.toolkit.fingerprint
+                    ),
+                ));
+            }
+            if checkpoint.runner_duration_ns.is_some() {
+                runner_processes += 1;
+            }
+            executed_order.push(target.name.clone());
+            collected[index].push(checkpoint);
         }
-        checkpoints.push(checkpoint);
     }
+    let checkpoints: Vec<ReportCheckpoint> = collected
+        .into_iter()
+        .map(merge_order_balanced_runs)
+        .collect();
     let cleanup_errors = builds.finish();
 
-    let end_status = source_status(&repository)?;
-    let implementation_dirty = current_status.dirty || end_status.dirty;
-    let mut dirty_paths = current_status.dirty_paths.clone();
-    for path in end_status.dirty_paths {
-        if !dirty_paths.contains(&path) {
-            dirty_paths.push(path);
+    let mut implementation_dirty = source.implementation_dirty;
+    let mut dirty_paths = source.implementation_dirty_paths.clone();
+    // The caller's checkout is never modified by a replay. For normal runs,
+    // re-check the working tree so concurrent edits cannot be promoted.
+    if options.source_override.is_none() {
+        let end_status = source_status(&repository)?;
+        implementation_dirty |= end_status.dirty;
+        for path in end_status.dirty_paths {
+            if !dirty_paths.contains(&path) {
+                dirty_paths.push(path);
+            }
         }
     }
     let dirty_count = dirty_paths.len();
@@ -240,7 +388,7 @@ pub fn run_benchmark(
         validity.invalidate("one or more worker temporary directories could not be removed");
     }
 
-    let comparisons = build_comparisons(&options.selection, &checkpoints);
+    let comparisons = build_comparisons(pairwise, &options.selection, &checkpoints);
     let (metric_definitions, tolerances) = BenchmarkReport::canonical_metric_metadata(&checkpoints);
     let mut errors = BenchmarkReport::errors_from_checkpoints(&checkpoints);
     for error in &cleanup_errors {
@@ -269,6 +417,7 @@ pub fn run_benchmark(
     let build = method_build.clone();
     let mut environment = Environment::collect(&options.config.environment_id)?;
     normalize_environment(&mut environment, &method_build);
+    let toolkit = toolkit_from_checkpoints(&checkpoints, &source.toolkit);
     let replay = ReplayMetadata {
         command: replay_command(&identity),
         benchmark: identity.clone(),
@@ -280,14 +429,15 @@ pub fn run_benchmark(
                 resolved_commit: target.commit.clone(),
             })
             .collect(),
-        implementation_commit: Some(head.clone()),
-        implementation_fingerprint: implementation_fingerprint.clone(),
+        implementation_commit: source.implementation_commit.clone(),
+        definition_path: Some(definition.display_path.clone()),
+        toolkit_commit: toolkit.commit.clone(),
+        toolkit_fingerprint: Some(toolkit.fingerprint.clone()),
+        implementation_fingerprint: source.implementation_fingerprint.clone(),
+        workload_fingerprint: source.workload_fingerprint.clone(),
         implementation_dirty,
         methodology_version: MEASUREMENT_METHODOLOGY_VERSION,
-        parameters: options
-            .parameters_override
-            .clone()
-            .unwrap_or_else(|| definition.parameters.clone()),
+        parameters: parameters.clone(),
         settings: settings.clone(),
         timeout_ms,
         modes: modes.clone(),
@@ -314,14 +464,16 @@ pub fn run_benchmark(
         reproducibility: options.replay.clone(),
     };
     let finished_at = format_utc(SystemTime::now());
-    let source = SourceMetadata {
+    let source_metadata = SourceMetadata {
         repository_root: display_path(&repository_root),
-        implementation_commit: Some(head.clone()),
-        implementation_ref: repository.branch().or_else(|| Some("detached".to_owned())),
+        implementation_commit: source.implementation_commit.clone(),
+        implementation_ref: source.implementation_ref.clone(),
         implementation_dirty,
         implementation_dirty_paths: dirty_paths,
         definition_fingerprint: definition.fingerprint.clone(),
-        implementation_fingerprint: implementation_fingerprint.clone(),
+        implementation_fingerprint: source.implementation_fingerprint.clone(),
+        workload_fingerprint: source.workload_fingerprint.clone(),
+        definition_path: Some(definition.display_path.clone()),
         benchmark_version: definition.benchmark_version,
         implementation_version: identity.implementation_version,
         methodology_version: MEASUREMENT_METHODOLOGY_VERSION,
@@ -330,7 +482,7 @@ pub fn run_benchmark(
         .iter()
         .find_map(|checkpoint| checkpoint.calibration.clone());
     let methodology = MethodologyMetadata {
-        toolkit_version: env!("CARGO_PKG_VERSION").to_owned(),
+        toolkit_version: toolkit.version.clone(),
         protocol_version: EXTERNAL_PROTOCOL_VERSION,
         methodology_version: MEASUREMENT_METHODOLOGY_VERSION,
         timer: TIMER_POLICY.to_owned(),
@@ -339,6 +491,7 @@ pub fn run_benchmark(
         allocation_policy: ALLOCATION_POLICY.to_owned(),
         comparability_policy: COMPARABILITY_POLICY.to_owned(),
         calibration,
+        adaptive_sampling_policy: format!("{ADAPTIVE_SAMPLING_POLICY}; {RELIABILITY_POLICY}"),
     };
     let execution = ExecutionMetadata {
         started_at: started_at.clone(),
@@ -347,25 +500,25 @@ pub fn run_benchmark(
         environment,
         profile: options.profile.as_str().to_owned(),
         settings,
-        parameters: options
-            .parameters_override
-            .clone()
-            .unwrap_or_else(|| definition.parameters.clone()),
+        parameters,
         modes,
         sequential: true,
         runner_processes,
+        checkpoint_order: executed_order,
+        order_balanced,
     };
     let report = BenchmarkReport {
         schema_version: REPORT_SCHEMA_VERSION,
         report_id: report_id(
             &identity.benchmark_id,
-            &implementation_fingerprint,
+            &source.implementation_fingerprint,
             SystemTime::now(),
         ),
         created_at: started_at,
         benchmark: identity,
         validity,
-        source,
+        source: source_metadata,
+        toolkit: Some(toolkit),
         build,
         execution,
         methodology,
@@ -380,12 +533,190 @@ pub fn run_benchmark(
         .validate()
         .map_err(|error| RunnerError::Report(error.to_string()))?;
     let written = if options.save_logs {
-        Some(history::write_report_pair(&report, &definition.logs_dir)?)
+        Some(history::write_report_pair(&report, &source.logs_dir)?)
     } else {
         None
     };
     let _ = started.elapsed();
     Ok(BlbRunOutcome { report, written })
+}
+
+fn toolkit_from_checkpoints(
+    checkpoints: &[ReportCheckpoint],
+    expected: &ToolkitMetadata,
+) -> ToolkitMetadata {
+    for checkpoint in checkpoints {
+        let Some(version) = checkpoint.details.get("response_toolkit_version") else {
+            continue;
+        };
+        return ToolkitMetadata {
+            name: expected.name.clone(),
+            version: version.clone(),
+            repository_root: expected.repository_root.clone(),
+            commit: checkpoint
+                .details
+                .get("response_toolkit_commit")
+                .filter(|value| value.as_str() != "unavailable")
+                .cloned()
+                .or_else(|| expected.commit.clone()),
+            dirty: expected.dirty,
+            fingerprint: checkpoint
+                .details
+                .get("response_toolkit_fingerprint")
+                .filter(|value| value.as_str() != "unavailable")
+                .cloned()
+                .unwrap_or_else(|| expected.fingerprint.clone()),
+            methodology_version: checkpoint
+                .details
+                .get("response_methodology_version")
+                .and_then(|value| value.parse().ok())
+                .unwrap_or(expected.methodology_version),
+            methodology_fingerprint: checkpoint
+                .details
+                .get("response_methodology_fingerprint")
+                .cloned()
+                .unwrap_or_else(|| expected.methodology_fingerprint.clone()),
+        };
+    }
+    expected.clone()
+}
+
+fn merge_order_balanced_runs(runs: Vec<ReportCheckpoint>) -> ReportCheckpoint {
+    if runs.len() <= 1 {
+        return runs
+            .into_iter()
+            .next()
+            .expect("at least one checkpoint run is always collected");
+    }
+    if let Some(failed) = runs
+        .iter()
+        .find(|run| run.status != ReportCheckpointStatus::Measured)
+    {
+        return failed.clone();
+    }
+    let mut merged = runs[0].clone();
+    merged.runner_duration_ns = runs
+        .iter()
+        .map(|run| run.runner_duration_ns.unwrap_or(0))
+        .try_fold(0_u64, u64::checked_add);
+    let mut notes = Vec::new();
+    let metrics = merge_metric_runs(&runs, &mut notes);
+    merged.metrics = metrics;
+    merged.notes.extend(notes);
+    merged
+        .details
+        .insert("order_balanced_passes".to_owned(), runs.len().to_string());
+    merged
+}
+
+fn merge_metric_runs(runs: &[ReportCheckpoint], notes: &mut Vec<String>) -> Vec<MetricValue> {
+    let mut ids = Vec::new();
+    for run in runs {
+        for metric in &run.metrics {
+            if !ids.contains(&metric.definition.id) {
+                ids.push(metric.definition.id.clone());
+            }
+        }
+    }
+    let mut merged_metrics = Vec::new();
+    for id in ids {
+        let values: Vec<&MetricValue> = runs
+            .iter()
+            .filter_map(|run| run.metrics.iter().find(|metric| metric.definition.id == id))
+            .collect();
+        if values.is_empty() {
+            continue;
+        }
+        if values.len() != runs.len() {
+            notes.push(format!(
+                "order-balanced merge kept one pass for {id} because another pass omitted it"
+            ));
+            merged_metrics.push(values[0].clone());
+            continue;
+        }
+        let first = values[0];
+        if values
+            .iter()
+            .any(|value| value.definition != first.definition)
+        {
+            merged_metrics.push(first.clone());
+            continue;
+        }
+        let aggregation = first.definition.comparability.aggregation;
+        if aggregation == MetricAggregation::Single
+            || first.definition.comparability.reliability == MetricReliability::Deterministic
+        {
+            let values_equal = values
+                .iter()
+                .all(|value| value.summary.value == first.summary.value);
+            if !values_equal {
+                notes.push(format!(
+                    "deterministic or single-observation metric {id} differed between order-balanced passes; first pass retained"
+                ));
+            }
+            merged_metrics.push(first.clone());
+            continue;
+        }
+        let observations: Vec<f64> = if values.iter().all(|value| value.observations.is_some()) {
+            values
+                .iter()
+                .flat_map(|value| value.observations.clone().unwrap_or_default())
+                .collect()
+        } else {
+            values.iter().map(|value| value.summary.value).collect()
+        };
+        let Ok(summary) = MetricSummary::from_samples(&observations, aggregation) else {
+            merged_metrics.push(first.clone());
+            continue;
+        };
+        let Ok(mut value) = MetricValue::new(first.definition.clone(), summary) else {
+            merged_metrics.push(first.clone());
+            continue;
+        };
+        value = value.with_observations(observations.clone());
+        if let Some(record) = merged_sampling_record(&values, &observations) {
+            value = value.with_sampling(record);
+        }
+        merged_metrics.push(value);
+    }
+    merged_metrics
+}
+
+fn merged_sampling_record(
+    values: &[&MetricValue],
+    observations: &[f64],
+) -> Option<AdaptiveSamplingRecord> {
+    let records: Vec<&AdaptiveSamplingRecord> = values
+        .iter()
+        .map(|value| value.sampling.as_ref())
+        .collect::<Option<Vec<_>>>()?;
+    if records.is_empty() {
+        return None;
+    }
+    let samples_taken = u32::try_from(observations.len()).ok()?;
+    let stop_reason = if records
+        .iter()
+        .all(|record| record.stop_reason == AdaptiveStopReason::TargetReached)
+    {
+        AdaptiveStopReason::TargetReached
+    } else if records
+        .iter()
+        .any(|record| record.stop_reason == AdaptiveStopReason::BudgetExhausted)
+    {
+        AdaptiveStopReason::BudgetExhausted
+    } else {
+        AdaptiveStopReason::MaxSamples
+    };
+    Some(AdaptiveSamplingRecord {
+        min_samples: records.iter().map(|record| record.min_samples).sum(),
+        max_samples: records.iter().map(|record| record.max_samples).sum(),
+        samples_taken,
+        relative_standard_error: relative_standard_error(observations),
+        target_relative_standard_error: records[0].target_relative_standard_error,
+        budget_ns: records.iter().map(|record| record.budget_ns).sum(),
+        elapsed_ns: records.iter().map(|record| record.elapsed_ns).sum(),
+        stop_reason,
+    })
 }
 
 fn resolve_modes(
@@ -422,10 +753,19 @@ fn resolve_modes(
 }
 
 fn build_comparisons(
+    pairwise: bool,
     selection: &BlbSelection,
     checkpoints: &[ReportCheckpoint],
 ) -> Vec<ReportComparison> {
     let mut comparisons = Vec::new();
+    if pairwise && checkpoints.len() == 2 {
+        comparisons.push(compare_checkpoints(
+            &checkpoints[0],
+            &checkpoints[1],
+            ComparisonKind::Pairwise,
+        ));
+        return comparisons;
+    }
     match selection {
         BlbSelection::Revisions { .. } if checkpoints.len() == 2 => {
             comparisons.push(compare_checkpoints(

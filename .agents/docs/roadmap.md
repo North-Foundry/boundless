@@ -11,10 +11,12 @@ The next trace increment is an independent reader and validator for version-two 
 Completed benchmarking infrastructure includes the standalone
 `boundless-benchmark` crate with crate-owned `.blb` benchmarks and per-benchmark
 histories, a dependency-free shared toolkit for timing, allocation/live/peak
-measurement, metric definitions, noise-aware comparison, structured reports
-with metadata, Markdown/JSON pairs, `.invalid` policy, compatible baseline
-discovery, replay, and Git-aware historical execution in detached worktrees
-with in-memory build reuse. `boundless-state` is the first migrated crate
+measurement, adaptive timing sampling, metric definitions, reliability-aware
+comparison, structured reports with toolkit/build/environment provenance,
+Markdown/JSON pairs, `.invalid` policy, compatible baseline discovery, true
+historical replay from recorded implementation and toolkit commits, and
+Git-aware historical execution in detached worktrees with in-memory build
+reuse. `boundless-state` is the first migrated crate
 (`memory` and `registry`).
 
 Mechanical kinematics completed as an independent crate: fixed-size 3D

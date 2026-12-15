@@ -99,6 +99,9 @@ Benchmark options:
   --tick-us <n>                       Logical interpolation tick
   --budget-us <n>                     Execution budget evaluated per tick
   --iterations <n> --repetitions <n> --warmup <n> --batch-size <n>
+  --max-samples <n>                   Maximum adaptive timing samples
+  --sampling-budget-ms <n>            Adaptive timing sampling time budget
+  --relative-sample-error <fraction>  Adaptive sampling relative error target (0..1)
   --environment <id>                  Stable measurement environment identifier
   --policy warn|strict                Regression policy
   --output <file>                     Write structured JSON
@@ -109,6 +112,8 @@ Benchmark options:
 Exit codes: 0 valid/success; 2 usage/configuration; 3 execution/correctness failure;
 4 strict regression; 5 invalid/incomplete result; 6 incompatible comparison or replay.
 Historical execution uses detached temporary Git worktrees and never modifies the caller's checkout.
+Replay restores the recorded subject, benchmark implementation and toolkit commits; it refuses
+missing or changed sources instead of silently substituting the current implementation.
 "
     .to_owned()
 }

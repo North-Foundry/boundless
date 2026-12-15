@@ -20,9 +20,9 @@ use crate::metric::{MetricError, MetricMode, MetricValue};
 use crate::settings::{BenchmarkParameters, WorkloadSettings};
 
 /// Version of the external benchmark request/response protocol.
-pub const EXTERNAL_PROTOCOL_VERSION: u32 = 1;
+pub const EXTERNAL_PROTOCOL_VERSION: u32 = 2;
 /// Version of the shared timing/statistics/allocation methodology.
-pub const MEASUREMENT_METHODOLOGY_VERSION: u32 = 1;
+pub const MEASUREMENT_METHODOLOGY_VERSION: u32 = 2;
 
 /// Whether one benchmark execution passed its correctness checks.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -134,8 +134,17 @@ pub struct ExternalIdentity {
     pub implementation_version: u32,
     /// Version of the shared benchmark crate.
     pub toolkit_version: String,
+    /// Commit of the toolkit sources compiled into the benchmark executable.
+    #[serde(default)]
+    pub toolkit_commit: Option<String>,
+    /// Content fingerprint of the toolkit sources compiled into the executable.
+    #[serde(default)]
+    pub toolkit_fingerprint: Option<String>,
     /// Version of the shared measurement methodology.
     pub methodology_version: u32,
+    /// Fingerprint of the methodology policy constants.
+    #[serde(default)]
+    pub methodology_fingerprint: String,
     /// Version of the external wire protocol.
     pub protocol_version: u32,
     /// Compile-time target triple, if recorded by the build.
@@ -149,12 +158,16 @@ pub struct ExternalIdentity {
 impl ExternalIdentity {
     /// Construct the identity of the currently compiled benchmark executable.
     pub fn current(benchmark: &ExternalBenchmarkIdentity) -> Self {
+        let toolkit = crate::report::ToolkitMetadata::current();
         Self {
             benchmark_id: benchmark.benchmark_id.clone(),
             benchmark_version: benchmark.benchmark_version,
             implementation_version: benchmark.implementation_version,
             toolkit_version: env!("CARGO_PKG_VERSION").to_owned(),
+            toolkit_commit: toolkit.commit,
+            toolkit_fingerprint: Some(toolkit.fingerprint),
             methodology_version: MEASUREMENT_METHODOLOGY_VERSION,
+            methodology_fingerprint: toolkit.methodology_fingerprint,
             protocol_version: EXTERNAL_PROTOCOL_VERSION,
             target: optional_env(option_env!("BOUNDLESS_BENCHMARK_TARGET")),
             profile: optional_env(option_env!("BOUNDLESS_BENCHMARK_PROFILE")),
@@ -547,6 +560,9 @@ pub fn default_request(identity: &ExternalBenchmarkIdentity, profile: Profile) -
             batch_size: config.batch_size,
             seed: config.seed,
             max_workload_duration_ns: config.max_workload_duration_ns,
+            max_samples: config.max_samples,
+            sampling_budget_ns: config.sampling_budget_ns,
+            relative_sample_error: config.relative_sample_error,
         },
         modes: if identity.supported_modes.is_empty() {
             vec![

@@ -23,7 +23,7 @@ use boundless_benchmark::external::{
 use boundless_benchmark::measurement::sampling::sample_average_ns;
 use boundless_benchmark::metric::{
     MetricAggregation, MetricComparability, MetricDefinition, MetricDirection, MetricMode,
-    MetricSummary, MetricTolerance, MetricUnit, MetricValue,
+    MetricTolerance, MetricUnit, MetricValue,
 };
 
 const ID: &str = "demo:computation";
@@ -40,8 +40,11 @@ impl ExternalBenchmark for DemoBenchmark {
         }
     }
 
-    fn run(&self, _request: &ExternalRequest) -> ExternalResult {
-        let samples = sample_average_ns(50, 500, 3, || {
+    fn run(&self, request: &ExternalRequest) -> ExternalResult {
+        let warmup = request.settings.warmup_operations.min(1_000);
+        let iterations = request.settings.iterations.clamp(1, 1_000);
+        let repetitions = request.settings.repetitions.clamp(1, 5);
+        let samples = sample_average_ns(warmup, iterations, repetitions, || {
             black_box(demo::compute(black_box(7)));
         })
         .expect("samples");
@@ -59,15 +62,12 @@ impl ExternalBenchmark for DemoBenchmark {
                 MetricMode::Latency,
                 MetricAggregation::Median,
             )
-            .with_parameter("iterations", "500")
-            .with_parameter("repetitions", "3"),
+            .with_parameter("warmup", warmup.to_string())
+            .with_parameter("iterations", iterations.to_string())
+            .with_parameter("repetitions", repetitions.to_string()),
         )
         .expect("definition");
-        let value = MetricValue::new(
-            definition,
-            MetricSummary::from_samples(&samples, MetricAggregation::Median).expect("summary"),
-        )
-        .expect("metric");
+        let value = MetricValue::from_samples(definition, &samples).expect("metric");
         ExternalResult::passed(&self.identity(), vec![value]).expect("result")
     }
 }
@@ -211,6 +211,9 @@ fn run_options(repository: &ScratchRepository, selection: BlbSelection) -> BlbRu
         env_overrides: Vec::new(),
         replay: None,
         parameters_override: None,
+        settings_override: None,
+        source_override: None,
+        pairwise_override: None,
     }
 }
 
@@ -261,6 +264,23 @@ fn clean_historical_comparison_dirty_policy_logs_and_replay_work_end_to_end() {
     );
     assert_eq!(report.checkpoints[0].metrics.len(), 1);
     assert_eq!(report.checkpoints[1].metrics.len(), 1);
+    assert_eq!(report.execution.settings.warmup_operations, 100);
+    assert_eq!(report.execution.settings.iterations, 1_000);
+    assert_eq!(report.execution.settings.repetitions, 1);
+    for checkpoint in &report.checkpoints {
+        let parameters = &checkpoint.metrics[0].definition.comparability.parameters;
+        assert_eq!(parameters.get("warmup").map(String::as_str), Some("100"));
+        assert_eq!(
+            parameters.get("iterations").map(String::as_str),
+            Some("1000")
+        );
+        assert_eq!(parameters.get("repetitions").map(String::as_str), Some("1"));
+    }
+    assert!(report.execution.order_balanced);
+    assert_eq!(
+        report.execution.checkpoint_order,
+        vec!["first", "HEAD", "HEAD", "first"]
+    );
     assert_eq!(report.comparisons.len(), 1);
     assert!(report.comparisons[0].comparable);
     assert_eq!(report.comparisons[0].metrics.len(), 1);
@@ -333,7 +353,12 @@ fn clean_historical_comparison_dirty_policy_logs_and_replay_work_end_to_end() {
         original_command: vec!["boundless-benchmark".to_owned(), "replay".to_owned()],
     })
     .expect("replay");
-    assert_eq!(replay.plan.reproducibility.status, ReplayStatus::Restored);
+    assert_eq!(
+        replay.plan.reproducibility.status,
+        ReplayStatus::Restored,
+        "replay reasons: {:?}",
+        replay.plan.reproducibility.reasons
+    );
     let replayed = replay.outcome.expect("replay ran").report;
     assert!(replayed.validity.valid);
     assert_eq!(replayed.checkpoints.len(), 2);
@@ -356,6 +381,117 @@ fn clean_historical_comparison_dirty_policy_logs_and_replay_work_end_to_end() {
     );
     let history_after = BenchmarkHistory::load(&definition.logs_dir).expect("history");
     assert_eq!(history_after.official().len(), 2);
+    assert_eq!(repository.worktree_count(), worktrees_before);
+
+    // Replay remains true historical replay even after the benchmark
+    // implementation moves forward in the repository.
+    let modified_source = BENCHMARK_SOURCE.replace(
+        "black_box(demo::compute(black_box(7)));",
+        "let value = demo::compute(black_box(7)); black_box(value.wrapping_mul(3));",
+    );
+    assert_ne!(modified_source, BENCHMARK_SOURCE);
+    repository.write(
+        "crates/demo/benches/performance/computation/computation.rs",
+        &modified_source,
+    );
+    let modified = repository.commit("change benchmark implementation");
+    assert_ne!(
+        definition.implementation_fingerprint().ok(),
+        Some(report.source.implementation_fingerprint.clone())
+    );
+    let replay_after_change = replay::execute_replay(&ReplayOptions {
+        report_path: written.json.clone(),
+        current_dir: repository.path().to_path_buf(),
+        allow_current_toolchain: false,
+        allow_changed_implementation: false,
+        save_logs: false,
+        timeout_ms_override: Some(120_000),
+        original_command: vec!["boundless-benchmark".to_owned(), "replay".to_owned()],
+    })
+    .expect("replay after benchmark change");
+    assert_eq!(
+        replay_after_change.plan.reproducibility.status,
+        ReplayStatus::Restored,
+        "replay reasons: {:?}",
+        replay_after_change.plan.reproducibility.reasons
+    );
+    let replayed_after_change = replay_after_change
+        .outcome
+        .expect("historical replay ran")
+        .report;
+    assert!(replayed_after_change.validity.valid);
+    assert_eq!(
+        replayed_after_change
+            .source
+            .implementation_commit
+            .as_deref(),
+        Some(second.as_str())
+    );
+    assert_ne!(
+        replayed_after_change
+            .source
+            .implementation_commit
+            .as_deref(),
+        Some(modified.as_str())
+    );
+    assert_eq!(
+        replayed_after_change.source.implementation_fingerprint,
+        report.source.implementation_fingerprint
+    );
+    assert_eq!(
+        replayed_after_change.checkpoints[0]
+            .resolved_commit
+            .as_deref(),
+        Some(first.as_str())
+    );
+    assert_eq!(
+        replayed_after_change.checkpoints[1]
+            .resolved_commit
+            .as_deref(),
+        Some(second.as_str())
+    );
+    assert_eq!(repository.worktree_count(), worktrees_before);
+
+    // A report whose original toolkit commit cannot be resolved is refused
+    // with a structured non-executable plan instead of substituting current
+    // sources.
+    let mut unreproducible: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(&written.json).expect("report JSON"))
+            .expect("JSON value");
+    unreproducible["replay"]["toolkit_commit"] =
+        serde_json::json!("0000000000000000000000000000000000000000");
+    unreproducible["toolkit"]["commit"] =
+        serde_json::json!("0000000000000000000000000000000000000000");
+    let refusal_path = repository.path().join("unreproducible-report.json");
+    fs::write(
+        &refusal_path,
+        serde_json::to_string_pretty(&unreproducible).expect("JSON text"),
+    )
+    .expect("refusal report");
+    let refusal = replay::execute_replay(&ReplayOptions {
+        report_path: refusal_path,
+        current_dir: repository.path().to_path_buf(),
+        allow_current_toolchain: false,
+        allow_changed_implementation: false,
+        save_logs: false,
+        timeout_ms_override: Some(120_000),
+        original_command: vec!["boundless-benchmark".to_owned(), "replay".to_owned()],
+    })
+    .expect("structured refusal");
+    assert!(!refusal.plan.executable);
+    assert!(refusal.outcome.is_none());
+    assert_eq!(
+        refusal.plan.reproducibility.status,
+        ReplayStatus::NotReproducible
+    );
+    assert!(
+        refusal
+            .plan
+            .reproducibility
+            .reasons
+            .iter()
+            .any(|reason| reason.contains("toolkit commit"))
+    );
     assert_eq!(repository.worktree_count(), worktrees_before);
 
     // A historical revision whose public API no longer matches the benchmark

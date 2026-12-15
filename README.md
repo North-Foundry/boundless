@@ -81,12 +81,15 @@ behavior and numerical limits are documented in
 `boundless-benchmark` centralizes measurement, statistics, reporting, history
 and Git-aware orchestration while each crate owns its benchmarks under
 `benches/performance/<name>/` with a matching Rust file, `.blb` definition and
-`logs/` directory. Historical runs compile the current benchmark implementation
-against revision subject sources in detached temporary worktrees; compilation
-and process startup stay outside measured operations. Reports are generated as
-deterministic Markdown/JSON pairs, dirty snapshots use `.invalid` names, and
-structured reports can be replayed. `boundless-state` provides the first
-migrated crate-owned benchmarks.
+`logs/` directory. Normal historical runs compile the selected workload and
+toolkit against revision subject sources in detached temporary worktrees;
+true replay restores the original benchmark implementation and toolkit commits
+from Git. Measurement configuration is centralized, timing uses adaptive
+sampling with explicit reliability checks, and pairwise comparisons alternate
+execution order. Compilation and process startup stay outside measured
+operations. Reports are generated as deterministic Markdown/JSON pairs, dirty
+snapshots use `.invalid` names, and structured reports can be replayed.
+`boundless-state` provides the first migrated crate-owned benchmarks.
 
 ```bash
 cargo run --release -p boundless-benchmark -- list

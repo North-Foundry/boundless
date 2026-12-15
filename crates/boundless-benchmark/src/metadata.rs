@@ -48,6 +48,12 @@ pub struct SourceMetadata {
     pub definition_fingerprint: String,
     /// Fingerprint of the benchmark implementation used for this run.
     pub implementation_fingerprint: String,
+    /// Path of the benchmark definition relative to the repository root.
+    #[serde(default)]
+    pub definition_path: Option<String>,
+    /// Toolkit-independent fingerprint of the definition and workload source.
+    #[serde(default)]
+    pub workload_fingerprint: String,
     /// Version of the benchmark workload definition.
     pub benchmark_version: u32,
     /// Version of the benchmark implementation.
@@ -94,12 +100,24 @@ pub struct BuildMetadata {
     pub features: Vec<String>,
     /// Rust compiler flags, if recorded.
     pub rustflags: Option<String>,
+    /// Where the effective Rust flags came from (environment, Cargo config or default).
+    #[serde(default)]
+    pub rustflags_source: Option<String>,
+    /// Effective target CPU selection from Rust flags, if specified.
+    #[serde(default)]
+    pub target_cpu: Option<String>,
+    /// Rustup toolchain used for the build, when observable.
+    #[serde(default)]
+    pub rustup_toolchain: Option<String>,
     /// Target CPU features, if recorded.
     pub target_features: Option<String>,
     /// Fingerprint of the repository Cargo configuration, if present.
     pub cargo_config_fingerprint: Option<String>,
     /// Fingerprint of the subject Cargo lockfile, if found.
     pub lockfile_fingerprint: Option<String>,
+    /// Fingerprint of the resolved dependency graph, when recorded.
+    #[serde(default)]
+    pub dependency_fingerprint: Option<String>,
     /// Command arguments used to build the harness, when recorded.
     pub build_command: Vec<String>,
 }
@@ -166,6 +184,15 @@ impl BuildMetadata {
                     .collect()
             })
             .unwrap_or_default();
+        let (rustflags, rustflags_source) =
+            effective_rustflags(repository_root, target_triple.as_deref(), env_overrides);
+        let target_cpu = rustflags
+            .as_deref()
+            .and_then(|flags| extract_flag_value(flags, "target-cpu"));
+        let rustup_toolchain = env_overrides
+            .iter()
+            .find_map(|(name, value)| (name == "RUSTUP_TOOLCHAIN").then(|| value.clone()))
+            .or_else(|| nonempty(std::env::var("RUSTUP_TOOLCHAIN").ok().as_deref()));
         Self {
             toolkit_version: env!("CARGO_PKG_VERSION").to_owned(),
             methodology_version: MEASUREMENT_METHODOLOGY_VERSION,
@@ -182,15 +209,73 @@ impl BuildMetadata {
             codegen_units,
             panic_strategy,
             features,
-            rustflags: std::env::var("RUSTFLAGS")
-                .ok()
-                .and_then(|value| nonempty(Some(value.as_str())))
-                .or_else(|| nonempty(option_env!("BOUNDLESS_BENCHMARK_RUSTFLAGS"))),
+            rustflags,
+            rustflags_source,
+            target_cpu,
+            rustup_toolchain,
             target_features: nonempty(option_env!("BOUNDLESS_BENCHMARK_TARGET_FEATURES")),
             cargo_config_fingerprint: cargo_config_fingerprint(repository_root),
             lockfile_fingerprint: lockfile_fingerprint(subject_root),
+            dependency_fingerprint: None,
             build_command: Vec::new(),
         }
+    }
+
+    /// Attach effective target facts observed from the compiler for a harness build.
+    pub fn apply_rustc_target_cfg(&mut self, cfg: &str) {
+        let features: Vec<String> = cfg
+            .lines()
+            .filter_map(|line| {
+                line.trim()
+                    .strip_prefix("target_feature=\"")
+                    .and_then(|value| value.strip_suffix('"'))
+                    .map(str::to_owned)
+            })
+            .collect();
+        if !features.is_empty() {
+            self.target_features = Some(features.join(","));
+        }
+    }
+
+    /// Record the resolved dependency graph fingerprint computed from the
+    /// harness lockfile and manifest.
+    pub fn with_dependency_fingerprint(mut self, fingerprint: Option<String>) -> Self {
+        self.dependency_fingerprint = fingerprint;
+        self
+    }
+
+    /// Fill release-profile fields from environment overrides, Cargo
+    /// configuration, `Cargo.toml` and Cargo's documented release defaults.
+    /// Values reported by compiler-artifact JSON should be applied afterwards.
+    pub fn apply_release_profile_defaults(
+        &mut self,
+        config_root: &Path,
+        subject_root: &Path,
+        env_overrides: &[(String, String)],
+    ) {
+        let value = |key: &str, env_name: &str| {
+            effective_profile_value(
+                config_root,
+                subject_root,
+                "release",
+                key,
+                env_name,
+                env_overrides,
+            )
+        };
+        self.optimization_level =
+            value("opt-level", "CARGO_PROFILE_RELEASE_OPT_LEVEL").or_else(|| Some("3".to_owned()));
+        self.debug_info =
+            value("debug", "CARGO_PROFILE_RELEASE_DEBUG").or_else(|| Some("0".to_owned()));
+        self.debug_assertions = value("debug-assertions", "CARGO_PROFILE_RELEASE_DEBUG_ASSERTIONS")
+            .map(|value| matches!(value.as_str(), "true" | "1"))
+            .or(Some(false));
+        self.lto = value("lto", "CARGO_PROFILE_RELEASE_LTO").or_else(|| Some("false".to_owned()));
+        self.codegen_units = value("codegen-units", "CARGO_PROFILE_RELEASE_CODEGEN_UNITS")
+            .and_then(|value| value.parse::<u64>().ok())
+            .or(Some(16));
+        self.panic_strategy =
+            value("panic", "CARGO_PROFILE_RELEASE_PANIC").or_else(|| Some("unwind".to_owned()));
     }
 
     /// Attach the concrete command used to compile a subject revision.
@@ -206,15 +291,7 @@ impl BuildMetadata {
         let mut build = Self::collect_current(repository_root, subject_root);
         build.cargo_profile = "release".to_owned();
         build.features = Vec::new();
-        build.optimization_level =
-            profile_value(subject_root, "release", "opt-level").or_else(|| Some("3".to_owned()));
-        build.debug_info =
-            profile_value(subject_root, "release", "debug").or_else(|| Some("0".to_owned()));
-        build.debug_assertions = Some(false);
-        build.lto = profile_value(subject_root, "release", "lto");
-        build.codegen_units = profile_value(subject_root, "release", "codegen-units")
-            .and_then(|value| value.parse::<u64>().ok());
-        build.panic_strategy = profile_value(subject_root, "release", "panic");
+        build.apply_release_profile_defaults(repository_root, subject_root, &[]);
         build.build_command = vec![
             "cargo".to_owned(),
             "build".to_owned(),
@@ -370,6 +447,45 @@ pub fn fnv1a(bytes: &[u8]) -> u64 {
     hash
 }
 
+/// Hash the toolkit sources currently visible in this checkout using the same
+/// algorithm as the build script. This lets replay verify that a toolkit from
+/// a dirty working tree exactly matches its recorded fingerprint.
+pub fn toolkit_source_fingerprint() -> String {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let mut hash = 0xcbf2_9ce4_8422_2325_u64;
+    for relative in ["Cargo.toml", "build.rs"] {
+        hash_file(&root.join(relative), &mut hash);
+    }
+    hash_source_directory(&root.join("src"), &mut hash);
+    format!("{hash:016x}")
+}
+
+fn hash_source_directory(directory: &Path, hash: &mut u64) {
+    let Ok(entries) = fs::read_dir(directory) else {
+        return;
+    };
+    let mut entries: Vec<_> = entries.filter_map(Result::ok).collect();
+    entries.sort_by_key(|entry| entry.file_name());
+    for entry in entries {
+        let path = entry.path();
+        if path.is_dir() {
+            hash_source_directory(&path, hash);
+        } else if path.extension().and_then(|value| value.to_str()) == Some("rs") {
+            hash_file(&path, hash);
+        }
+    }
+}
+
+fn hash_file(path: &Path, hash: &mut u64) {
+    let Ok(bytes) = fs::read(path) else {
+        return;
+    };
+    for byte in bytes {
+        *hash ^= u64::from(byte);
+        *hash = hash.wrapping_mul(0x0000_0100_0000_01b3);
+    }
+}
+
 fn runtime_version(
     program: &str,
     arguments: &[&str],
@@ -388,32 +504,69 @@ fn runtime_version(
 }
 
 fn profile_value(root: &Path, profile: &str, key: &str) -> Option<String> {
-    let candidates = [
+    for manifest in [
         root.join("Cargo.toml"),
         root.join("crates/boundless-benchmark/Cargo.toml"),
-    ];
-    let mut found = None;
-    for manifest in candidates {
-        let Ok(text) = fs::read_to_string(manifest) else {
-            continue;
-        };
-        let Ok(table) = toml::from_str::<toml::Table>(&text) else {
-            continue;
-        };
-        if let Some(value) = table
-            .get("profile")
-            .and_then(|profiles| profiles.get(profile))
-            .and_then(|settings| settings.get(key))
-        {
-            found = Some(match value {
-                toml::Value::String(value) => value.clone(),
-                toml::Value::Integer(value) => value.to_string(),
-                toml::Value::Boolean(value) => value.to_string(),
-                other => other.to_string(),
-            });
+    ] {
+        if let Some(value) = manifest_profile_value(&manifest, profile, key) {
+            return Some(value);
         }
     }
-    found
+    None
+}
+
+fn effective_profile_value(
+    config_root: &Path,
+    subject_root: &Path,
+    profile: &str,
+    key: &str,
+    env_name: &str,
+    env_overrides: &[(String, String)],
+) -> Option<String> {
+    for (name, value) in env_overrides {
+        if name == env_name {
+            return nonempty(Some(value.as_str()));
+        }
+    }
+    if let Ok(value) = std::env::var(env_name)
+        && let Some(value) = nonempty(Some(value.as_str()))
+    {
+        return Some(value);
+    }
+    for root in [config_root, subject_root] {
+        for relative in [".cargo/config.toml", ".cargo/config"] {
+            let path = root.join(relative);
+            if let Ok(text) = fs::read_to_string(path)
+                && let Ok(table) = toml::from_str::<toml::Table>(&text)
+                && let Some(value) = table
+                    .get("profile")
+                    .and_then(|profiles| profiles.get(profile))
+                    .and_then(|settings| settings.get(key))
+            {
+                return Some(toml_value_string(value));
+            }
+        }
+    }
+    profile_value(subject_root, profile, key).or_else(|| profile_value(config_root, profile, key))
+}
+
+fn manifest_profile_value(manifest: &Path, profile: &str, key: &str) -> Option<String> {
+    let text = fs::read_to_string(manifest).ok()?;
+    let table = toml::from_str::<toml::Table>(&text).ok()?;
+    let value = table
+        .get("profile")
+        .and_then(|profiles| profiles.get(profile))
+        .and_then(|settings| settings.get(key))?;
+    Some(toml_value_string(value))
+}
+
+fn toml_value_string(value: &toml::Value) -> String {
+    match value {
+        toml::Value::String(value) => value.clone(),
+        toml::Value::Integer(value) => value.to_string(),
+        toml::Value::Boolean(value) => value.to_string(),
+        other => other.to_string(),
+    }
 }
 
 fn cargo_config_fingerprint(root: &Path) -> Option<String> {
@@ -423,6 +576,86 @@ fn cargo_config_fingerprint(root: &Path) -> Option<String> {
         }
     }
     None
+}
+
+fn effective_rustflags(
+    root: &Path,
+    target_triple: Option<&str>,
+    env_overrides: &[(String, String)],
+) -> (Option<String>, Option<String>) {
+    for (name, value) in env_overrides {
+        if name == "RUSTFLAGS" || name == "CARGO_ENCODED_RUSTFLAGS" {
+            let flags = normalize_rustflags(value);
+            return (
+                nonempty(Some(flags.as_str())),
+                Some(format!("environment override {name}")),
+            );
+        }
+    }
+    for name in ["CARGO_ENCODED_RUSTFLAGS", "RUSTFLAGS"] {
+        if let Ok(value) = std::env::var(name) {
+            let flags = normalize_rustflags(&value);
+            if let Some(flags) = nonempty(Some(flags.as_str())) {
+                return (Some(flags), Some(format!("environment {name}")));
+            }
+        }
+    }
+    if let Some(flags) = config_rustflags(root, target_triple) {
+        return (Some(flags), Some("Cargo configuration".to_owned()));
+    }
+    (None, Some("default (no RUSTFLAGS)".to_owned()))
+}
+
+fn normalize_rustflags(value: &str) -> String {
+    value
+        .split('\u{1f}')
+        .map(str::trim)
+        .filter(|part| !part.is_empty())
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+fn extract_flag_value(flags: &str, name: &str) -> Option<String> {
+    let tokens: Vec<&str> = flags.split_whitespace().collect();
+    for (index, token) in tokens.iter().enumerate() {
+        let prefixes = [
+            format!("-C{name}="),
+            format!("--{name}="),
+            format!("-C{name}"),
+        ];
+        for prefix in prefixes {
+            if let Some(value) = token.strip_prefix(&prefix) {
+                if value.is_empty() {
+                    return tokens.get(index + 1).map(|value| (*value).to_owned());
+                }
+                return Some(value.to_owned());
+            }
+        }
+    }
+    None
+}
+
+fn config_rustflags(root: &Path, target_triple: Option<&str>) -> Option<String> {
+    let path = [".cargo/config.toml", ".cargo/config"]
+        .into_iter()
+        .map(|relative| root.join(relative))
+        .find(|path| path.is_file())?;
+    let text = fs::read_to_string(path).ok()?;
+    let table: toml::Table = toml::from_str(&text).ok()?;
+    let from_target = target_triple.and_then(|triple| {
+        table
+            .get("target")
+            .and_then(|targets| targets.get(triple))
+            .and_then(|target| target.get("rustflags"))
+    });
+    let from_build = table.get("build").and_then(|build| build.get("rustflags"));
+    let array = from_target.or(from_build)?.as_array()?;
+    let flags: Vec<String> = array
+        .iter()
+        .filter_map(toml::Value::as_str)
+        .map(str::to_owned)
+        .collect();
+    (!flags.is_empty()).then(|| flags.join(" "))
 }
 
 fn lockfile_fingerprint(root: &Path) -> Option<String> {
