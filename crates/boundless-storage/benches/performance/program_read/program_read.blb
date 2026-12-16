@@ -1,0 +1,16 @@
+# CNC program reads
+
+Measure Storage::read on warm local files through direct and three-level
+nested paths. Include path validation, file operations, bounded UTF-8 reads
+and disposal of the returned text. Set up and check fixtures outside the
+measurement loops. Latency is the median of sample means. Allocation counts
+and requested bytes per read use a separate fixed-iteration loop.
+
+>>> parameter small_bytes 4096
+>>> parameter large_bytes 262144
+>>> setting modes latency,allocations
+>>> setting warmup_operations 128
+>>> setting iterations 256
+>>> setting repetitions 7
+>>> setting timeout_ms 60000
+>>> version 1

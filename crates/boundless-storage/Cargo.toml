@@ -1,0 +1,24 @@
+[package]
+name = "boundless-storage"
+version.workspace = true
+edition.workspace = true
+autobenches = false
+
+[dependencies]
+cap-std.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2 = "0.11"
+thiserror.workspace = true
+
+[dev-dependencies]
+boundless-benchmark = { path = "../boundless-benchmark" }
+tempfile.workspace = true
+
+[[bench]]
+name = "program_read"
+path = "benches/performance/program_read/program_read.rs"
+harness = false
+
+[target.'cfg(target_os = "macos")'.dependencies]
+rustix = { version = "1.1", features = ["fs"] }

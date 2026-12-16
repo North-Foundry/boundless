@@ -1,4 +1,4 @@
-//! Runner-owned detached Git worktrees and temporary directories.
+//! Detached Git worktrees and temporary directories for benchmark runs.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -7,6 +7,29 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 const TEMPORARY_PATH_ATTEMPTS: usize = 100;
 static TEMPORARY_PATH_COUNTER: AtomicUsize = AtomicUsize::new(0);
+
+/// A temporary directory for benchmark fixtures, removed when dropped.
+pub struct TemporaryDirectory {
+    path: PathBuf,
+}
+
+impl TemporaryDirectory {
+    /// Reserve an empty directory under the system temporary directory.
+    pub fn create() -> Result<Self, String> {
+        reserve_temporary_directory().map(|path| Self { path })
+    }
+
+    /// Return the directory path for fixture setup.
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+}
+
+impl Drop for TemporaryDirectory {
+    fn drop(&mut self) {
+        remove_exact_path(&self.path);
+    }
+}
 
 /// A detached Git worktree owned by the current run.
 pub(crate) struct TemporaryWorktree {
@@ -147,6 +170,23 @@ pub(crate) fn reserve_temporary_directory() -> Result<PathBuf, String> {
     Err(format!(
         "cannot reserve a unique temporary directory after {TEMPORARY_PATH_ATTEMPTS} attempts"
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /**
+     * Verify that dropping a fixture directory removes its contents.
+     */
+    #[test]
+    fn temporary_directory_removes_its_fixtures() {
+        let directory = TemporaryDirectory::create().unwrap();
+        let path = directory.path().to_path_buf();
+        fs::write(path.join("fixture"), b"program").unwrap();
+        drop(directory);
+        assert!(!path.exists());
+    }
 }
 
 fn command_failure(command: &str, output: &Output) -> String {
