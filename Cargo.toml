@@ -1,5 +1,6 @@
 [workspace]
 members = [
+    "crates/boundless-hal",
     "crates/boundless-storage",
     "crates/boundless-state",
     "crates/boundless-math",
@@ -38,5 +39,6 @@ serde = { version = "1", features = ["derive"] }
 toml = "1"
 
 boundless-state = { path = "crates/boundless-state" }
+boundless-hal = { path = "crates/boundless-hal" }
 boundless-storage = { path = "crates/boundless-storage" }
 cap-std = "3"

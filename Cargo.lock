@@ -67,6 +67,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "boundless-hal"
+version = "0.1.0"
+dependencies = [
+ "thiserror",
+]
+
+[[package]]
 name = "boundless-kinematics"
 version = "0.1.0"
 dependencies = [
