@@ -12,7 +12,8 @@ pub struct VirtualBus {
 
 impl VirtualBus {
     /**
-     * Fail the given axis on the specified one-based exchange and thereafter.
+     * Fail the given zero-based axis index on the specified one-based exchange
+     * and thereafter. Initialization rejects cycle zero and out-of-range axes.
      */
     pub fn with_fault(cycle: u64, index: usize) -> Self {
         Self {
@@ -47,7 +48,9 @@ impl Bus for VirtualBus {
                     || !axis.initial.is_finite()
                     || axes[..index].iter().any(|other| other.id == axis.id)
             })
-            || self.fault.is_some_and(|(_, index)| index >= axes.len())
+            || self
+                .fault
+                .is_some_and(|(cycle, index)| cycle == 0 || index >= axes.len())
         {
             return Err(DriveFault::Configuration);
         }

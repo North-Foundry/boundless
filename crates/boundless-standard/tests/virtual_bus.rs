@@ -45,6 +45,35 @@ fn cyclic_exchange() {
 }
 
 /**
+ * Reject cycle zero during initialization and inject cycle one on the first
+ * exchange.
+ */
+#[test]
+fn fault_injection_cycle_is_one_based() {
+    let axes = [Axis {
+        id: "X".into(),
+        initial: 2.,
+    }];
+    let period = Duration::from_millis(1);
+    let mut feedback = [Feedback::default()];
+    let mut invalid_bus = VirtualBus::with_fault(0, 0);
+    assert_eq!(
+        invalid_bus.initialize(&axes, period, &mut feedback),
+        Err(DriveFault::Configuration)
+    );
+    assert_eq!(feedback, [Feedback::default()]);
+
+    let mut bus = VirtualBus::with_fault(1, 0);
+    bus.initialize(&axes, period, &mut feedback).unwrap();
+    assert_eq!(
+        bus.cycle(&[Setpoint::default()], &mut feedback),
+        Err(DriveFault::Axis(0))
+    );
+    assert_eq!(feedback[0].state, DriveState::Faulted);
+    bus.shutdown();
+}
+
+/**
  * Keep distinct commands aligned with the configured axis order and reject
  * either kind of partial batch without updating feedback or advancing the bus.
  */
