@@ -1,0 +1,21 @@
+[package]
+name = "boundless-compiler"
+description = "Compile extensible G-code dialects to Boundless bytecode"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+autobenches = false
+
+[dependencies]
+boundless-bytecode.workspace = true
+boundless-gcode.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+boundless-benchmark = { path = "../boundless-benchmark" }
+boundless-vm.workspace = true
+
+[[bench]]
+name = "compile_gcode"
+path = "benches/performance/compile_gcode/compile_gcode.rs"
+harness = false

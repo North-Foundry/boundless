@@ -94,6 +94,14 @@ impl ResolvedBlock {
     }
 
     /**
+     * Consume this block and return its source span, ordered instructions, and
+     * resulting modal state without cloning their contents.
+     */
+    pub fn into_parts(self) -> (SourceSpan, Vec<ResolvedInstruction>, ModalState) {
+        (self.span, self.instructions, self.resulting_state)
+    }
+
+    /**
      * Build a resolved block from ordered instructions and its resulting modal state.
      */
     pub(super) fn new(

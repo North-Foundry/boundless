@@ -52,6 +52,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "boundless-compiler"
+version = "0.1.0"
+dependencies = [
+ "boundless-benchmark",
+ "boundless-bytecode",
+ "boundless-gcode",
+ "boundless-vm",
+ "thiserror",
+]
+
+[[package]]
 name = "boundless-core"
 version = "0.1.0"
 dependencies = [

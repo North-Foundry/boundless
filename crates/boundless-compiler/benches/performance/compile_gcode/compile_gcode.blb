@@ -1,0 +1,17 @@
+# G-code compilation
+
+Compile parsed G-code in an application-defined dialect with one explicit
+instruction followed by implicit modal continuations. Measure dialect
+resolution, bytecode construction, invocation table construction, and
+disposal of the compiled result. Source parsing, dialect construction,
+linking, and execution are outside the measured workload. Measure latency
+and allocation activity in separate loops.
+
+>>> parameter short_blocks 32
+>>> parameter long_blocks 1024
+>>> setting modes latency,allocations
+>>> setting warmup_operations 12
+>>> setting iterations 32
+>>> setting repetitions 7
+>>> setting timeout_ms 60000
+>>> version 1
