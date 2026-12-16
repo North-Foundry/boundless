@@ -1,6 +1,7 @@
 [workspace]
 members = [
     "crates/boundless-hal",
+    "crates/boundless-protocol",
     "crates/boundless-storage",
     "crates/boundless-state",
     "crates/boundless-math",
@@ -40,5 +41,6 @@ toml = "1"
 
 boundless-state = { path = "crates/boundless-state" }
 boundless-hal = { path = "crates/boundless-hal" }
+boundless-protocol = { path = "crates/boundless-protocol" }
 boundless-storage = { path = "crates/boundless-storage" }
 cap-std = "3"
