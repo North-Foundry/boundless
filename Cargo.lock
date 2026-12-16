@@ -94,6 +94,7 @@ version = "0.1.0"
 dependencies = [
  "boundless-bytecode",
  "boundless-core",
+ "boundless-hal",
  "boundless-math",
  "boundless-vm",
 ]

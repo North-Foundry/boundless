@@ -10,3 +10,4 @@ boundless-math.workspace = true
 boundless-core.workspace = true
 boundless-bytecode.workspace = true
 boundless-vm.workspace = true
+boundless-hal.workspace = true

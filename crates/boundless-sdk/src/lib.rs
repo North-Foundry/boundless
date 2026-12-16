@@ -106,6 +106,7 @@ pub use boundless_core::{
     project_nonlinear_constraints, resolve_axis_targets, validate_axis_targets,
     validate_path_sample, validate_profile_sample,
 };
+pub use boundless_hal as hal;
 pub use boundless_math::{MathError, Point, Scalar, Tolerance, Vector, interpolate_component};
 pub use boundless_vm::{
     Host, HostBindingError, HostError, HostFunctionId, HostHandler, HostLinkError, HostOutcome,
