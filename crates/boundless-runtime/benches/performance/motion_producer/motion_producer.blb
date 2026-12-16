@@ -1,0 +1,18 @@
+# Runtime motion producer
+
+Run a precompiled three-axis program with a 1 ms logical cycle. The short
+fixture fits in one planner window and the long fixture crosses window
+refills. Every measured run includes producer setup, linked VM execution,
+streaming planning, command sampling, and cleanup. The report shows full-run
+latency, amortized time per emitted command, and fixed-loop allocation metrics.
+A separate instrumented pass records time to first command and callback interval
+percentiles, reported as medians across repetitions.
+
+>>> parameter short_moves 3
+>>> parameter long_moves 96
+>>> setting modes latency,allocations
+>>> setting warmup_operations 4
+>>> setting iterations 8
+>>> setting repetitions 7
+>>> setting timeout_ms 60000
+>>> version 1

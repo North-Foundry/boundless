@@ -61,6 +61,9 @@ impl StreamingPlanner<'_> {
      * Honor the time policy by committing whole validated movements only.
      */
     pub(super) fn freeze_horizon(&mut self) {
+        if self.committed == self.published.len() {
+            return;
+        }
         let horizon = self.policy.commit_horizon(self.status());
         let now = self.executor.stream_time();
         let mut through = self.committed;
