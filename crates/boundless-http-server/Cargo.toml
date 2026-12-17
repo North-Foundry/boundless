@@ -1,0 +1,23 @@
+[package]
+name = "boundless-http-server"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+boundless-cnc.workspace = true
+boundless-state.workspace = true
+boundless-storage.workspace = true
+boundless-protocol.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+axum = { version = "0.8", features = ["ws"] }
+tokio = { version = "1", features = ["macros", "net", "rt", "sync", "time"] }
+tracing = "0.1"
+
+[dev-dependencies]
+boundless-standard.workspace = true
+tempfile.workspace = true
+tokio = { version = "1", features = ["net", "rt-multi-thread"] }
+tokio-tungstenite = "0.30"
+tower = { version = "0.5", features = ["util"] }
+futures-util = "0.3"
