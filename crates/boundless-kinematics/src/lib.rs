@@ -15,13 +15,14 @@ pub mod graph;
 pub mod identity;
 pub mod jacobian;
 pub mod joints;
-pub mod models;
+pub mod machine;
 pub mod runtime;
 pub mod solvers;
 pub mod tasks;
 pub mod transmissions;
 
 pub use error::KinematicsError;
+pub use machine::MachineKinematics;
 pub use math::{
     DenseMatrix, MathError, Matrix3, Scalar, Tolerance, Transform3, UnitQuaternion, Vector3,
 };

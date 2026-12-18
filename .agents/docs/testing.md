@@ -51,6 +51,12 @@ Every implemented crate must have meaningful automated tests, added with its mil
 - **Interchangeable kinematic solvers** run the bed-slinger, `CartesianXYZCHead`, `CartesianXYZCTable`, synthetic six-revolute and redundant mechanisms with normal equations, Householder QR and SVD; verify convergence, residuals, joint limits, workspace reuse, boxed dynamic selection and external-solver error propagation; and require no kinematic code change when the mathematical implementation is replaced.
 
 Keep tests independent of external services, physical hardware and wall-clock delays. Use explicit elapsed time and deterministic virtual execution.
+
+The standard machine model acceptance tests, model solver comparisons, and
+prepared allocation suite run with `cargo test -p boundless-standard`.
+Generic kinematic graph and extension tests run with
+`cargo test -p boundless-kinematics`.
+
 For host dispatch, the ignored release profile runs with
 `cargo test -p boundless-vm --release --test host_registry_performance -- --ignored --nocapture`
 and prints non-host, direct-host, linked-host, typed multi-argument,

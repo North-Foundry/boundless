@@ -1,19 +1,7 @@
 use std::marker::PhantomData;
 
-use boundless_math::{Transform3, Vector3};
-
-use crate::KinematicsError;
-use crate::joints::JointLimits;
-
-use super::{CartesianXYZCHead, CartesianXYZCTable};
-
-/// Mark a builder that constructs the rotary-head topology.
-#[derive(Clone, Copy, Debug)]
-pub struct CartesianXYZCHeadKind;
-
-/// Mark a builder that constructs the rotary-table topology.
-#[derive(Clone, Copy, Debug)]
-pub struct CartesianXYZCTableKind;
+use boundless_kinematics::joints::JointLimits;
+use boundless_kinematics::{KinematicsError, Transform3, Vector3};
 
 /// Positive-C rotation direction in the machine's right-handed coordinate system.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -49,8 +37,8 @@ pub struct RotaryConfiguration {
 
 impl RotaryConfiguration {
     /**
-     * Create defaults with identity placements, XYZ unit directions, an
-     * upward table axis, clockwise-positive C, and unbounded limits.
+     * Create defaults with identity placements, XYZ unit directions,
+     * clockwise-positive C about negative Z, and unbounded limits.
      */
     pub fn new() -> Self {
         Self {
@@ -114,7 +102,7 @@ impl Default for RotaryConfiguration {
 /// Typestate builder shared by the head-rotary and table-rotary XYZC models.
 #[derive(Clone, Debug)]
 pub struct RotaryBuilder<Kind> {
-    configuration: RotaryConfiguration,
+    pub(super) configuration: RotaryConfiguration,
     marker: PhantomData<Kind>,
 }
 
@@ -230,25 +218,5 @@ impl<Kind> Default for RotaryBuilder<Kind> {
      */
     fn default() -> Self {
         Self::new()
-    }
-}
-
-impl RotaryBuilder<CartesianXYZCHeadKind> {
-    /**
-     * Build the rotary-head reference topology.
-     */
-    pub fn build(self) -> Result<CartesianXYZCHead, KinematicsError> {
-        self.configuration.validate()?;
-        super::head::build(self.configuration)
-    }
-}
-
-impl RotaryBuilder<CartesianXYZCTableKind> {
-    /**
-     * Build the rotary-table reference topology.
-     */
-    pub fn build(self) -> Result<CartesianXYZCTable, KinematicsError> {
-        self.configuration.validate()?;
-        super::table::build(self.configuration)
     }
 }

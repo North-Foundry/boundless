@@ -25,10 +25,10 @@ requirements, or avoids panics.
 | Crate | Responsibility |
 | --- | --- |
 | `boundless-math` | Runtime-dimensional affine points and vectors, finite arithmetic, explicit tolerances, dense matrices, and extensible least-squares solvers |
-| `boundless-kinematics` | Generic mechanical graphs, joints, frames, transmissions, constraints, forward evaluation, tasks, numerical Jacobians, bounded inverse solving with configurable mathematical solvers, and reference configurations |
+| `boundless-kinematics` | Generic mechanical graphs, joints, frames, transmissions, constraints, forward evaluation, tasks, numerical Jacobians, and bounded inverse solving with configurable mathematical solvers |
 | `boundless-core` | Axis spaces, path and execution contracts, temporal profiles, kinematic constraints, planning, typed limits, validation, interpolation, and shared Euclidean linear-length measurement |
 | `boundless-sdk` | Public extension API over core geometry, profiles, kinematic planning, execution contracts, and diagnostics |
-| `boundless-standard` | Constant-velocity and trapezoidal profiles, trapezoidal generation, built-in linear and timed movement primitives, dwell, position-limit validator, and Euclidean metric |
+| `boundless-standard` | Standard machine models, constant-velocity and trapezoidal profiles, trapezoidal generation, built-in linear and timed movement primitives, dwell, position-limit validator, and Euclidean metric |
 | `boundless-sim` | Bounded virtual observation, movement sequencing, time-ordered samples, and trace export |
 | `boundless-cli` | The `boundless` simulation command, built on the SDK and simulator |
 | `boundless-benchmark` | Standardized `.blb` toolkit, Git-aware historical runner, reports, history, and replay |
@@ -64,9 +64,10 @@ See the focused guides for [execution](.agents/docs/execution.md),
 Mechanical kinematics is an independent crate over `boundless-math`. It
 compiles generic links, joints, frames, actuators, transmissions, constraints,
 and tasks into reusable runtime models, then evaluates forward kinematics and
-relative frame transforms or solves bounded inverse problems. The bed-slinger
-and two XYZC reference configurations are graph builders only. It is not wired
-into motion execution. See [kinematics](.agents/docs/kinematics.md).
+relative frame transforms or solves bounded inverse problems.
+`boundless_standard::kinematics` builds the bed-slinger and two XYZC models with
+the public graph API. Motion execution integration is pending.
+See [kinematics](.agents/docs/kinematics.md).
 
 The inverse solver separates kinematics from mathematics. It constructs the
 scaled augmented damped system and delegates the dense solve to a configurable

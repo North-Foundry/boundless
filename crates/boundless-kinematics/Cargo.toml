@@ -1,6 +1,6 @@
 [package]
 name = "boundless-kinematics"
-description = "Generic mechanical kinematics graphs and reference machine models"
+description = "Generic mechanical kinematics graphs, evaluation, and inverse solving"
 version.workspace = true
 edition.workspace = true
 authors.workspace = true

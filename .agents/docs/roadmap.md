@@ -27,9 +27,9 @@ joints, deterministic graph compilation, transactional forward evaluation,
 moving-frame relative transforms, actuator transmissions, built-in
 constraints, position/orientation/pose/joint-coordinate/composite tasks,
 numerical Jacobians with one-sided limit fallbacks, replaceable damped
-least-squares inverse solving, the bed-slinger and `CartesianXYZCHead` /
-`CartesianXYZCTable` builders, extension tests, examples, benchmarks, and
-documentation.
+least-squares inverse solving, extension tests, examples, benchmarks, and
+documentation. The bed-slinger, `CartesianXYZCHead`, and `CartesianXYZCTable`
+builders are provided by `boundless_standard::kinematics`.
 
 The mathematical solver milestone completed the public dense least-squares
 contract and reusable workspace, extracted the historical normal-equations

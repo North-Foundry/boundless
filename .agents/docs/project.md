@@ -14,7 +14,13 @@ bounded events and deferred reclamation. The caller supplies logical time
 and handles capacity stops. [Streaming](streaming.md) admits resolved affine
 blocks into a bounded window and replaces future motion between ticks.
 
-An independent `boundless-kinematics` crate provides generic mechanical graphs, joint models, frames, transmissions, constraints, forward frame evaluation, tasks, numerical Jacobians, bounded inverse solving, and reference bed-slinger and XYZC builders. Its mathematical least-squares implementation is selectable among normal-equations Cholesky, Householder QR and SVD. It depends only on `boundless-math` and is not wired into motion execution, simulation, G-code, or hardware.
+An independent `boundless-kinematics` crate provides generic mechanical graphs,
+joint models, frames, transmissions, constraints, forward frame evaluation,
+tasks, numerical Jacobians, and bounded inverse solving. Its mathematical
+least-squares implementation is selectable among normal-equations Cholesky,
+Householder QR, and SVD. The bed-slinger and XYZC builders live in
+`boundless_standard::kinematics` and use the public graph API. Integration into
+motion execution, simulation, G-code, and hardware is pending.
 
 An independent `boundless-bytecode` crate defines the typed in-memory target
 for compiled programs: boolean, integer and floating-point constants, a small

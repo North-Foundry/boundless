@@ -7,7 +7,6 @@ use boundless_kinematics::compiler::CompiledKinematics;
 use boundless_kinematics::graph::KinematicGraphBuilder;
 use boundless_kinematics::identity::JointId;
 use boundless_kinematics::joints::{PrismaticJoint, RevoluteJoint};
-use boundless_kinematics::models::{BedSlinger, CartesianXYZCHead, CartesianXYZCTable};
 use boundless_kinematics::runtime::{KinematicConfiguration, KinematicEvaluationContext};
 use boundless_kinematics::solvers::{
     DampedLeastSquares, HouseholderQR, KinematicProblem, KinematicSolution, KinematicSolver,
@@ -15,6 +14,7 @@ use boundless_kinematics::solvers::{
 };
 use boundless_kinematics::tasks::{KinematicTask, PositionTask};
 use boundless_kinematics::{Scalar, Transform3, Vector3};
+use boundless_standard::kinematics::{BedSlinger, CartesianXYZCHead, CartesianXYZCTable};
 
 const UNDERESTIMATED_SCALE: [Scalar; 1] = [1.0];
 const UNDERESTIMATED_TOLERANCE: [Scalar; 1] = [1e-9];

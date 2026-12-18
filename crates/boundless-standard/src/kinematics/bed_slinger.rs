@@ -1,12 +1,10 @@
-use boundless_math::{Transform3, Vector3};
-
-use crate::KinematicsError;
-use crate::actuators::Actuator;
-use crate::compiler::CompiledKinematics;
-use crate::graph::{JointControl, KinematicGraph, KinematicGraphBuilder};
-use crate::identity::{ActuatorId, FrameId, JointId};
-use crate::joints::{JointLimits, PrismaticJoint};
-use crate::tasks::RelativePositionTask;
+use boundless_kinematics::actuators::Actuator;
+use boundless_kinematics::compiler::CompiledKinematics;
+use boundless_kinematics::graph::{JointControl, KinematicGraph, KinematicGraphBuilder};
+use boundless_kinematics::identity::{ActuatorId, FrameId, JointId};
+use boundless_kinematics::joints::{JointLimits, PrismaticJoint};
+use boundless_kinematics::tasks::RelativePositionTask;
+use boundless_kinematics::{KinematicsError, MachineKinematics, Transform3, Vector3};
 
 /// Typed joint handles for the bed-slinger reference machine.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -60,7 +58,7 @@ impl BedSlinger {
      * Compile the graph through the shared generic compiler.
      */
     pub fn compile(&self) -> Result<CompiledKinematics, KinematicsError> {
-        self.graph.compile()
+        MachineKinematics::compile(self)
     }
 
     /**
@@ -88,7 +86,7 @@ impl BedSlinger {
      * Build the default nozzle-relative-to-build-plate position task.
      */
     pub fn position_task(&self, target: Vector3) -> RelativePositionTask {
-        RelativePositionTask::new(self.frames.build_plate, self.frames.nozzle_tcp, target)
+        MachineKinematics::position_task(self, target)
     }
 
     /**
@@ -96,6 +94,29 @@ impl BedSlinger {
      */
     pub fn actuator(&self, actuator: ActuatorId) -> Result<&Actuator, KinematicsError> {
         self.graph.actuator(actuator)
+    }
+}
+
+impl MachineKinematics for BedSlinger {
+    /**
+     * Borrow the bed-slinger graph.
+     */
+    fn graph(&self) -> &KinematicGraph {
+        self.graph()
+    }
+
+    /**
+     * Use the nozzle center point as the tool frame.
+     */
+    fn tool_frame(&self) -> FrameId {
+        self.frames.nozzle_tcp
+    }
+
+    /**
+     * Use the moving build plate as the workpiece frame.
+     */
+    fn workpiece_frame(&self) -> FrameId {
+        self.frames.build_plate
     }
 }
 

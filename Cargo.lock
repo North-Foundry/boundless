@@ -173,6 +173,7 @@ name = "boundless-standard"
 version = "0.1.0"
 dependencies = [
  "boundless-gcode",
+ "boundless-kinematics",
  "boundless-sdk",
  "thiserror",
 ]

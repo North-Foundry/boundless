@@ -13,12 +13,13 @@ KinematicGraph -> KinematicCompiler -> CompiledKinematics
 `JointModel` separates stored position-coordinate dimension from tangent
 dimension, so quaternion joints such as spherical and floating joints are not
 forced through fixed-size Euclidean assumptions. Forward evaluation is a single
-deterministic traversal; relative frame transformations are generic. The
-reference configurations only build graphs:
+deterministic traversal and supports relative frame transformations.
 
-- `BedSlinger`
-- `CartesianXYZCHead`
-- `CartesianXYZCTable`
+`boundless_standard::kinematics` provides ready-to-use graph builders for
+`BedSlinger`, `CartesianXYZCHead`, and `CartesianXYZCTable`. Each implements
+`MachineKinematics`, which exposes the graph and tool and workpiece frames
+through a common interface. To run the rotary head example, use
+`cargo run -p boundless-standard --example rotary_head`.
 
 Inverse solving uses a replaceable `KinematicSolver`; the provided
 `DampedLeastSquares` implementation uses central finite differences with

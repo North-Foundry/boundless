@@ -1,12 +1,15 @@
-//! Reference machines constructed entirely from generic graph primitives.
+//! Standard machine models built with
+//! [`KinematicGraphBuilder`](boundless_kinematics::graph::KinematicGraphBuilder).
+//! Use [`MachineKinematics`](boundless_kinematics::MachineKinematics) to work
+//! with any model through the same graph and frame interface.
 
 mod bed_slinger;
-mod rotary;
+mod cartesian_xyzc;
 
 pub use bed_slinger::{
     BedSlinger, BedSlingerActuators, BedSlingerBuilder, BedSlingerFrames, BedSlingerJoints,
 };
-pub use rotary::{
+pub use cartesian_xyzc::{
     CartesianXYZCHead, CartesianXYZCHeadKind, CartesianXYZCTable, CartesianXYZCTableKind,
     RotaryActuators, RotaryBuilder, RotaryConfiguration, RotaryFrames, RotaryJoints, RotationSense,
 };

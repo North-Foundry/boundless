@@ -1,9 +1,9 @@
 use boundless_kinematics::joints::JointLimits;
-use boundless_kinematics::models::CartesianXYZCHead;
 use boundless_kinematics::solvers::{
     DampedLeastSquares, KinematicProblem, KinematicSolution, KinematicSolver, SolverWorkspace,
 };
 use boundless_kinematics::{Scalar, Tolerance, Transform3, Vector3};
+use boundless_standard::kinematics::CartesianXYZCHead;
 
 /** Return a tight comparison tolerance. */
 fn tight() -> Tolerance {

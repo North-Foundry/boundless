@@ -1,5 +1,5 @@
 use boundless_kinematics::Tolerance;
-use boundless_kinematics::models::{CartesianXYZCHead, CartesianXYZCTable};
+use boundless_standard::kinematics::{CartesianXYZCHead, CartesianXYZCTable};
 
 #[test]
 fn rotary_head_and_rotary_table_share_runtime_but_differ_by_topology() {

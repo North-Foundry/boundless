@@ -269,9 +269,18 @@ contract, supported shapes, numerical limits and selection API are documented in
 
 ## Reference kinematic configurations
 
-All three reference configurations are graph builders only. They contain no
-machine-specific forward kinematics, inverse kinematics, Jacobian, or
-transformation composition.
+`boundless_standard::kinematics` provides the three reference configurations.
+Each builder supplies a topology and a default task. Forward evaluation,
+inverse solving, Jacobians, and frame transformations use the public
+`boundless-kinematics` APIs.
+
+Each topology and its builder implementation live in their own source file.
+The `boundless_kinematics::MachineKinematics` trait gives callers a common
+interface for the graph, tool frame, workpiece frame, compilation, and
+relative-position tasks. Callers can use `&dyn MachineKinematics` after choosing
+a concrete model. The `cartesian_xyzc` module groups the head and table
+topologies with their shared rotary configuration, handles, and physical C
+coordinate task.
 
 The two XYZC configurations are application-neutral reference
 mechanisms. Their identifiers describe the kinematic topology rather than a

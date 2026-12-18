@@ -7,7 +7,6 @@ use boundless_kinematics::jacobian::{
     FiniteDifferenceSteps, JacobianWorkspace, numerical_jacobian,
 };
 use boundless_kinematics::joints::{JointCoordinate, JointModel, RevoluteJoint, TangentKind};
-use boundless_kinematics::models::BedSlinger;
 use boundless_kinematics::runtime::KinematicEvaluationContext;
 use boundless_kinematics::solvers::{
     DampedLeastSquares, KinematicProblem, KinematicSolution, KinematicSolver, SolutionStatus,
@@ -607,10 +606,13 @@ fn external_transmission_maps_actuator_and_inverse() {
 
 #[test]
 fn external_solver_solves_a_reachable_target() {
-    let model = BedSlinger::builder().build().expect("model");
-    let compiled = model.compile().expect("compile");
+    let (compiled, _, _, base_frame, tcp) = xy_graph();
     let seed = compiled.neutral_configuration().expect("neutral");
-    let task = model.position_task(Vector3::new(8.0, 3.0, 2.0).expect("target"));
+    let task = RelativePositionTask::new(
+        base_frame,
+        tcp,
+        Vector3::new(8.0, 3.0, 0.0).expect("target"),
+    );
     let problem = KinematicProblem::new(compiled.clone(), task, seed).expect("problem");
     let mut workspace = SolverWorkspace::new(compiled.clone()).expect("workspace");
     let mut solution = KinematicSolution::invalid();

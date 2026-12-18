@@ -1,11 +1,12 @@
 [package]
 name = "boundless-standard"
-description = "Standard motion primitives, validators, metrics, and G-code instructions for Boundless"
+description = "Standard motion primitives, machine models, validators, metrics, and G-code instructions for Boundless"
 version.workspace = true
 edition.workspace = true
 authors.workspace = true
 
 [dependencies]
 boundless-gcode.workspace = true
+boundless-kinematics.workspace = true
 boundless-sdk.workspace = true
 thiserror.workspace = true

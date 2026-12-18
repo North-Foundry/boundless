@@ -7,10 +7,10 @@
 | `boundless-math` | Scalar, dynamic-dimensional vectors and points, fixed-size three-dimensional rigid mathematics, dense matrices, and extensible dense least-squares solvers. Independent of motion concepts. | No Boundless dependencies |
 | `boundless-bytecode` | Domain-independent typed values, instructions, immutable validated programs, host import metadata, and checked program construction. Defines an in-memory compiler target without binary encoding. | `thiserror` |
 | `boundless-vm` | Domain-independent bounded bytecode execution, resource-limited stack machine, generic host-call contract, extensible host registry, program-bound linking, and indexed host dispatch. | `boundless-bytecode`, `thiserror` |
-| `boundless-kinematics` | Generic mechanical links, joints, frames, actuators, transmissions, constraints, graph compilation, forward evaluation, tasks, numerical Jacobians, bounded inverse solving with configurable mathematical solvers, and reference machine builders. Independent of the motion kernel. | `boundless-math` |
+| `boundless-kinematics` | Generic mechanical links, joints, frames, actuators, transmissions, constraints, graph compilation, forward evaluation, tasks, numerical Jacobians, and bounded inverse solving with configurable mathematical solvers. Independent of the motion kernel. | `boundless-math` |
 | `boundless-core` | Axis model, path geometry and contracts, temporal motion profiles, profile generation and sample validation, motion programming and constrained planning, per-axis kinematic limits and normalized projection, behavioral execution, validation contracts and typed limits, temporal interpolation, analytical kinematics, and the shared Euclidean linear-length measurement. | `boundless-math` |
 | `boundless-sdk` | Public extension API, deliberate re-exports, prelude, profile and kinematic contracts, execution, validation, diagnostics, bytecode host linking, and reusable geometry toolkits. | `boundless-math`, `boundless-core`, `boundless-bytecode`, `boundless-vm` |
-| `boundless-standard` | First-party implementations of SDK contracts: constant-velocity, trapezoidal and S-curve profiles, constrained generation, linear and timed movement primitives, dwell, position-limit validator, and Euclidean metric. | `boundless-sdk` |
+| `boundless-standard` | Standard machine models and first-party implementations of SDK contracts: constant-velocity, trapezoidal and S-curve profiles, constrained generation, linear and timed movement primitives, dwell, position-limit validator, and Euclidean metric. | `boundless-kinematics`, `boundless-sdk` |
 | `boundless-sim` | Simulation configuration, bounded virtual observation, trace recording, and export. Uses SDK execution APIs and the standard borrowed timed primitive. | `boundless-sdk`, `boundless-standard` |
 | `boundless-cli` | Argument handling, simulation orchestration, export, and user-facing summaries. | `boundless-sdk`, `boundless-sim` |
 | `boundless-benchmark` | Benchmarking toolkit (`.blb` parsing/discovery, timing, allocation/memory primitives, metrics, reports, history, replay) and Git-aware external runner. | No application crates |
@@ -86,11 +86,13 @@ Mechanical kinematics is a separate, independent layer documented in
 [kinematics.md](kinematics.md). `boundless-kinematics` compiles generic
 mechanical graphs into immutable models shared by independent runtimes. It
 provides forward frame evaluation, transmission and constraint contracts,
-tasks, numerical Jacobians, a replaceable inverse solver, and three reference
-machine builders. It does not integrate with `MotionExecutor`, motion
-primitives, simulation, or hardware. The temporal `KinematicError` and
-per-axis limits in core remain unrelated to the mechanical `KinematicsError`
-and joint models in this crate.
+tasks, numerical Jacobians, and a replaceable inverse solver.
+`boundless_standard::kinematics` provides three machine builders using the
+public graph API. The builders produce models that implement the
+`MachineKinematics` interface from `boundless-kinematics`. Motion execution,
+simulation, and hardware integration remain pending. The temporal
+`KinematicError` and per-axis limits in core remain distinct from the
+mechanical `KinematicsError` and joint models.
 
 `boundless-math` owns the dense least-squares contract and its concrete
 algorithms. `boundless-kinematics` supplies the augmented damped problem and
