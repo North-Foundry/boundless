@@ -1,0 +1,235 @@
+//! Public CNC handle and coordination of worker startup and shutdown.
+
+mod startup;
+
+use crate::{
+    Diagnostic, Error, Mode, Prepared, SchedulingStatus, ShutdownError,
+    actor::{Reply, Request},
+    cycle::SCHEDULER_FAULT,
+    publication::Publication,
+};
+use boundless_state::Registry;
+use crossbeam_channel::{Sender, bounded};
+use std::{
+    sync::{Arc, Mutex},
+    thread,
+};
+
+/**
+ * Shared handle to a single CNC and its observable state.
+ *
+ * Clones send commands to the same actor. Commands are synchronous and can
+ * block until the cyclic worker acknowledges a transition. Call
+ * [`Controller::try_shutdown`] to stop the workers and close the bus.
+ * The worker prepares each setpoint after the previous exchange. Commands
+ * arriving after preparation are considered for the following setpoint.
+ */
+#[derive(Clone)]
+pub struct Controller {
+    registry: Registry,
+    axes: Arc<Vec<String>>,
+    sender: Sender<(Request, Reply)>,
+    shutdown: Arc<Mutex<Shutdown>>,
+    publication: Publication,
+    scheduling: SchedulingStatus,
+}
+
+/**
+ * Join handles or the cached result of the terminal shutdown attempt.
+ */
+enum Shutdown {
+    Running {
+        actor: thread::JoinHandle<()>,
+        motion: thread::JoinHandle<Result<(), ShutdownError>>,
+    },
+    Finished(Result<(), ShutdownError>),
+}
+
+impl Controller {
+    /**
+     * Stop the controller and wait for its workers to exit.
+     *
+     * Logs a terminal failure. Use [`Self::try_shutdown`] to handle it directly.
+     */
+    pub fn shutdown(&self) {
+        if let Err(error) = self.try_shutdown() {
+            tracing::error!(%error, "CNC shutdown failed");
+        }
+    }
+
+    /**
+     * Stop the controller and wait for the bus to shut down.
+     *
+     * A normal shutdown closes command admission and brakes active motion.
+     * After joining the workers, the controller publishes the terminal state
+     * with commands disabled. Publication failures are logged. Concurrent
+     * and subsequent callers receive the same shutdown result.
+     *
+     * # Errors
+     *
+     * - [`ShutdownError::Worker`] if a worker panics.
+     * - [`ShutdownError::Motion`] if motion or the drive bus faults.
+     * - [`ShutdownError::Scheduling`] if the cyclic worker fails to wait for its
+     *   next deadline. In this case the worker disables the bus and reports
+     *   `SCHEDULER_FAULT`.
+     */
+    pub fn try_shutdown(&self) -> Result<(), ShutdownError> {
+        let mut guard = self
+            .shutdown
+            .lock()
+            .unwrap_or_else(|error| error.into_inner());
+        match std::mem::replace(&mut *guard, Shutdown::Finished(Ok(()))) {
+            Shutdown::Running { actor, motion } => {
+                // A disconnected request channel means the actor has already exited.
+                let _ = self.sender.send((Request::Shutdown, bounded(1).0));
+                let actor_result = actor.join().map_err(|_| ShutdownError::Worker("cnc"));
+                let motion_result = motion
+                    .join()
+                    .unwrap_or(Err(ShutdownError::Worker("motion")));
+                let fault = match motion_result {
+                    Err(ShutdownError::Motion(code)) => Some(code),
+                    Err(ShutdownError::Scheduling(_)) => Some(SCHEDULER_FAULT),
+                    _ => None,
+                };
+                if let Err(error) = self.publication.finish(fault) {
+                    tracing::error!(%error, "CNC shutdown publication failed");
+                }
+                let result = actor_result.and(motion_result);
+                *guard = Shutdown::Finished(result);
+                result
+            }
+            Shutdown::Finished(result) => {
+                *guard = Shutdown::Finished(result);
+                result
+            }
+        }
+    }
+
+    /**
+     * Access observable machine state and register extension subtrees.
+     */
+    pub fn registry(&self) -> Registry {
+        self.registry.clone()
+    }
+
+    /**
+     * Return the policy installed on the cyclic worker at startup.
+     */
+    pub fn scheduling(&self) -> SchedulingStatus {
+        self.scheduling
+    }
+
+    /**
+     * Compile source against this machine's ordered axes.
+     *
+     * The returned snapshot can be installed into a program buffer separately.
+     *
+     * # Errors
+     *
+     * Returns a source or configuration diagnostic if compilation fails.
+     */
+    pub fn compile(&self, source: String) -> Result<Prepared, Diagnostic> {
+        Prepared::compile(self.axes.clone(), source)
+    }
+
+    /**
+     * Install an AUTO snapshot and publish its machine-relative path.
+     *
+     * # Errors
+     *
+     * Returns [`Error::Configuration`] for a snapshot with different axis names
+     * or order, or [`Error::Inhibited`] when the machine cannot accept downloads.
+     * Command submission and state publication can also fail.
+     */
+    pub fn download_auto(&self, path: String, program: Prepared) -> Result<(), Error> {
+        if !program.matches_axes(&self.axes) {
+            return Err(Error::Configuration);
+        }
+        self.request(Request::Auto(path, program))
+    }
+
+    /**
+     * Install an MDI snapshot while retaining the AUTO buffer.
+     *
+     * The axis compatibility, admission, and error rules match
+     * [`Self::download_auto`].
+     */
+    pub fn download_mdi(&self, program: Prepared) -> Result<(), Error> {
+        if !program.matches_axes(&self.axes) {
+            return Err(Error::Configuration);
+        }
+        self.request(Request::Mdi(program))
+    }
+
+    /**
+     * Change the operating mode and select its corresponding program buffer.
+     *
+     * # Errors
+     *
+     * Returns [`Error::Inhibited`] while the machine is active or faulted, or
+     * while a transition is pending. Command submission and state publication
+     * can also fail.
+     */
+    pub fn mode(&self, mode: Mode) -> Result<(), Error> {
+        self.request(Request::Mode(mode))
+    }
+
+    /**
+     * Start the selected program or resume a held path.
+     *
+     * Success means the cyclic worker acknowledged running or the program
+     * already completed. Feedback and command availability are published
+     * before the call returns successfully.
+     *
+     * # Errors
+     *
+     * Returns [`Error::Empty`] when AUTO or MDI has no loaded program,
+     * [`Error::Inhibited`] when play is unavailable, or [`Error::Fault`] if
+     * execution faults while the command is pending. Worker and submission
+     * failures can also prevent acknowledgement.
+     */
+    pub fn play(&self) -> Result<(), Error> {
+        self.request(Request::Play)
+    }
+
+    /**
+     * Request a feed hold and wait for confirmed stationary feedback.
+     *
+     * A successful pause preserves the active path for [`Self::play`].
+     *
+     * # Errors
+     *
+     * Returns [`Error::Inhibited`] if pause is unavailable or interrupted,
+     * [`Error::Fault`] if execution faults while the command is pending, or
+     * [`Error::Unavailable`] if the request cannot be sent or acknowledged.
+     */
+    pub fn pause(&self) -> Result<(), Error> {
+        self.request(Request::Pause)
+    }
+
+    /**
+     * Stop the active path and wait for confirmed stationary feedback.
+     *
+     * The producer is retired before a successful reply.
+     *
+     * # Errors
+     *
+     * Returns [`Error::Inhibited`] if stop is unavailable or interrupted,
+     * [`Error::Fault`] if execution faults while the command is pending, or
+     * [`Error::Unavailable`] if the request cannot be sent or acknowledged.
+     */
+    pub fn stop(&self) -> Result<(), Error> {
+        self.request(Request::Stop)
+    }
+
+    /**
+     * Bound admission and wait for an actual controller result.
+     */
+    fn request(&self, request: Request) -> Result<(), Error> {
+        let (reply, receiver) = bounded(1);
+        self.sender
+            .try_send((request, reply))
+            .map_err(|_| Error::Unavailable)?;
+        receiver.recv().map_err(|_| Error::Unavailable)?
+    }
+}

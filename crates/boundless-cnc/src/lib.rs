@@ -1,0 +1,56 @@
+/*!
+ * Headless CNC controller for one active program at a time.
+ *
+ * [`Controller`] selects an AUTO or MDI program, runs it through the motion
+ * runtime and owns cyclic exchanges with the supplied HAL [`Bus`].
+ * Use [`Controller::registry`] to read feedback, execution state and command
+ * availability from another thread or an application adapter.
+ *
+ * This example prepares and selects an AUTO program on a virtual machine.
+ *
+ * ```
+ * use boundless_cnc::{Axis, Configuration, Controller, Limits, Mode};
+ * use boundless_standard::VirtualBus;
+ * use std::time::Duration;
+ *
+ * let cnc = Controller::new(
+ *     Configuration {
+ *         id: "virtual-x".into(),
+ *         axes: vec![Axis { id: "X".into(), initial: 0.0 }],
+ *         limits: Limits {
+ *             velocity: 40.0,
+ *             acceleration: 400.0,
+ *             jerk: 8_000.0,
+ *             cycle: Duration::from_millis(1),
+ *         },
+ *     },
+ *     VirtualBus::default(),
+ * ).unwrap();
+ * let program = cnc.compile("G90 G01 X5 F600".into()).unwrap();
+ * cnc.download_auto("user/example.bl".into(), program).unwrap();
+ * cnc.mode(Mode::Auto).unwrap();
+ * assert_eq!(cnc.registry().read("/cnc/execution").unwrap(), "ready");
+ * cnc.try_shutdown().unwrap();
+ * ```
+ */
+#![forbid(unsafe_code)]
+#![deny(missing_docs)]
+mod actor;
+mod controller;
+mod cycle;
+mod machine;
+mod producer;
+mod program;
+mod publication;
+mod ramp;
+pub use boundless_hal::{Axis, Bus, DriveFault, DriveState, Feedback, Setpoint};
+pub use boundless_runtime::{Diagnostic, Limits};
+pub use boundless_scheduling::{
+    CycleScheduler, PortableScheduler, RealtimePolicy, RealtimeScheduler, SchedulingError,
+    SchedulingStatus,
+};
+pub use controller::Controller;
+pub use cycle::timing::CycleTiming;
+pub use machine::OperatingMode as Mode;
+pub use machine::{Configuration, Error, Execution, OperatingMode, ShutdownError};
+pub use program::Prepared;

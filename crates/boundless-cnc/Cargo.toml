@@ -1,0 +1,20 @@
+[package]
+name = "boundless-cnc"
+version.workspace = true
+edition.workspace = true
+autobenches = false
+
+[dependencies]
+boundless-hal.workspace = true
+boundless-runtime.workspace = true
+boundless-scheduling.workspace = true
+boundless-state.workspace = true
+serde.workspace = true
+thiserror.workspace = true
+crossbeam-channel = "0.5"
+tracing = "0.1"
+sha2 = "0.11"
+
+[dev-dependencies]
+boundless-standard.workspace = true
+serde_json.workspace = true
