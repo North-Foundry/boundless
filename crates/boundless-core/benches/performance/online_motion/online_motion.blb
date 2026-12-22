@@ -1,0 +1,19 @@
+# Single-axis online velocity tracking
+
+Measure individual OnlineMotion ticks from prepared snapshots with velocity,
+acceleration and jerk limits of 4, 8 and 40. Cruise, start, brake, cross zero
+and retarget on consecutive 1 ms ticks. A two-second reversal exercises all
+five phases in one call. Timing includes timer overhead and can include OS
+preemption. The maximum is an observation, never a hard real-time bound.
+Use one iteration per latency observation. The allocation pass counts all
+operations in one fixed batch per scenario, separately from latency.
+
+>>> setting modes latency,allocations
+>>> setting warmup_operations 4
+>>> setting iterations 1
+>>> setting repetitions 2048
+>>> setting max_samples 4096
+>>> setting batch_size 20000
+>>> setting sampling_budget_ms 3000
+>>> setting relative_sample_error 0.02
+>>> version 1

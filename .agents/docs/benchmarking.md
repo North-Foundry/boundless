@@ -304,6 +304,48 @@ methodology version, and response consistency. A benchmark executable can also
 be invoked directly (`cargo bench -p <crate> --bench <name>`) for a local smoke
 check, but official reports and logs must come from the runner.
 
+## Online motion
+
+The [core benchmark](../../crates/boundless-core/benches/performance/online_motion/online_motion.blb)
+uses the runner's isolated harness. The runner supplies both crates, keeping
+the core manifest free of benchmark dependencies. Run the current sources with
+
+```bash
+cargo run --release --locked -p boundless-benchmark -- run --crate boundless-core --benchmark online_motion --worktree
+```
+
+The default plan measures one public tick per timing observation. It takes
+2,048 to 4,096 observations per scenario subject to the time budget. The
+JSON summaries include the mean, median, P95, P99 and observed maximum.
+Timer resolution and preemption can dominate individual readings.
+The maximum is not a proven execution bound. A separate fixed pass counts
+allocations, reallocations and deallocations over 20,000 calls per scenario.
+Snapshots keep the starting conditions fixed across repetitions. The rapid
+retargeting case cycles through consecutive states of an eight-request trace.
+Five cases use 1 ms, and one 2 s call traverses all five phases.
+Dirty runs return exit 5 and produce excluded `.invalid` reports.
+Use `--head-only` on a clean committed version for an official checkpoint.
+
+## Composite CNC execution
+
+Run `cargo run --release --locked -p boundless-benchmark -- run --crate boundless-cnc --benchmark composite_motion --worktree`.
+Use `--head-only` for official measurements after committing a clean source
+snapshot. A dirty checkout produces excluded `.invalid` reports and exit 5.
+
+The [composite workload](../../crates/boundless-cnc/benches/performance/composite_motion/composite_motion.blb)
+compares two standalone executions and three paired phases. The external
+runner calls a hidden workload entry point in the CNC crate so the generic
+worker and its lifecycle remain private. Report raw elapsed worker time
+from wake to the end of preparation over 240 consecutive 1 ms ticks after
+300 prelude ticks. Unpaced trials use adaptive whole-run sampling including
+setup and shutdown for the trial metric only. Each sampled window retains
+its individual worker times. Use one iteration per trial. A fixed number
+of portable-scheduler windows records wake delay, scheduled worker time
+and the number of cycles finishing at or beyond the next deadline.
+A separate fixed unpaced window counts allocations, reallocations and
+deallocations. The JSON summaries include the mean, median, P95, P99 and
+observed maximum. OS preemption may affect any wall-clock interval.
+
 ## Historical execution
 
 The runner follows the ECK principle. Normal execution compiles the current

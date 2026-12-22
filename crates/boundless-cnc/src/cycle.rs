@@ -2,10 +2,6 @@
 
 mod execution;
 pub(crate) mod path_clock;
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "Controller startup still selects only Clock")
-)]
 pub(crate) mod reactive;
 #[cfg(test)]
 mod reactive_tests;

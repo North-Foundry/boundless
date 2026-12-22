@@ -58,3 +58,9 @@ pub use motion_source::{
     AxisOwnership, AxisOwnershipError, Composite, CycleContext, MotionOutput, MotionSource,
 };
 pub use program::Prepared;
+
+// The isolated runner links this crate as a dependency. Keep the private
+// execution types behind one workload entry point, outside controller startup.
+#[doc(hidden)]
+#[path = "../benches/performance/composite_motion/workload.rs"]
+pub mod composite_workload;
