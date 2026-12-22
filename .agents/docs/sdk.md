@@ -15,6 +15,9 @@ validated `FeedRate`, then call `sample(elapsed, buffer)`, `progress_at`, or
 `position_at` on the resulting `TimedMovement`. The direct `LinearPath::new`
 and `TimedMovement::new` APIs accept explicit duration.
 
+The SDK root also exports `OnlineMotion`, `OnlineMotionState` and
+`OnlineMotionError` for [single-axis velocity tracking](motion.md#online-velocity-tracking).
+
 ## Profiles and kinematic planning
 
 Compose geometry with an application profile through

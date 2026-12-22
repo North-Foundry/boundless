@@ -125,6 +125,27 @@ phase integrals and extrema, grid fitting, signed axis limits, reachability,
 open boundaries, exact stops, curved rejection and grouped execution. Use
 the [simulation comparison](simulation.md#comparing-temporal-laws) for plotting.
 
+## Online motion
+
+Run the fast cases and the two separate million-tick validations with
+
+```bash
+cargo test --locked -p boundless-core --test online_motion --test online_motion_phases --test online_motion_precision --test online_motion_stress
+cargo test --release --locked -p boundless-core --test online_motion_stress -- --ignored
+```
+
+The [phase tests](../../crates/boundless-core/tests/online_motion_phases.rs)
+integrate prescribed jerk directly and sample both sides of switches,
+including five phases inside 1 ms. The precision tests exercise adjacent
+velocities, large origins, intermediate overflow and continuation after
+errors. Seeded tests vary the period and bound the integrated change in
+each derivative. The cap sweep checks the two neighboring binary64 values
+and the nominal threshold for each of 10,000 acceleration and jerk pairs.
+The ignored runs reproduce the randomized sweep over 200 configurations
+and check 500 consecutive round trips at a large origin without resets.
+Use the [online motion benchmark](benchmarking.md#online-motion) for
+separate single-tick latency and heap measurements.
+
 ## Deterministic CAM coverage
 
 Run both sizes of the connected contour suite with

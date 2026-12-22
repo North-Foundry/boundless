@@ -14,6 +14,55 @@ custom implementations returning it must keep sampling, derivative and
 projection semantics consistent. It does not change ordinary `LinearPath`
 construction or authorize coordinate snapping.
 
+## Online velocity tracking
+
+[`OnlineMotion`](../../crates/boundless-core/src/motion/online_motion.rs) starts
+one coordinate at rest at a caller-supplied position. Each `tick` holds a
+signed velocity request for a positive `Duration` and returns the endpoint
+position, velocity and acceleration. Units are axis units and seconds.
+`AxisKinematicLimit` must specify positive finite velocity, acceleration
+and jerk bounds V, A and J. A smaller optional deceleration bound reduces
+A symmetrically. Only the finite request is saturated to [−V, V].
+Invalid inputs and detected numerical errors leave the generator unchanged.
+
+The generator stores the release velocity `b = v + a |a| / (2 J)`. It is
+the velocity reached by bringing acceleration to zero at maximum opposing
+jerk. The release takes `|a| / J` seconds, so the signed area of its
+acceleration triangle is `a |a| / (2 J)`. During that release b stays fixed.
+If acceleration points away from the remaining change `target - b`,
+first release it. Then ramp
+in the direction of that change. For initial acceleration magnitude u,
+increasing the magnitude to p takes `(p - u) / J` seconds. The change in
+velocity and the change in remaining release area each have magnitude
+`(p² - u²) / (2 J)`, so the required peak is `sqrt(u² + J |target - b|)`.
+If it exceeds A, ramp to A and hold it until b reaches the target.
+Then release acceleration
+and coast for any remaining time. Each phase has a single acceleration
+sign, so velocity is monotone within it. The release velocity stays between
+its previous value and the bounded request, leaving room for the release.
+
+Each call can release the initial acceleration once, ramp up once, hold
+once, release once more and coast once. Each stage consumes only the time
+left in the tick. There is no loop or additional phase on crossing zero
+velocity. This gives a maximum of five phases, independent of tick length.
+For a phase lasting h seconds with accelerations a0 and a1, displacement
+is `h (v0 + h (2 a0 + a1) / 6)`. Velocity follows from b and a.
+Position, velocity and acceleration are continuous in the mathematical
+reference. Jerk may switch inside a tick. The sampled acceleration difference
+divided by the period measures average jerk. It cannot reveal every switch.
+
+A held request converges in finite time in exact arithmetic. A changed
+request can be overshot while nonzero acceleration unwinds. Repeated changes
+need not converge. The implementation retains the rounding residual of
+small updates to position, release velocity and acceleration. This lets
+sub-ulp increments accumulate across ticks. It halves both sides of the
+ramp area equation when a sum or difference would overflow. The reported
+state is still binary64. Adjacent samples may coincide, and finite
+differences amplify rounding at very short periods. Extreme underflow
+and unrepresentable states remain numerical limits. The bounds apply
+to the generated reference. They do not certify downstream interpolation
+or physical tracking. See the [validation commands](testing.md#online-motion).
+
 ## Temporal profiles
 
 A `MotionProfile` answers how normalized progress evolves over time. It owns a positive finite `Duration` and samples an explicit elapsed time in [zero, duration]:

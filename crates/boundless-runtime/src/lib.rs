@@ -9,6 +9,7 @@ mod runner;
 #[cfg(test)]
 mod bridge_tests;
 
+pub use boundless_sdk::OnlineMotion;
 pub use diagnostic::{Diagnostic, RuntimeError};
 pub use program::{Program, compile};
 pub use runner::{Limits, run, run_controlled};

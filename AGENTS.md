@@ -9,7 +9,7 @@ This is the single project instruction entry point. Read the applicable document
 - [kinematics.md](.agents/docs/kinematics.md) — mechanical graphs, joints, frames, transmissions, constraints, tasks, Jacobians, solvers, and reference machines.
 - [solvers.md](.agents/docs/solvers.md) — dense least-squares contract, workspaces, algorithms, numerical limits, and kinematic integration.
 - [axes.md](.agents/docs/axes.md) — axis identity, kinds, ordering, spaces, and positions.
-- [motion.md](.agents/docs/motion.md) — geometric paths, motion planning, interpolation, and timing.
+- [motion.md](.agents/docs/motion.md) — geometric paths, online velocity tracking, motion planning, interpolation, and timing.
 - [path-planning.md](.agents/docs/path-planning.md) — block permissions, geometric strategies, circular tolerances and nonlinear projection.
 
 - [s-curve.md](.agents/docs/s-curve.md) — affine jerk-limited profiles, quantized fitting and reachability.

@@ -28,6 +28,15 @@ pub struct Limits {
 
 impl Limits {
     /**
+     * Create a stationary single-axis reference using the same per-axis
+     * bounds as the planner. Reject invalid limits and non-finite origins.
+     */
+    pub fn online_motion(self, position: f64) -> Result<crate::OnlineMotion, RuntimeError> {
+        crate::OnlineMotion::new(position, self.validate()?)
+            .map_err(|_| RuntimeError::InvalidInitialPosition)
+    }
+
+    /**
      * Validate caller inputs before allocating a VM or emitting any commands.
      */
     fn validate(self) -> Result<AxisKinematicLimit, RuntimeError> {
