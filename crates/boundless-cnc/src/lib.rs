@@ -55,6 +55,6 @@ pub use cycle::timing::CycleTiming;
 pub use machine::OperatingMode as Mode;
 pub use machine::{Configuration, Error, Execution, OperatingMode, ShutdownError};
 pub use motion_source::{
-    AxisOwnership, AxisOwnershipError, CycleContext, MotionOutput, MotionSource,
+    AxisOwnership, AxisOwnershipError, Composite, CycleContext, MotionOutput, MotionSource,
 };
 pub use program::Prepared;

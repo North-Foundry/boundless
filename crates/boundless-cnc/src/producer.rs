@@ -160,4 +160,6 @@ impl Producer {
 }
 
 #[cfg(test)]
+mod teardown;
+#[cfg(test)]
 mod tests;

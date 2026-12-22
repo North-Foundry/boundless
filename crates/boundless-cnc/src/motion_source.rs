@@ -1,9 +1,11 @@
 //! Contract for producing cyclic motion commands.
 
 mod axis_ownership;
+mod composite;
 
 use crate::{Execution, Feedback, Setpoint};
 pub use axis_ownership::{AxisOwnership, AxisOwnershipError};
+pub use composite::Composite;
 use std::time::Duration;
 
 /**

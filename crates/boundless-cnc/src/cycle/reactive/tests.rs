@@ -1,5 +1,6 @@
 //! Run the real cyclic owner with a synchronous, bounded simulated bus.
 
+mod composite;
 mod faults;
 mod motion;
 

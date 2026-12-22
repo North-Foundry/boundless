@@ -179,3 +179,57 @@ certificates after adversarial extensions, ring wrap, stale candidates,
 failed reservations and fitting, minimum workspace sizes, prepared heap
 traffic, and the [streaming example](simulation.md#streaming-example).
 For performance changes rerun the [matrix](benchmarking.md#streaming).
+
+## CNC axis ownership
+
+Run `cargo test --locked -p boundless-cnc --lib --test axis_ownership --test planned_axes`.
+Check single and unsorted multi-axis declarations, the maximum width,
+duplicate and invalid indices, overlapping assignments, gaps and mismatched
+widths. Verify default full-machine planning, compact noncontiguous paths,
+measured origins, held references and the reactive source's stable selection.
+Reject mismatched downloads, stream mappings, dimensions, unowned targets
+and partial model-backed paths. Drive the clock with explicit ticks to
+check pause, resume, controlled stop and owned-axis settling. Track heap
+activity from attaching a prepared stream through hold and resume.
+
+## CNC source composition
+
+Run `cargo test --locked -p boundless-cnc --lib --test composition`.
+Verify noncontiguous assignments, mechanical rejection, shared context,
+one call per eligible child, stationary gaps and terminal holds. Exercise
+pending after motion, invalid batches, fault precedence and no retry after
+failure. The allocation test runs a buffered clock alongside a reactive
+axis, checks each planned sample through reversal and verifies the endpoint
+while reactive motion continues. Setup and teardown stay outside the tracker.
+
+Run `cargo test --locked -p boundless-cnc` and repeat with `--release`.
+The [coordinated worker tests](../../crates/boundless-cnc/src/cycle/reactive/tests/composite.rs)
+use the same simulated bus and allocator as standalone reactive execution.
+Check both child orders, independent completion, endpoint drift, delayed
+feedback, pause and resume, stop, disconnection and reversal. Verify that
+failed activation and numerical errors cannot publish a partial command,
+recoverable faults retain braking commands, and hardware failures override
+motion faults. Include stream rejection and retirement in heap checks.
+
+Run the seeded long test with
+`cargo test --release --locked -p boundless-cnc --lib million_tick_composite_worker -- --ignored --nocapture`.
+Count at least one million moving exchanges across fresh finite worker
+runs. Check sampled velocity, acceleration, jerk and position continuity on
+both axes, stationary gaps, reversal, feedback lag, pause, resume, controlled
+stop, starvation and rejected requests. The ordinary suite also exercises
+real planner threads with full channels and cancellation during a hold.
+The [teardown tests](../../crates/boundless-cnc/src/producer/teardown.rs)
+check bus shutdown, worker join, terminal sender disconnection and release
+of the final planner gate reference within bounded waits.
+
+## Reactive CNC execution
+
+Run `cargo test --release --locked -p boundless-cnc --lib cycle::reactive::`.
+The [simulated bus](../../crates/boundless-cnc/src/cycle/reactive/tests.rs)
+drives the actual worker with logical ticks, nonzero measured origins and the
+middle axis selected. Check command order and derivatives, zero crossings,
+feedback delays, hold, restart, disconnection, invalid requests, numerical
+failures and drive faults. The thread-local counting allocator covers the
+cyclic exchanges, command preparation and settling. Test setup, trace
+reclamation and dropping the simulated caller's sender are outside the
+measured intervals. All shutdown braking after disconnection is measured.
