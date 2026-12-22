@@ -1,9 +1,9 @@
 //! Serialize command admission and reconcile it with cyclic acknowledgements.
 
 use crate::{
-    Error, Execution, Limits, Mode, Prepared,
+    AxisOwnership, Error, Execution, Limits, Mode, Prepared,
     cycle::{Action, Report, Sample},
-    producer::Producer,
+    producer::{Producer, Stream},
     publication::Publication,
 };
 use crossbeam_channel::{Receiver, Sender, select};
@@ -35,9 +35,9 @@ pub(crate) struct Actor {
     pub mdi: Option<Prepared>,
     pub fault: Option<&'static str>,
     pub sample: Sample,
-    actions: Sender<Action>,
+    actions: Sender<Action<Stream>>,
     limits: Limits,
-    count: usize,
+    ownership: AxisOwnership,
     sequence: u64,
     pending: Option<(Execution, Reply)>,
     producer: Option<Producer>,
@@ -48,9 +48,9 @@ impl Actor {
      * Start in Manual mode with empty buffers and the initial drive feedback.
      */
     pub(crate) fn new(
-        actions: Sender<Action>,
+        actions: Sender<Action<Stream>>,
         limits: Limits,
-        count: usize,
+        ownership: AxisOwnership,
         sample: Sample,
     ) -> Self {
         Self {
@@ -62,7 +62,7 @@ impl Actor {
             sample,
             actions,
             limits,
-            count,
+            ownership,
             sequence: 0,
             pending: None,
             producer: None,
@@ -256,13 +256,14 @@ impl Actor {
      * Run a bounded producer. A full ring blocks only this worker, and
      * dropping the receiver cancels any blocked operation.
      */
-    fn start(&mut self) -> Result<Action, Error> {
-        let program = self.selected().ok_or(Error::Empty)?.program.clone();
-        let initial = self.sample.feedback[..self.count]
-            .iter()
-            .map(|drive| drive.position)
-            .collect::<Vec<_>>();
-        let (producer, stream) = Producer::start(program, initial, self.limits)?;
+    fn start(&mut self) -> Result<Action<Stream>, Error> {
+        let program = self.selected().ok_or(Error::Empty)?;
+        let initial = self
+            .ownership
+            .indices()
+            .map(|axis| self.sample.feedback[axis].position)
+            .collect();
+        let (producer, stream) = Producer::start(program, initial, self.limits, self.ownership)?;
         self.producer = Some(producer);
         Ok(Action::Start(stream))
     }

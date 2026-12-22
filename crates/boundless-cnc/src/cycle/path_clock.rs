@@ -1,21 +1,44 @@
 //! Logical path advancement, feed holds and feedback settling.
 
-use super::{Action, Sample};
+use super::{Action, MotionExecution, Sample};
 use crate::{
-    Execution,
+    AxisOwnership, AxisOwnershipError, CycleContext, Execution, MotionOutput, MotionSource,
+    Setpoint,
     machine::MAX_AXES,
     producer::{Positions, Stream},
 };
 use crossbeam_channel::TryRecvError;
+use std::time::Duration;
+
+/**
+ * Fault raised when the running producer exhausts its braking margin.
+ */
+const MOTION_UNDERRUN: &str = "MOTION_UNDERRUN";
+
+/**
+ * A stationary cursor can resume. A drained cursor has issued its last command.
+ */
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Cursor {
+    Stationary,
+    Moving,
+    Drained,
+}
 
 /**
  * Path clock and interpolation state owned by the cyclic hardware loop.
  */
-pub(super) struct Clock {
+pub(crate) struct Clock {
+    /**
+     * Fixed mapping from compact path samples to machine command slots.
+     */
+    ownership: AxisOwnership,
     /**
      * Stream supplying logical path samples.
      */
     source: Option<Stream>,
+    /** Keep the single composed stream until worker teardown. */
+    retained: bool,
     /**
      * Observed producer completion or failure.
      */
@@ -25,6 +48,10 @@ pub(super) struct Clock {
      */
     history: [Positions; 4],
     /**
+     * Source-owned output. Previous positions seed the next velocity difference.
+     */
+    commands: [Setpoint; MAX_AXES],
+    /**
      * Number of buffered samples ahead of the cursor.
      */
     future: usize,
@@ -33,9 +60,9 @@ pub(super) struct Clock {
      */
     fraction: f64,
     /**
-     * Whether the path clock is advancing or braking.
+     * Progress of the logical path, independent of drive settling.
      */
-    moving: bool,
+    cursor: Cursor,
     /**
      * Cycle count spent waiting for initial buffering.
      */
@@ -47,41 +74,86 @@ pub(super) struct Clock {
     /**
      * Current motion lifecycle state.
      */
-    pub(super) state: Execution,
+    state: Execution,
     /**
      * Latched fault code, if any.
      */
-    pub(super) fault: Option<&'static str>,
+    fault: Option<&'static str>,
 }
 
 impl Clock {
     /**
      * Create an idle clock with no attached path.
      */
-    pub(super) fn new() -> Self {
+    pub(crate) fn new(ownership: AxisOwnership) -> Self {
         Self {
+            ownership,
             source: None,
+            retained: false,
             terminal: None,
             history: [[0.; MAX_AXES]; 4],
+            commands: [Setpoint::default(); MAX_AXES],
             future: 0,
             fraction: 0.,
-            moving: false,
+            cursor: Cursor::Stationary,
             waiting: 0,
             settling: 0,
             state: Execution::Empty,
             fault: None,
         }
     }
+}
+
+impl MotionExecution for Clock {
+    type Start = Stream;
+
+    /**
+     * Expose the path lifecycle and any fault latched during braking.
+     */
+    fn status(&self) -> (Execution, Option<&'static str>) {
+        (self.state, self.fault)
+    }
+
+    /**
+     * A coordinated path accepts one matching stream and no replacement.
+     */
+    fn validate_start(&self, input: &Stream, _: &Sample) -> Result<(), &'static str> {
+        if self.state != Execution::Empty {
+            return Err("START_REJECTED");
+        }
+        if input.ownership != self.ownership {
+            return Err("AXIS_OWNERSHIP");
+        }
+        Ok(())
+    }
+
+    /**
+     * Retain channel and ramp storage even after this path has settled.
+     */
+    fn start_composed(&mut self, input: Stream, sample: &Sample) {
+        self.apply(Action::Start(input), sample);
+        self.retained = true;
+    }
 
     /**
      * Apply a lifecycle command when permitted by the current state.
      * Preserve the fractional cursor across feed holds.
      */
-    pub(super) fn apply(&mut self, action: Action, sample: &Sample) {
+    fn apply(&mut self, action: Action<Self::Start>, sample: &Sample) {
         match action {
             Action::Start(source) if !self.state.active() && self.fault.is_none() => {
-                *self = Self::new();
-                self.history = [sample.feedback.map(|drive| drive.position); 4];
+                if source.ownership != self.ownership {
+                    self.state = Execution::Faulted;
+                    self.fault = Some("AXIS_OWNERSHIP");
+                    return;
+                }
+                *self = Self::new(self.ownership);
+                let mut initial = [0.; MAX_AXES];
+                for (coordinate, axis) in self.ownership.indices().enumerate() {
+                    initial[coordinate] = sample.feedback[axis].position;
+                }
+                self.history = [initial; 4];
+                self.commands = sample.command;
                 self.source = Some(source);
                 self.state = Execution::Running;
             }
@@ -93,123 +165,57 @@ impl Clock {
     }
 
     /**
-     * Keep sufficient buffered path for a controlled stop even if generation
-     * stalls. A successful terminal message follows every enqueued point.
+     * Prepare only owned axes. A latched fault must allow the ramp to
+     * deliver its remaining braking commands before feedback can settle.
      */
-    pub(super) fn advance(&mut self, sample: &mut Sample, seconds: f64) {
-        for command in &mut sample.command {
-            command.velocity = 0.;
-        }
-        let Some(stream) = &mut self.source else {
-            return;
-        };
-        if self.state == Execution::Paused {
+    fn prepare(&mut self, sample: &mut Sample, count: usize, period: Duration) {
+        if self.state == Execution::Faulted {
             return;
         }
-        let available = stream.points.len();
-        if self.terminal.is_none() {
-            self.terminal = match stream.terminal.try_recv() {
-                Ok(status) => Some(status),
-                Err(TryRecvError::Disconnected) => Some(Err("RUNTIME_FAULT")),
-                _ => None,
-            };
+        if count != self.ownership.axis_count() {
+            self.state = Execution::Faulted;
+            self.fault = Some("AXIS_COUNT");
+            return;
         }
-        if self.fault.is_none() {
-            if let Some(Err(code)) = self.terminal {
-                self.fault = Some(code);
-            } else if self.terminal.is_none() && self.state == Execution::Running {
-                if !self.moving && available < stream.ramp.reserve() + 64 {
-                    self.waiting += 1;
-                    if self.waiting as f64 * seconds < 5. {
-                        return;
-                    }
-                    self.fault = Some("PLANNER_TIMEOUT");
-                } else if available < stream.ramp.reserve() {
-                    sample.underruns += 1;
-                    self.fault = Some("MOTION_UNDERRUN");
+        let previous_fault = self.fault;
+        for axis in self.ownership.indices() {
+            sample.command[axis].velocity = 0.;
+        }
+        match sample.prepare_motion(self, count, period, self.state) {
+            MotionOutput::Command(_) => {
+                if self.cursor == Cursor::Drained && !self.retained {
+                    // Retire the stream outside evaluation after copying the endpoint.
+                    self.source = None;
                 }
             }
+            // Keep the last positions during buffering, holds and settling.
+            MotionOutput::Pending | MotionOutput::Completed => {}
+            MotionOutput::Fault(code) => self.fault = Some(code),
         }
         if self.fault.is_some() {
+            if previous_fault.is_none()
+                && self.terminal.is_none()
+                && self.fault == Some(MOTION_UNDERRUN)
+            {
+                sample.underruns += 1;
+            }
             self.state = Execution::Stopping;
         }
-        if !self.moving {
-            if self.state != Execution::Running {
-                return;
-            }
-            self.waiting = 0;
-            self.moving = true;
-            while self.future < 2 {
-                let Ok(point) = stream.points.try_recv() else {
-                    break;
-                };
-                self.history[2 + self.future] = point;
-                self.future += 1;
-            }
-            if self.future == 1 {
-                self.history[3] = self.history[2];
-            }
-        }
-        let speed = stream.ramp.tick(self.state == Execution::Running);
-        if speed == 0. {
-            self.moving = false;
-            return;
-        }
-        self.fraction += speed;
-        if self.fraction >= 1. && self.future > 0 {
-            self.fraction -= 1.;
-            self.history.rotate_left(1);
-            if let Ok(point) = stream.points.try_recv() {
-                self.history[3] = point;
-            } else {
-                self.history[3] = self.history[2];
-                self.future -= 1;
-            }
-        }
-        if self.future == 0 {
-            self.fraction = 0.;
-            self.moving = false;
-            self.source = None;
-        }
-        let t = self.fraction;
-        for (i, command) in sample.command.iter_mut().enumerate() {
-            let [a, b, c, d] = self.history.each_ref().map(|point| point[i]);
-            let position = interpolate(a, b, c, d, t);
-            command.velocity = (position - command.position) / seconds;
-            command.position = position;
-        }
-    }
-
-    /**
-     * Latch a drive fault and discard the path because exchanges cannot continue.
-     */
-    pub(super) fn fail_drive(&mut self) {
-        self.state = Execution::Faulted;
-        self.fault = Some("DRIVE_FAULT");
-        self.source = None;
     }
 
     /**
      * Do not acknowledge motion until feedback settles. Bound the wait
      * independently from time spent advancing the path or prebuffering.
      */
-    pub(super) fn settle(&mut self, sample: &Sample, count: usize, seconds: f64) {
-        if self.moving
+    fn settle(&mut self, sample: &Sample, _count: usize, seconds: f64) {
+        if self.cursor == Cursor::Moving
             || !(matches!(self.state, Execution::Pausing | Execution::Stopping)
-                || self.state == Execution::Running && self.source.is_none())
+                || self.state == Execution::Running && self.cursor == Cursor::Drained)
         {
             self.settling = 0;
             return;
         }
-        if !sample.feedback[..count]
-            .iter()
-            .zip(&sample.command)
-            .all(|(drive, command)| {
-                drive.velocity.abs() <= 1e-8
-                    && command.velocity == 0.
-                    && (drive.position - command.position).abs() < 1e-8
-            })
-        {
+        if !sample.settled_axes(self.ownership.indices()) {
             self.settling += 1;
             if self.settling as f64 * seconds < 2. {
                 return;
@@ -226,9 +232,123 @@ impl Clock {
                 _ => Execution::Completed,
             }
         };
-        if self.state != Execution::Paused {
+        if self.state != Execution::Paused && !self.retained {
             self.source = None;
         }
+    }
+}
+
+impl MotionSource for Clock {
+    /**
+     * Validate the configured mapping against the full machine width.
+     */
+    fn axis_ownership(&self, axis_count: usize) -> Result<AxisOwnership, AxisOwnershipError> {
+        if axis_count != self.ownership.axis_count() {
+            return Err(AxisOwnershipError::AxisCountMismatch);
+        }
+        Ok(self.ownership)
+    }
+
+    /**
+     * Keep sufficient buffered path for a controlled stop even if generation
+     * stalls. A successful terminal message follows every enqueued point.
+     */
+    fn evaluate(&mut self, context: CycleContext<'_>) -> MotionOutput<'_> {
+        if context.feedback.len() != self.ownership.axis_count() {
+            return MotionOutput::Fault("AXIS_COUNT");
+        }
+        if self.cursor == Cursor::Drained {
+            return self
+                .fault
+                .map_or(MotionOutput::Completed, MotionOutput::Fault);
+        }
+        let Some(stream) = &mut self.source else {
+            return MotionOutput::Pending;
+        };
+        if context.state == Execution::Paused {
+            return MotionOutput::Pending;
+        }
+        let seconds = context.period.as_secs_f64();
+        let available = stream.points.len();
+        if self.terminal.is_none() {
+            self.terminal = match stream.terminal.try_recv() {
+                Ok(status) => Some(status),
+                Err(TryRecvError::Disconnected) => Some(Err("RUNTIME_FAULT")),
+                _ => None,
+            };
+        }
+        if self.fault.is_none() {
+            if let Some(Err(code)) = self.terminal {
+                if self.cursor == Cursor::Stationary {
+                    return MotionOutput::Fault(code);
+                }
+                // While moving, latch the fault and keep issuing braking commands.
+                self.fault = Some(code);
+            } else if self.terminal.is_none() && context.state == Execution::Running {
+                if self.cursor == Cursor::Stationary && available < stream.ramp.reserve() + 64 {
+                    self.waiting += 1;
+                    if self.waiting as f64 * seconds < 5. {
+                        return MotionOutput::Pending;
+                    }
+                    return MotionOutput::Fault("PLANNER_TIMEOUT");
+                }
+                if available < stream.ramp.reserve() {
+                    self.fault = Some(MOTION_UNDERRUN);
+                }
+            }
+        }
+        let running = context.state == Execution::Running && self.fault.is_none();
+        if self.cursor == Cursor::Stationary {
+            if !running {
+                return self
+                    .fault
+                    .map_or(MotionOutput::Pending, MotionOutput::Fault);
+            }
+            self.waiting = 0;
+            self.cursor = Cursor::Moving;
+            while self.future < 2 {
+                let Ok(point) = stream.points.try_recv() else {
+                    break;
+                };
+                self.history[2 + self.future] = point;
+                self.future += 1;
+            }
+            if self.future == 1 {
+                self.history[3] = self.history[2];
+            }
+        }
+        let speed = stream.ramp.tick(running);
+        if speed == 0. {
+            self.cursor = Cursor::Stationary;
+            return self
+                .fault
+                .map_or(MotionOutput::Pending, MotionOutput::Fault);
+        }
+        self.fraction += speed;
+        if self.fraction >= 1. && self.future > 0 {
+            self.fraction -= 1.;
+            self.history.rotate_left(1);
+            if let Ok(point) = stream.points.try_recv() {
+                self.history[3] = point;
+            } else {
+                self.history[3] = self.history[2];
+                self.future -= 1;
+            }
+        }
+        if self.future == 0 {
+            self.fraction = 0.;
+            self.cursor = Cursor::Drained;
+        }
+        let t = self.fraction;
+        let commands = &mut self.commands[..context.feedback.len()];
+        for (coordinate, axis) in self.ownership.indices().enumerate() {
+            let command = &mut commands[axis];
+            let [a, b, c, d] = self.history.each_ref().map(|point| point[coordinate]);
+            let position = interpolate(a, b, c, d, t);
+            command.velocity = (position - command.position) / seconds;
+            command.position = position;
+        }
+        MotionOutput::Command(commands)
     }
 }
 

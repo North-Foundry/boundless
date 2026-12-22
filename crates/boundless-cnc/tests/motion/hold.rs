@@ -196,3 +196,55 @@ fn hold_resume_and_stop_preserve_commanded_derivative_limits() {
     assert_eq!(machine.observations.dropped.load(Ordering::SeqCst), 0);
     assert_derivatives(&machine.trace.try_iter().collect::<Vec<_>>());
 }
+
+/**
+ * Restart an absolute program from the settled position after resuming and stopping.
+ */
+#[test]
+fn stopped_position_is_the_start_of_the_next_program() {
+    let machine = machine(VirtualBus::default(), None);
+    start_long_program(&machine.cnc);
+    invoke(&machine.cnc, |cnc| cnc.pause()).unwrap();
+    assert_stationary_hold(&machine);
+    invoke(&machine.cnc, |cnc| cnc.play()).unwrap();
+    wait(&machine.cnc, "motion after resume", || {
+        actual(&machine.cnc)[0].velocity > 10.
+    });
+    invoke(&machine.cnc, |cnc| cnc.stop()).unwrap();
+    let stopped = actual(&machine.cnc);
+    assert!(stopped[0].position > 0. && stopped[1].position < 0.);
+    assert!(stopped.iter().all(|drive| drive.velocity == 0.));
+
+    let x = stopped[0].position.ceil() + 2.;
+    let u = stopped[1].position.ceil() + 1.;
+    let source = format!("G90 G01 F600 X{x} U{u}\nG01 U{}\n", u + 1.);
+    let program = machine.cnc.compile(source).unwrap();
+    machine
+        .cnc
+        .download_auto("user/restart.bl".into(), program)
+        .unwrap();
+    for _ in machine.trace.try_iter() {}
+    invoke(&machine.cnc, |cnc| cnc.play()).unwrap();
+    wait(&machine.cnc, "restarted program completion", || {
+        machine.cnc.registry().read("/cnc/execution").unwrap() == "completed"
+    });
+    let endpoint = actual(&machine.cnc);
+    assert_eq!(endpoint.map(|drive| drive.position), [x, u + 1.]);
+    assert!(endpoint.iter().all(|drive| drive.velocity == 0.));
+    assert!(machine.cnc.registry().read("/cnc/fault").unwrap().is_null());
+    invoke(&machine.cnc, |cnc| cnc.shutdown());
+
+    let mut previous = stopped;
+    let seconds = limits().cycle.as_secs_f64();
+    for command in machine.trace.try_iter() {
+        for (axis, prior) in command.iter().zip(previous) {
+            assert_eq!(axis.velocity, (axis.position - prior.position) / seconds);
+        }
+        if command[1].position > u + 1e-8 {
+            assert!((command[0].position - x).abs() < 1e-8);
+        }
+        previous = command;
+    }
+    assert_eq!(previous, endpoint);
+    assert_eq!(machine.observations.dropped.load(Ordering::SeqCst), 0);
+}

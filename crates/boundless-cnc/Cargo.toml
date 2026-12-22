@@ -16,5 +16,6 @@ tracing = "0.1"
 sha2 = "0.11"
 
 [dev-dependencies]
+boundless-benchmark = { path = "../boundless-benchmark" }
 boundless-standard.workspace = true
 serde_json.workspace = true

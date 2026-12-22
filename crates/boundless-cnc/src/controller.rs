@@ -27,7 +27,7 @@ use std::{
 #[derive(Clone)]
 pub struct Controller {
     registry: Registry,
-    axes: Arc<Vec<String>>,
+    planned_axes: Arc<Vec<String>>,
     sender: Sender<(Request, Reply)>,
     shutdown: Arc<Mutex<Shutdown>>,
     publication: Publication,
@@ -120,7 +120,7 @@ impl Controller {
     }
 
     /**
-     * Compile source against this machine's ordered axes.
+     * Compile source against the planned axes in machine order.
      *
      * The returned snapshot can be installed into a program buffer separately.
      *
@@ -129,7 +129,7 @@ impl Controller {
      * Returns a source or configuration diagnostic if compilation fails.
      */
     pub fn compile(&self, source: String) -> Result<Prepared, Diagnostic> {
-        Prepared::compile(self.axes.clone(), source)
+        Prepared::compile(self.planned_axes.clone(), source)
     }
 
     /**
@@ -142,7 +142,7 @@ impl Controller {
      * Command submission and state publication can also fail.
      */
     pub fn download_auto(&self, path: String, program: Prepared) -> Result<(), Error> {
-        if !program.matches_axes(&self.axes) {
+        if !program.matches_axes(&self.planned_axes) {
             return Err(Error::Configuration);
         }
         self.request(Request::Auto(path, program))
@@ -155,7 +155,7 @@ impl Controller {
      * [`Self::download_auto`].
      */
     pub fn download_mdi(&self, program: Prepared) -> Result<(), Error> {
-        if !program.matches_axes(&self.axes) {
+        if !program.matches_axes(&self.planned_axes) {
             return Err(Error::Configuration);
         }
         self.request(Request::Mdi(program))

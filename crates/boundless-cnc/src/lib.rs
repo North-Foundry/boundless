@@ -39,6 +39,7 @@ mod actor;
 mod controller;
 mod cycle;
 mod machine;
+mod motion_source;
 mod producer;
 mod program;
 mod publication;
@@ -53,4 +54,7 @@ pub use controller::Controller;
 pub use cycle::timing::CycleTiming;
 pub use machine::OperatingMode as Mode;
 pub use machine::{Configuration, Error, Execution, OperatingMode, ShutdownError};
+pub use motion_source::{
+    AxisOwnership, AxisOwnershipError, CycleContext, MotionOutput, MotionSource,
+};
 pub use program::Prepared;

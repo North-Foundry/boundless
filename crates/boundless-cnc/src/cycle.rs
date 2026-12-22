@@ -1,14 +1,23 @@
 //! Cyclic bus ownership, deadline scheduling and sample reporting.
 
-mod path_clock;
+mod execution;
+pub(crate) mod path_clock;
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "Controller startup still selects only Clock")
+)]
+pub(crate) mod reactive;
+#[cfg(test)]
+mod reactive_tests;
 pub(crate) mod timing;
 
 use crate::{
-    Axis, Bus, CycleScheduler, Error, Execution, ShutdownError, machine::MAX_AXES, producer::Stream,
+    Axis, Bus, CycleContext, CycleScheduler, Error, Execution, MotionOutput, MotionSource,
+    ShutdownError, machine::MAX_AXES,
 };
 use boundless_hal::{DriveState, Feedback, Setpoint};
 use crossbeam_channel::{Receiver, Sender, TryRecvError};
-use path_clock::Clock;
+pub(crate) use execution::{Action, MotionExecution};
 use std::time::{Duration, Instant};
 use timing::CycleTiming;
 
@@ -51,28 +60,6 @@ impl<B: Bus> Drop for Owner<B> {
 }
 
 /**
- * Commands delivered to the cyclic motion owner.
- */
-pub(crate) enum Action {
-    /**
-     * Begin consuming a generated motion stream.
-     */
-    Start(Stream),
-    /**
-     * Decelerate to a resumable hold.
-     */
-    Pause,
-    /**
-     * Continue from the held path cursor.
-     */
-    Resume,
-    /**
-     * Decelerate and terminate the execution.
-     */
-    Stop,
-}
-
-/**
  * Cyclic commands, feedback and accumulated timing counters.
  */
 #[derive(Clone, Copy, Default)]
@@ -111,6 +98,54 @@ pub(crate) struct Sample {
     pub underruns: u64,
 }
 
+impl Sample {
+    /**
+     * Check that every configured drive has settled at its stationary command.
+     */
+    fn settled(&self, count: usize) -> bool {
+        self.settled_axes(0..count)
+    }
+
+    /**
+     * Apply the same position and velocity tolerances to the requested slots.
+     */
+    pub(crate) fn settled_axes(&self, mut axes: impl Iterator<Item = usize>) -> bool {
+        axes.all(|axis| {
+            let drive = &self.feedback[axis];
+            let command = &self.command[axis];
+            drive.velocity.abs() <= 1e-8
+                && command.velocity == 0.
+                && (drive.position - command.position).abs() < 1e-8
+        })
+    }
+
+    /**
+     * Evaluate one tick and copy a complete command in configured axis order.
+     * The caller owns lifecycle and hold policy for non-command outcomes.
+     */
+    #[must_use]
+    fn prepare_motion<'a>(
+        &mut self,
+        source: &'a mut impl MotionSource,
+        count: usize,
+        period: Duration,
+        state: Execution,
+    ) -> MotionOutput<'a> {
+        let output = source.evaluate(CycleContext {
+            period,
+            feedback: &self.feedback[..count],
+            state,
+        });
+        if let MotionOutput::Command(next) = output {
+            if next.len() != count {
+                return MotionOutput::Fault("AXIS_COUNT");
+            }
+            self.command[..count].copy_from_slice(next);
+        }
+        output
+    }
+}
+
 /**
  * Snapshot sent from the hardware owner to the controller.
  */
@@ -133,27 +168,38 @@ pub(crate) struct Report {
  * Admit at most one action and prepare the command for the next exchange.
  * The current exchange must already have been settled and reported.
  */
-fn prepare_next(
-    clock: &mut Clock,
+fn prepare_next<E: MotionExecution>(
+    execution: &mut E,
     sample: &mut Sample,
-    actions: &Receiver<Action>,
+    actions: &Receiver<Action<E::Start>>,
     closing: &mut bool,
-    seconds: f64,
+    rejected: &mut Option<Action<E::Start>>,
+    count: usize,
+    period: Duration,
 ) -> bool {
-    let accepted = match actions.try_recv() {
-        Ok(action) => {
-            sample.sequence += 1;
-            clock.apply(action, sample);
-            true
+    let mut accepted = false;
+    if rejected.is_none() {
+        match actions.try_recv() {
+            Ok(action) => {
+                sample.sequence += 1;
+                if let Action::Start(input) = &action
+                    && !execution.admit(input, sample)
+                {
+                    // Keep the payload alive while the pair brakes to a fault.
+                    *rejected = Some(action);
+                } else {
+                    execution.apply(action, sample);
+                }
+                accepted = true;
+            }
+            Err(TryRecvError::Disconnected) => {
+                *closing = true;
+                execution.apply(Action::Stop, sample);
+            }
+            Err(TryRecvError::Empty) => {}
         }
-        Err(TryRecvError::Disconnected) => {
-            *closing = true;
-            clock.apply(Action::Stop, sample);
-            false
-        }
-        Err(TryRecvError::Empty) => false,
-    };
-    clock.advance(sample, seconds);
+    }
+    execution.prepare(sample, count, period);
     accepted
 }
 
@@ -166,18 +212,18 @@ fn prepare_next(
  * with the latest snapshot until the actor can receive it.
  */
 #[allow(clippy::too_many_arguments)] // The channels, scheduler and timing observer have separate owners.
-pub(crate) fn drive<const OBSERVE_TIMING: bool>(
+pub(crate) fn drive<const OBSERVE_TIMING: bool, E: MotionExecution>(
     mut bus: Owner<impl Bus>,
     mut sample: Sample,
     count: usize,
     period: Duration,
-    actions: Receiver<Action>,
+    mut execution: E,
+    actions: Receiver<Action<E::Start>>,
     reports: Sender<Report>,
     mut scheduler: impl CycleScheduler,
     mut observe: impl FnMut(CycleTiming),
 ) -> Result<(), ShutdownError> {
-    let mut clock = Clock::new();
-    let mut previous_state = clock.state;
+    let mut previous_state = execution.status().0;
     let mut last_exchange = sample;
     let mut closing = false;
     let mut last = Instant::now();
@@ -185,7 +231,8 @@ pub(crate) fn drive<const OBSERVE_TIMING: bool>(
     let mut changed = false;
     let seconds = period.as_secs_f64();
     let cadence = (0.010 / seconds).ceil() as u64;
-    loop {
+    let mut rejected = None;
+    let (state, fault) = loop {
         let sleep_started = if OBSERVE_TIMING { Instant::now() } else { last };
         let wake_deadline = deadline;
         if let Err(error) = scheduler.wait_until(deadline) {
@@ -216,45 +263,49 @@ pub(crate) fn drive<const OBSERVE_TIMING: bool>(
         if deadline <= now {
             deadline = now + period;
         }
-        if !exchanged
+        let (state, fault) = if !exchanged
             || sample.feedback[..count].iter().any(|drive| {
                 drive.state != DriveState::Enabled
                     || !drive.position.is_finite()
                     || !drive.velocity.is_finite()
-            })
-        {
+            }) {
             // Failed exchanges may leave partial diagnostic values behind.
             sample.feedback = last_exchange.feedback;
-            clock.fail_drive();
+            (Execution::Faulted, Some("DRIVE_FAULT"))
         } else {
-            clock.settle(&sample, count, seconds);
+            execution.settle(&sample, count, seconds);
+            execution.status()
+        };
+        if state == Execution::Faulted || closing && !state.active() {
+            break (state, fault);
         }
-        if clock.state == Execution::Faulted || closing && !clock.state.active() {
-            drop(bus);
-            if !closing {
-                let _ = reports.send(Report {
-                    sample,
-                    state: clock.state,
-                    fault: clock.fault,
-                });
-            }
-            return clock
-                .fault
-                .map_or(Ok(()), |code| Err(ShutdownError::Motion(code)));
-        }
-        changed |= clock.state != previous_state;
+        changed |= state != previous_state;
         if changed || sample.cycles.is_multiple_of(cadence) {
             changed = reports
                 .try_send(Report {
                     sample,
-                    state: clock.state,
+                    state,
                     fault: None,
                 })
                 .is_err();
         }
         last_exchange = sample;
-        previous_state = clock.state;
-        changed |= prepare_next(&mut clock, &mut sample, &actions, &mut closing, seconds);
+        previous_state = state;
+        changed |= prepare_next(
+            &mut execution,
+            &mut sample,
+            &actions,
+            &mut closing,
+            &mut rejected,
+            count,
+            period,
+        );
+        // A terminal preparation failure leaves no safe next exchange.
+        // Report only the last exchanged command and the accepted sequence.
+        if let (Execution::Faulted, fault) = execution.status() {
+            sample.command = last_exchange.command;
+            break (Execution::Faulted, fault);
+        }
 
         if OBSERVE_TIMING {
             observe(CycleTiming {
@@ -265,5 +316,16 @@ pub(crate) fn drive<const OBSERVE_TIMING: bool>(
                 finished: Instant::now(),
             });
         }
+    };
+    drop(bus);
+    drop(rejected);
+    drop(execution);
+    if !closing {
+        let _ = reports.send(Report {
+            sample,
+            state,
+            fault,
+        });
     }
+    fault.map_or(Ok(()), |code| Err(ShutdownError::Motion(code)))
 }

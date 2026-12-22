@@ -1,11 +1,11 @@
 //! Run the planner off the cyclic thread and hand off buffered positions.
 
 use crate::{
-    Error, Limits,
+    AxisOwnership, Error, Limits, Prepared,
     machine::MAX_AXES,
     ramp::{Ramp, ramp_width},
 };
-use boundless_runtime::{Program, RuntimeError};
+use boundless_runtime::RuntimeError;
 use crossbeam_channel::{Receiver, bounded};
 use std::{
     sync::{
@@ -17,7 +17,7 @@ use std::{
 };
 
 /**
- * One logical path sample in machine axis order.
+ * One compact path sample. Its used prefix follows `Stream::ownership.indices()`.
  */
 pub(crate) type Positions = [f64; MAX_AXES];
 /**
@@ -42,6 +42,10 @@ pub(crate) struct Producer(Arc<AtomicU8>);
  * Buffered path samples and completion status consumed by the cyclic owner.
  */
 pub(crate) struct Stream {
+    /**
+     * Mapping from compact coordinates to the complete machine batch.
+     */
+    pub ownership: AxisOwnership,
     /**
      * Receiver for logical path samples.
      */
@@ -82,10 +86,16 @@ impl Producer {
      * on a full sample channel. Return an error if setup or thread creation fails.
      */
     pub fn start(
-        program: Arc<Program>,
+        program: &Prepared,
         initial: Vec<f64>,
         mut limits: Limits,
+        ownership: AxisOwnership,
     ) -> Result<(Self, Stream), Error> {
+        let dimensions = ownership.indices().count();
+        if program.axis_count() != dimensions || initial.len() != dimensions {
+            return Err(Error::Configuration);
+        }
+        let program = Arc::clone(&program.program);
         let width = ramp_width(limits)?;
         let (sender, points) = bounded(2 * width + 256);
         let (done, terminal) = bounded(1);
@@ -96,6 +106,7 @@ impl Producer {
         thread::Builder::new()
             .name("planner".into())
             .spawn(move || {
+                let mut invalid_dimension = false;
                 let result = boundless_runtime::run_controlled(
                     program,
                     &initial,
@@ -108,12 +119,17 @@ impl Producer {
                         }
                     },
                     |positions| {
+                        if positions.len() != dimensions {
+                            invalid_dimension = true;
+                            return false;
+                        }
                         let mut point = [0.; MAX_AXES];
                         point[..positions.len()].copy_from_slice(positions);
                         sender.send(point).is_ok()
                     },
                 );
                 let status = match result {
+                    Ok(()) if invalid_dimension => Err("AXIS_COUNT"),
                     Ok(()) => Ok(()),
                     Err(RuntimeError::Diagnostic(diagnostic)) => {
                         tracing::warn!(
@@ -134,6 +150,7 @@ impl Producer {
         Ok((
             control,
             Stream {
+                ownership,
                 points,
                 terminal,
                 ramp: Ramp::new(width),
@@ -141,3 +158,6 @@ impl Producer {
         ))
     }
 }
+
+#[cfg(test)]
+mod tests;

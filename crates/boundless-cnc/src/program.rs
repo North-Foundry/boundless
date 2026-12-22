@@ -37,6 +37,13 @@ impl Prepared {
     }
 
     /**
+     * Number of compact coordinates emitted by the linked program.
+     */
+    pub(crate) fn axis_count(&self) -> usize {
+        self.axes.len()
+    }
+
+    /**
      * Check both the names and the order used to link coordinate addresses.
      */
     pub(crate) fn matches_axes(&self, axes: &[String]) -> bool {

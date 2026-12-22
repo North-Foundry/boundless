@@ -2,8 +2,9 @@
 
 use super::{Controller, Shutdown};
 use crate::{
-    Bus, Configuration, CycleScheduler, CycleTiming, Error, PortableScheduler, ShutdownError,
-    actor::Actor, cycle, machine::MAX_AXES, publication::Publication, ramp::ramp_width,
+    AxisOwnership, Bus, Configuration, CycleScheduler, CycleTiming, Error, MotionSource,
+    PortableScheduler, ShutdownError, actor::Actor, cycle, publication::Publication,
+    ramp::ramp_width,
 };
 use boundless_state::Registry;
 use crossbeam_channel::bounded;
@@ -28,7 +29,37 @@ impl Controller {
      * registration, and worker startup can also fail.
      */
     pub fn new(configuration: Configuration, bus: impl Bus) -> Result<Self, Error> {
-        Self::start::<false>(configuration, bus, PortableScheduler, |_| {})
+        Self::start::<false>(configuration, bus, PortableScheduler, |_| {}, None)
+    }
+
+    /**
+     * Plan only on the selected, independently driven linear machine axes.
+     *
+     * The caller must ensure these are direct millimeter coordinates that
+     * can move independently of the held axes. Bus identifiers alone cannot
+     * establish mechanical independence. Coupled or transformed coordinates
+     * are unsupported. Use [`Self::new`] to plan on every machine axis.
+     *
+     * Compiled coordinates follow ascending machine indices, regardless of
+     * declaration order. Programs addressing unowned axes fail compilation.
+     *
+     * # Errors
+     *
+     * Returns the startup errors of [`Self::new`] or [`Error::Configuration`]
+     * if the ownership was declared for a different machine width.
+     */
+    pub fn new_with_independent_planned_axes(
+        configuration: Configuration,
+        bus: impl Bus,
+        ownership: AxisOwnership,
+    ) -> Result<Self, Error> {
+        Self::start::<false>(
+            configuration,
+            bus,
+            PortableScheduler,
+            |_| {},
+            Some(ownership),
+        )
     }
 
     /**
@@ -47,7 +78,7 @@ impl Controller {
         bus: impl Bus,
         observe: impl FnMut(CycleTiming) + Send + 'static,
     ) -> Result<Self, Error> {
-        Self::start::<true>(configuration, bus, PortableScheduler, observe)
+        Self::start::<true>(configuration, bus, PortableScheduler, observe, None)
     }
 
     /**
@@ -66,7 +97,7 @@ impl Controller {
         bus: impl Bus,
         scheduler: impl CycleScheduler,
     ) -> Result<Self, Error> {
-        Self::start::<false>(configuration, bus, scheduler, |_| {})
+        Self::start::<false>(configuration, bus, scheduler, |_| {}, None)
     }
 
     /**
@@ -81,7 +112,7 @@ impl Controller {
         scheduler: impl CycleScheduler,
         observe: impl FnMut(CycleTiming) + Send + 'static,
     ) -> Result<Self, Error> {
-        Self::start::<true>(configuration, bus, scheduler, observe)
+        Self::start::<true>(configuration, bus, scheduler, observe, None)
     }
 
     /**
@@ -92,12 +123,16 @@ impl Controller {
         bus: impl Bus,
         mut scheduler: impl CycleScheduler,
         observe: impl FnMut(CycleTiming) + Send + 'static,
+        planned: Option<AxisOwnership>,
     ) -> Result<Self, Error> {
         let mut bus = cycle::Owner(bus);
         let Configuration { id, axes, limits } = configuration;
         let count = axes.len();
+        let full = AxisOwnership::all(count).map_err(|_| Error::Configuration)?;
+        let ownership = planned.unwrap_or(full);
+        let execution = cycle::path_clock::Clock::new(ownership);
         if id.is_empty()
-            || !(1..=MAX_AXES).contains(&count)
+            || execution.axis_ownership(count).is_err()
             || !(Duration::from_micros(100)..=Duration::from_millis(50)).contains(&limits.cycle)
             || [limits.velocity, limits.acceleration, limits.jerk]
                 .iter()
@@ -106,15 +141,23 @@ impl Controller {
             return Err(Error::Configuration);
         }
         ramp_width(limits)?;
-        let names = Arc::new(axes.iter().map(|axis| axis.id.clone()).collect::<Vec<_>>());
+        let names = axes.iter().map(|axis| axis.id.clone()).collect::<Vec<_>>();
         boundless_runtime::compile(&names, "G90").map_err(|_| Error::Configuration)?;
         let sample = bus.initialize(&axes, limits.cycle)?;
         let registry = Registry::new();
         let publication = Publication::new(&registry, id, &names)?;
+        let planned_axes = if ownership == full {
+            names
+        } else {
+            ownership
+                .indices()
+                .map(|axis| names[axis].clone())
+                .collect()
+        };
         let (actions, receive_actions) = bounded(2);
         let (reports, receive_reports) = bounded(8);
         let (sender, requests) = bounded(16);
-        let actor = Actor::new(actions, limits, count, sample);
+        let actor = Actor::new(actions, limits, ownership, sample);
         publication.publish(&actor, true)?;
         let actor_publication = publication.clone();
         let actor = thread::Builder::new()
@@ -127,11 +170,12 @@ impl Controller {
             if ready.send(scheduling).is_err() || scheduling.is_err() {
                 return scheduling.map(|_| ()).map_err(ShutdownError::Scheduling);
             }
-            cycle::drive::<OBSERVE_TIMING>(
+            cycle::drive::<OBSERVE_TIMING, _>(
                 bus,
                 sample,
                 count,
                 limits.cycle,
+                execution,
                 receive_actions,
                 reports,
                 scheduler,
@@ -160,7 +204,7 @@ impl Controller {
         };
         let controller = Self {
             registry,
-            axes: names,
+            planned_axes: Arc::new(planned_axes),
             sender,
             shutdown: Arc::new(Mutex::new(Shutdown::Running { actor, motion })),
             publication,

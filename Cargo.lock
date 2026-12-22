@@ -55,6 +55,7 @@ dependencies = [
 name = "boundless-cnc"
 version = "0.1.0"
 dependencies = [
+ "boundless-benchmark",
  "boundless-hal",
  "boundless-runtime",
  "boundless-scheduling",
