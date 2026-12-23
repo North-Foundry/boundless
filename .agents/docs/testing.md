@@ -192,6 +192,42 @@ and partial model-backed paths. Drive the clock with explicit ticks to
 check pause, resume, controlled stop and owned-axis settling. Track heap
 activity from attaching a prepared stream through hold and resume.
 
+## Controller construction
+
+Run `cargo test --locked -p boundless-cnc --test construction` for builder
+and compatibility constructor parity, both option orders, borrowed validation,
+invalid configurations and replay. The composite stress test uses the
+builder with a custom scheduler and timing observer. Run the daemon and
+HTTP server tests with loopback access to check existing callers.
+
+## Cyclic process inputs
+
+Run `cargo test --locked -p boundless-hal` and
+`cargo test --locked -p boundless-standard --test virtual_process_inputs`
+for legacy exchanges, input tagging and virtual drive faults.
+Use `cargo test --locked -p boundless-cnc --test process_inputs --test construction --test composite_stress`
+for exchange latency, invalid samples, command conflicts and composite
+restart with cyclic allocation tracking. The library worker test
+`worker_waits_for_stop_feedback` checks numeric and digital observations
+against delayed feedback.
+
+## Reactive velocity streams
+
+Run `cargo test --locked -p boundless-cnc --test velocity_stream --test composite_controller`
+for simulated exchanges, expiry and lifecycle isolation. The library tests
+exercise concurrent publishers, repeated targets and stale slots.
+Run `cargo test --release --locked -p boundless-cnc --test stream_stress -- --ignored --nocapture`
+for separate worker timing and heap observations under concurrent publication.
+Use the [composite benchmark](benchmarking.md) for standardized measurements.
+
+## Local controller commands
+
+Run `cargo test --locked -p boundless-cnc --test motion_commands --test composite_controller`
+for start and resume admission, atomic initial inputs, update-only handles,
+incompatible commands, holds, terminal states and compatibility operations.
+The release stress test reuses one reactive handle across 1,000 explicit
+starts, live updates and coordinated stops.
+
 ## CNC source composition
 
 Run `cargo test --locked -p boundless-cnc --lib --test composition`.
@@ -203,6 +239,20 @@ axis, checks each planned sample through reversal and verifies the endpoint
 while reactive motion continues. Setup and teardown stay outside the tracker.
 
 Run `cargo test --locked -p boundless-cnc` and repeat with `--release`.
+The public controller tests in `composite_admission`, `composite_controller`
+and `composite_faults` cover setup, concurrent motion, replay and replacement,
+feedback settling and terminal failures. The controller unit test
+`starvation_brakes_both_axes_and_releases_planner` uses a test-only request
+to suspend production while the virtual bus continues exchanging commands.
+Verify the underrun counter, both final velocities and program release.
+
+Run `cargo test --release --locked -p boundless-cnc --test composite_stress -- --include-ignored --nocapture`
+for 1,000 controller runs alternating replay and replacement. Check one
+initialization, scheduling preparation and shutdown, with zero allocations,
+reallocations and deallocations on the cyclic thread from the first exchange
+through the final bus shutdown. The actor and planner are outside that window.
+Controller unit tests also check program ownership after cancellation.
+
 The [coordinated worker tests](../../crates/boundless-cnc/src/cycle/reactive/tests/composite.rs)
 use the same simulated bus and allocator as standalone reactive execution.
 Check both child orders, independent completion, endpoint drift, delayed
@@ -223,6 +273,10 @@ check bus shutdown, worker join, terminal sender disconnection and release
 of the final planner gate reference within bounded waits.
 
 ## Reactive CNC execution
+
+Run `cargo test --locked -p boundless-cnc --test reactive_controller --test reactive_faults`
+in debug and release profiles for production startup, signed velocity changes,
+command admission, delayed feedback, fault publication and shutdown.
 
 Run `cargo test --release --locked -p boundless-cnc --lib cycle::reactive::`.
 The [simulated bus](../../crates/boundless-cnc/src/cycle/reactive/tests.rs)
