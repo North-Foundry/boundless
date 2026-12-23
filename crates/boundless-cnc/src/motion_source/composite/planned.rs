@@ -72,6 +72,7 @@ fn planned_path_completes_while_reactive_axis_reverses() {
             composite.second.apply(Action::Start(-1.), &sample);
         }
         let MotionOutput::Command(commands) = composite.evaluate(CycleContext {
+            inputs: &crate::ProcessInputs::default(),
             period,
             feedback: &sample.feedback[..COUNT],
             state: Execution::Running,

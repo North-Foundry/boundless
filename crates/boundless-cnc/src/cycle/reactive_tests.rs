@@ -38,6 +38,11 @@ impl MotionSource for ReactiveSource {
         let [held, moving] = context.feedback else {
             return MotionOutput::Fault("AXIS_COUNT");
         };
+        // The worker fixture mirrors feedback into process channels.
+        if context.inputs.exchange != 0 {
+            assert_eq!(context.inputs.numeric[0], Some(moving.position));
+            assert_eq!(context.inputs.digital[0], Some(moving.velocity != 0.));
+        }
         if !(-1.0..=1.0).contains(&self.request) {
             return MotionOutput::Fault("INVALID_REQUEST");
         }
@@ -87,6 +92,7 @@ impl MotionExecution for ReactiveSource {
      * Exercise the same preparation path as planned execution.
      */
     fn prepare(&mut self, sample: &mut Sample, count: usize, period: Duration) {
+        assert_eq!(sample.inputs.exchange, sample.cycles);
         assert!(matches!(
             sample.prepare_motion(self, count, period, self.state),
             MotionOutput::Command(_)
@@ -249,6 +255,23 @@ fn worker_waits_for_stop_feedback() {
         }
 
         /**
+         * Mirror the lagging measurement, including the first braking tick.
+         */
+        fn cycle_with_inputs(
+            &mut self,
+            commands: &[Setpoint],
+            feedback: &mut [Feedback],
+            exchange: u64,
+        ) -> Result<crate::ProcessInputs, DriveFault> {
+            self.cycle(commands, feedback)?;
+            assert_eq!(self.0 as u64, exchange);
+            let mut inputs = crate::ProcessInputs::new(exchange);
+            inputs.numeric[0] = Some(feedback[1].position);
+            inputs.digital[0] = Some(feedback[1].velocity != 0.);
+            Ok(inputs)
+        }
+
+        /**
          * No hardware is attached.
          */
         fn shutdown(&mut self) {}
@@ -321,9 +344,12 @@ fn worker_waits_for_stop_feedback() {
     assert_eq!(braking.state, Execution::Stopping);
     assert_eq!(braking.sample.command[1].velocity, 0.);
     assert_eq!(braking.sample.feedback[1].velocity, 2.);
+    assert_eq!(braking.sample.inputs.exchange, 3);
+    assert_eq!(braking.sample.inputs.digital[0], Some(true));
     let stopped = received.try_recv().unwrap();
     assert_eq!(stopped.state, Execution::Stopped);
     assert_eq!(stopped.sample.cycles, 4);
+    assert_eq!(stopped.sample.inputs.digital[0], Some(false));
     assert_eq!(stopped.sample.feedback[1].position, 0.002);
     assert!(stopped.sample.settled(2));
     assert!(received.try_recv().is_err());

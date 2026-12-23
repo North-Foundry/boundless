@@ -54,6 +54,7 @@ fn evaluates_cycle_outcomes() {
         },
     ];
     let context = CycleContext {
+        inputs: &crate::ProcessInputs::default(),
         period: Duration::from_millis(2),
         feedback: &feedback,
         state: Execution::Running,
@@ -81,6 +82,7 @@ fn mismatched_feedback_returns_a_fault() {
         calls: 0,
     };
     let context = CycleContext {
+        inputs: &crate::ProcessInputs::default(),
         period: Duration::from_millis(1),
         feedback: &[Feedback::default()],
         state: Execution::Running,

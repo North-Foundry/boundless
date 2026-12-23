@@ -1,13 +1,16 @@
 //! Initialize the CNC, start its workers and verify scheduling before returning.
 
-use super::{Controller, Shutdown};
+use super::{Controller, MotionConfig, Shutdown};
 use crate::{
-    AxisOwnership, Bus, Configuration, CycleScheduler, CycleTiming, Error, MotionSource,
-    PortableScheduler, ShutdownError, actor::Actor, cycle, publication::Publication,
+    AxisOwnership, Bus, Composite, Configuration, CycleScheduler, CycleTiming, Error,
+    ShutdownError,
+    actor::{Actions, Actor},
+    cycle::{self, Action, MotionExecution, Sample, reactive::Reactive},
+    publication::Publication,
     ramp::ramp_width,
 };
 use boundless_state::Registry;
-use crossbeam_channel::bounded;
+use crossbeam_channel::{Sender, bounded};
 use std::{
     sync::{Arc, Mutex},
     thread,
@@ -16,123 +19,24 @@ use std::{
 
 impl Controller {
     /**
-     * Initialize the bus and start the command actor and cyclic worker.
-     *
-     * The machine starts in Manual mode with empty program buffers. The initial
-     * commanded positions come from stationary, enabled drive feedback.
-     *
-     * # Errors
-     *
-     * Returns [`Error::Configuration`] for an empty machine ID, invalid axis
-     * configuration, unusable motion limits, a cycle outside 100 µs to 50 ms
-     * inclusive, or invalid initial feedback. Bus initialization, state
-     * registration, and worker startup can also fail.
+     * Validate the machine and select the concrete execution once at startup.
      */
-    pub fn new(configuration: Configuration, bus: impl Bus) -> Result<Self, Error> {
-        Self::start::<false>(configuration, bus, PortableScheduler, |_| {}, None)
-    }
-
-    /**
-     * Plan only on the selected, independently driven linear machine axes.
-     *
-     * The caller must ensure these are direct millimeter coordinates that
-     * can move independently of the held axes. Bus identifiers alone cannot
-     * establish mechanical independence. Coupled or transformed coordinates
-     * are unsupported. Use [`Self::new`] to plan on every machine axis.
-     *
-     * Compiled coordinates follow ascending machine indices, regardless of
-     * declaration order. Programs addressing unowned axes fail compilation.
-     *
-     * # Errors
-     *
-     * Returns the startup errors of [`Self::new`] or [`Error::Configuration`]
-     * if the ownership was declared for a different machine width.
-     */
-    pub fn new_with_independent_planned_axes(
-        configuration: Configuration,
-        bus: impl Bus,
-        ownership: AxisOwnership,
-    ) -> Result<Self, Error> {
-        Self::start::<false>(
-            configuration,
-            bus,
-            PortableScheduler,
-            |_| {},
-            Some(ownership),
-        )
-    }
-
-    /**
-     * Start a controller with a timing observer on the cyclic worker.
-     *
-     * Observe completed exchanges through monotonic timestamps. The callback
-     * runs after the measured work and should only record a bounded amount of
-     * data without allocating or blocking. It is omitted on terminal cycles.
-     *
-     * # Errors
-     *
-     * Returns the same startup errors as [`Self::new`].
-     */
-    pub fn new_with_cycle_timing(
-        configuration: Configuration,
-        bus: impl Bus,
-        observe: impl FnMut(CycleTiming) + Send + 'static,
-    ) -> Result<Self, Error> {
-        Self::start::<true>(configuration, bus, PortableScheduler, observe, None)
-    }
-
-    /**
-     * Initialize with a caller-provided scheduler for the cyclic thread.
-     *
-     * The backend is moved to the cyclic worker. Startup waits for its
-     * preparation result before returning a live controller.
-     *
-     * # Errors
-     *
-     * Returns the same errors as [`Self::new`], or [`Error::Scheduling`] when
-     * the backend cannot prepare the worker.
-     */
-    pub fn new_with_scheduler(
-        configuration: Configuration,
-        bus: impl Bus,
-        scheduler: impl CycleScheduler,
-    ) -> Result<Self, Error> {
-        Self::start::<false>(configuration, bus, scheduler, |_| {}, None)
-    }
-
-    /**
-     * Start with both a caller-provided scheduler and a timing observer.
-     *
-     * See [`Self::new_with_scheduler`] for startup failures and
-     * [`Self::new_with_cycle_timing`] for callback constraints.
-     */
-    pub fn new_with_scheduler_and_cycle_timing(
+    pub(super) fn initialize<const OBSERVE_TIMING: bool>(
         configuration: Configuration,
         bus: impl Bus,
         scheduler: impl CycleScheduler,
         observe: impl FnMut(CycleTiming) + Send + 'static,
+        motion: MotionConfig<'_>,
+        process_velocity: Option<usize>,
     ) -> Result<Self, Error> {
-        Self::start::<true>(configuration, bus, scheduler, observe, None)
-    }
-
-    /**
-     * Initialize worker ownership with timing selected at compile time.
-     */
-    fn start<const OBSERVE_TIMING: bool>(
-        configuration: Configuration,
-        bus: impl Bus,
-        mut scheduler: impl CycleScheduler,
-        observe: impl FnMut(CycleTiming) + Send + 'static,
-        planned: Option<AxisOwnership>,
-    ) -> Result<Self, Error> {
-        let mut bus = cycle::Owner(bus);
-        let Configuration { id, axes, limits } = configuration;
-        let count = axes.len();
+        let bus = cycle::Owner(bus);
+        let count = configuration.axes.len();
+        let limits = configuration.limits;
         let full = AxisOwnership::all(count).map_err(|_| Error::Configuration)?;
-        let ownership = planned.unwrap_or(full);
-        let execution = cycle::path_clock::Clock::new(ownership);
-        if id.is_empty()
-            || execution.axis_ownership(count).is_err()
+        if process_velocity.is_some_and(|channel| {
+            channel >= crate::ProcessInputs::NUMERIC_COUNT
+                || matches!(motion, MotionConfig::Planned { .. })
+        }) || configuration.id.is_empty()
             || !(Duration::from_micros(100)..=Duration::from_millis(50)).contains(&limits.cycle)
             || [limits.velocity, limits.acceleration, limits.jerk]
                 .iter()
@@ -140,13 +44,115 @@ impl Controller {
         {
             return Err(Error::Configuration);
         }
-        ramp_width(limits)?;
+        if !matches!(motion, MotionConfig::Reactive { .. }) {
+            ramp_width(limits)?;
+        }
+        let single = |axis| AxisOwnership::new(count, &[axis]).map_err(|_| Error::Configuration);
+        match motion {
+            MotionConfig::Planned { axes } => {
+                let ownership = axes.unwrap_or(full);
+                if ownership.axis_count() != count {
+                    return Err(Error::Configuration);
+                }
+                let (retire, retired) = bounded(1);
+                Self::launch::<OBSERVE_TIMING, _>(
+                    configuration,
+                    bus,
+                    scheduler,
+                    observe,
+                    |_| {
+                        Ok((
+                            cycle::path_clock::Clock::persistent(ownership, retire),
+                            None,
+                        ))
+                    },
+                    |tx| Actions::Planned { tx, retired },
+                )
+            }
+            MotionConfig::Reactive { axis } => {
+                single(axis)?;
+                Self::launch::<OBSERVE_TIMING, _>(
+                    configuration,
+                    bus,
+                    scheduler,
+                    observe,
+                    |sample| {
+                        let mut reactive = Reactive::new(axis, count, limits, sample)?;
+                        let mailbox = reactive.connect(process_velocity);
+                        Ok((reactive, mailbox))
+                    },
+                    Actions::Reactive,
+                )
+            }
+            MotionConfig::Composite {
+                planned,
+                reactive_axis,
+                mechanically_independent,
+            } => {
+                let reactive = single(reactive_axis)?;
+                AxisOwnership::validate_disjoint(count, &[planned, reactive])
+                    .map_err(|_| Error::Configuration)?;
+                if !mechanically_independent(planned, reactive) {
+                    return Err(Error::Configuration);
+                }
+                let (retire, retired) = bounded(1);
+                Self::launch::<OBSERVE_TIMING, _>(
+                    configuration,
+                    bus,
+                    scheduler,
+                    observe,
+                    |sample| {
+                        let mut source = Reactive::new(reactive_axis, count, limits, sample)?;
+                        let mailbox = source.connect(process_velocity);
+                        let pair = Composite::new(
+                            cycle::path_clock::Clock::persistent(planned, retire),
+                            source,
+                            &sample.command[..count],
+                            |a, b| (a, b) == (planned, reactive),
+                        )?;
+                        Ok((pair.persistent(limits), mailbox))
+                    },
+                    |tx| Actions::Composite {
+                        tx,
+                        planned,
+                        retired,
+                    },
+                )
+            }
+        }
+    }
+
+    /** Bind the typed action channel once, before either worker starts. */
+    fn launch<const OBSERVE_TIMING: bool, E: MotionExecution + Send + 'static>(
+        configuration: Configuration,
+        mut bus: cycle::Owner<impl Bus>,
+        mut scheduler: impl CycleScheduler,
+        observe: impl FnMut(CycleTiming) + Send + 'static,
+        build: impl FnOnce(&Sample) -> Result<(E, Option<Arc<crate::velocity_stream::Mailbox>>), Error>,
+        channel: impl FnOnce(Sender<Action<E::Start>>) -> Actions,
+    ) -> Result<Self, Error>
+    where
+        E::Start: Send + 'static,
+    {
+        let Configuration { id, axes, limits } = configuration;
+        let count = axes.len();
         let names = axes.iter().map(|axis| axis.id.clone()).collect::<Vec<_>>();
         boundless_runtime::compile(&names, "G90").map_err(|_| Error::Configuration)?;
         let sample = bus.initialize(&axes, limits.cycle)?;
+        let (execution, velocity) = build(&sample)?;
+        let ownership = execution
+            .axis_ownership(count)
+            .map_err(|_| Error::Configuration)?;
+        let (sender, receive_actions) = bounded(2);
+        let actions = channel(sender);
+        // Only the clock's slots belong to the compiler and producer.
+        let ownership = match &actions {
+            Actions::Composite { planned, .. } => *planned,
+            _ => ownership,
+        };
         let registry = Registry::new();
         let publication = Publication::new(&registry, id, &names)?;
-        let planned_axes = if ownership == full {
+        let planned_axes = if ownership.indices().count() == count {
             names
         } else {
             ownership
@@ -154,9 +160,9 @@ impl Controller {
                 .map(|axis| names[axis].clone())
                 .collect()
         };
-        let (actions, receive_actions) = bounded(2);
         let (reports, receive_reports) = bounded(8);
         let (sender, requests) = bounded(16);
+        let program_execution = !matches!(actions, Actions::Reactive(_));
         let actor = Actor::new(actions, limits, ownership, sample);
         publication.publish(&actor, true)?;
         let actor_publication = publication.clone();
@@ -209,6 +215,8 @@ impl Controller {
             shutdown: Arc::new(Mutex::new(Shutdown::Running { actor, motion })),
             publication,
             scheduling,
+            program_execution,
+            velocity,
         };
         if let Err(error) = controller.publication.publish_scheduling(scheduling) {
             controller.shutdown();

@@ -36,7 +36,7 @@ const CANCEL: u8 = 2;
 /**
  * A level-triggered gate cannot lose a resume while the producer is blocked.
  */
-pub(crate) struct Producer(Arc<AtomicU8>);
+pub(crate) struct Producer(Arc<AtomicU8>, Option<thread::JoinHandle<()>>);
 
 /**
  * Buffered path samples and completion status consumed by the cyclic owner.
@@ -70,6 +70,15 @@ impl Drop for Producer {
 }
 
 impl Producer {
+    /** Called only by the actor after disconnecting the stream or worker. */
+    pub(crate) fn cancel_and_join(mut self) -> Result<(), Error> {
+        self.0.store(CANCEL, Ordering::Release);
+        if let Some(worker) = self.1.take() {
+            worker.join().map_err(|_| Error::Unavailable)?;
+        }
+        Ok(())
+    }
+
     /**
      * Set the generation gate to hold or run. The planner polls a held gate
      * every millisecond; a blocked send must finish before it can poll again.
@@ -99,11 +108,11 @@ impl Producer {
         let width = ramp_width(limits)?;
         let (sender, points) = bounded(2 * width + 256);
         let (done, terminal) = bounded(1);
-        let control = Self(Arc::new(AtomicU8::new(RUN)));
+        let mut control = Self(Arc::new(AtomicU8::new(RUN)), None);
         let gate = control.0.clone();
         limits.acceleration *= 0.5;
         limits.jerk *= 0.25;
-        thread::Builder::new()
+        let worker = thread::Builder::new()
             .name("planner".into())
             .spawn(move || {
                 let mut invalid_dimension = false;
@@ -147,6 +156,7 @@ impl Producer {
                 let _ = done.send(status);
             })
             .map_err(|_| Error::Unavailable)?;
+        control.1 = Some(worker);
         Ok((
             control,
             Stream {

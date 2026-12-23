@@ -3,7 +3,7 @@
 This is the single project instruction entry point. Read the applicable documents in `.agents/docs/` before making changes, and keep those documents and this index synchronized.
 
 - [project.md](.agents/docs/project.md) — purpose, current scope, capabilities, and direction.
-- [platform.md](.agents/docs/platform.md) — cyclic motion execution, axis ownership and verification.
+- [platform.md](.agents/docs/platform.md) — cyclic motion execution, axis ownership, HAL process inputs and verification.
 - [architecture.md](.agents/docs/architecture.md) — crate responsibilities, dependencies, and execution flow.
 - [code-style.md](.agents/docs/code-style.md) — Rust source organization, naming, documentation, and error handling.
 - [mathematics.md](.agents/docs/mathematics.md) — numerical types, vectors, points, operations, validation, and tolerances.

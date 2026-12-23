@@ -7,7 +7,7 @@ use crate::{
     machine::MAX_AXES,
     producer::{Positions, Stream},
 };
-use crossbeam_channel::TryRecvError;
+use crossbeam_channel::{Sender, TryRecvError, TrySendError};
 use std::time::Duration;
 
 /**
@@ -37,7 +37,9 @@ pub(crate) struct Clock {
      * Stream supplying logical path samples.
      */
     source: Option<Stream>,
-    /** Keep the single composed stream until worker teardown. */
+    /** Controller-owned clocks return their stream to the actor. */
+    retirement: Option<Sender<Stream>>,
+    /** Raw composite workers retain their stream through teardown. */
     retained: bool,
     /**
      * Observed producer completion or failure.
@@ -82,6 +84,65 @@ pub(crate) struct Clock {
 }
 
 impl Clock {
+    /** Use the same origin as the producer when seeding interpolation. */
+    fn begin(&mut self, source: Stream, sample: &Sample, composed: bool) {
+        if source.ownership != self.ownership {
+            self.state = Execution::Faulted;
+            self.fault = Some("AXIS_OWNERSHIP");
+            return;
+        }
+        self.reset();
+        self.retained = composed;
+        let mut initial = [0.; MAX_AXES];
+        for (coordinate, axis) in self.ownership.indices().enumerate() {
+            initial[coordinate] = if composed && self.retirement.is_some() {
+                sample.command[axis].position
+            } else {
+                sample.feedback[axis].position
+            };
+        }
+        self.history = [initial; 4];
+        self.commands = sample.command;
+        self.source = Some(source);
+        self.state = Execution::Running;
+    }
+
+    /** Bind the one-slot retirement channel for the worker lifetime. */
+    pub(crate) fn persistent(ownership: AxisOwnership, retirement: Sender<Stream>) -> Self {
+        Self {
+            retirement: Some(retirement),
+            ..Self::new(ownership)
+        }
+    }
+
+    /** Reset only after ownership of the previous stream has transferred. */
+    pub(crate) fn reset(&mut self) {
+        debug_assert!(self.source.is_none());
+        *self = Self {
+            retirement: self.retirement.take(),
+            ..Self::new(self.ownership)
+        };
+    }
+
+    /** A disconnected actor is shutting down. Keep the stream until teardown. */
+    fn retire(&mut self) {
+        if let Some(retired) = &self.retirement {
+            if let Some(stream) = self.source.take() {
+                match retired.try_send(stream) {
+                    Ok(()) => {}
+                    Err(TrySendError::Disconnected(stream)) => self.source = Some(stream),
+                    Err(TrySendError::Full(stream)) => {
+                        self.source = Some(stream);
+                        self.state = Execution::Faulted;
+                        self.fault = Some("RETIREMENT_FULL");
+                    }
+                }
+            }
+        } else if !self.retained {
+            self.source = None;
+        }
+    }
+
     /**
      * Create an idle clock with no attached path.
      */
@@ -89,6 +150,7 @@ impl Clock {
         Self {
             ownership,
             source: None,
+            retirement: None,
             retained: false,
             terminal: None,
             history: [[0.; MAX_AXES]; 4],
@@ -128,11 +190,10 @@ impl MotionExecution for Clock {
     }
 
     /**
-     * Retain channel and ramp storage even after this path has settled.
+     * Transfer one stream into a newly admitted pair.
      */
     fn start_composed(&mut self, input: Stream, sample: &Sample) {
-        self.apply(Action::Start(input), sample);
-        self.retained = true;
+        self.begin(input, sample, true);
     }
 
     /**
@@ -142,20 +203,7 @@ impl MotionExecution for Clock {
     fn apply(&mut self, action: Action<Self::Start>, sample: &Sample) {
         match action {
             Action::Start(source) if !self.state.active() && self.fault.is_none() => {
-                if source.ownership != self.ownership {
-                    self.state = Execution::Faulted;
-                    self.fault = Some("AXIS_OWNERSHIP");
-                    return;
-                }
-                *self = Self::new(self.ownership);
-                let mut initial = [0.; MAX_AXES];
-                for (coordinate, axis) in self.ownership.indices().enumerate() {
-                    initial[coordinate] = sample.feedback[axis].position;
-                }
-                self.history = [initial; 4];
-                self.commands = sample.command;
-                self.source = Some(source);
-                self.state = Execution::Running;
+                self.begin(source, sample, false);
             }
             Action::Pause if self.state == Execution::Running => self.state = Execution::Pausing,
             Action::Resume if self.state == Execution::Paused => self.state = Execution::Running,
@@ -182,14 +230,7 @@ impl MotionExecution for Clock {
             sample.command[axis].velocity = 0.;
         }
         match sample.prepare_motion(self, count, period, self.state) {
-            MotionOutput::Command(_) => {
-                if self.cursor == Cursor::Drained && !self.retained {
-                    // Retire the stream outside evaluation after copying the endpoint.
-                    self.source = None;
-                }
-            }
-            // Keep the last positions during buffering, holds and settling.
-            MotionOutput::Pending | MotionOutput::Completed => {}
+            MotionOutput::Command(_) | MotionOutput::Pending | MotionOutput::Completed => {}
             MotionOutput::Fault(code) => self.fault = Some(code),
         }
         if self.fault.is_some() {
@@ -232,8 +273,8 @@ impl MotionExecution for Clock {
                 _ => Execution::Completed,
             }
         };
-        if self.state != Execution::Paused && !self.retained {
-            self.source = None;
+        if self.state != Execution::Paused {
+            self.retire();
         }
     }
 }

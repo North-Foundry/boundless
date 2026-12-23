@@ -22,6 +22,11 @@ pub struct CycleContext<'a> {
      */
     pub feedback: &'a [Feedback],
     /**
+     * Process inputs acquired with this feedback. A missing or stale
+     * snapshot has no populated channels. Exchange numbers start at one.
+     */
+    pub inputs: &'a crate::ProcessInputs,
+    /**
      * Current execution lifecycle state.
      */
     pub state: Execution,

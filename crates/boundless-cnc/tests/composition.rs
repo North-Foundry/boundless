@@ -167,6 +167,7 @@ fn combines_commands_with_shared_cycle_context() {
             Execution::Pausing
         };
         let context = CycleContext {
+            inputs: &boundless_cnc::ProcessInputs::default(),
             period,
             feedback: &feedback,
             state,

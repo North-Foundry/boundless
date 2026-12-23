@@ -65,6 +65,10 @@ pub(crate) struct Sample {
      */
     pub feedback: [Feedback; MAX_AXES],
     /**
+     * One snapshot shared by all sources for this exchange.
+     */
+    pub inputs: crate::ProcessInputs,
+    /**
      * Current setpoints in machine axis order.
      */
     pub command: [Setpoint; MAX_AXES],
@@ -130,6 +134,7 @@ impl Sample {
         let output = source.evaluate(CycleContext {
             period,
             feedback: &self.feedback[..count],
+            inputs: &self.inputs,
             state,
         });
         if let MotionOutput::Command(next) = output {
@@ -233,6 +238,8 @@ pub(crate) fn drive<const OBSERVE_TIMING: bool, E: MotionExecution>(
         let wake_deadline = deadline;
         if let Err(error) = scheduler.wait_until(deadline) {
             drop(bus);
+            // Revoke any streaming publisher before reporting the terminal fault.
+            drop(execution);
             let _ = reports.send(Report {
                 sample: last_exchange,
                 state: Execution::Faulted,
@@ -242,14 +249,18 @@ pub(crate) fn drive<const OBSERVE_TIMING: bool, E: MotionExecution>(
         }
         let now = Instant::now();
         let exchange_started = if OBSERVE_TIMING { Instant::now() } else { now };
-        let exchanged = bus
-            .0
-            .cycle(&sample.command[..count], &mut sample.feedback[..count])
-            .is_ok();
+        // Exchange N sends the previously prepared batch. Its feedback and
+        // process image are evaluated together to prepare exchange N + 1.
+        let exchange = sample.cycles + 1;
+        let result = bus.0.cycle_with_inputs(
+            &sample.command[..count],
+            &mut sample.feedback[..count],
+            exchange,
+        );
 
         let interval = now - last;
         last = now;
-        sample.cycles += 1;
+        sample.cycles = exchange;
         sample.max_late_us = sample
             .max_late_us
             .max(now.saturating_duration_since(deadline).as_micros() as u64);
@@ -259,7 +270,7 @@ pub(crate) fn drive<const OBSERVE_TIMING: bool, E: MotionExecution>(
         if deadline <= now {
             deadline = now + period;
         }
-        let (state, fault) = if !exchanged
+        let (state, fault) = if result.is_err()
             || sample.feedback[..count].iter().any(|drive| {
                 drive.state != DriveState::Enabled
                     || !drive.position.is_finite()
@@ -267,8 +278,13 @@ pub(crate) fn drive<const OBSERVE_TIMING: bool, E: MotionExecution>(
             }) {
             // Failed exchanges may leave partial diagnostic values behind.
             sample.feedback = last_exchange.feedback;
+            sample.inputs = last_exchange.inputs;
             (Execution::Faulted, Some("DRIVE_FAULT"))
         } else {
+            sample.inputs = match result {
+                Ok(inputs) if inputs.exchange == exchange => inputs,
+                _ => crate::ProcessInputs::new(exchange),
+            };
             execution.settle(&sample, count, seconds);
             execution.status()
         };

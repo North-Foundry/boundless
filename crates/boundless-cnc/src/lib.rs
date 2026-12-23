@@ -44,13 +44,14 @@ mod producer;
 mod program;
 mod publication;
 mod ramp;
-pub use boundless_hal::{Axis, Bus, DriveFault, DriveState, Feedback, Setpoint};
+mod velocity_stream;
+pub use boundless_hal::{Axis, Bus, DriveFault, DriveState, Feedback, ProcessInputs, Setpoint};
 pub use boundless_runtime::{Diagnostic, Limits};
 pub use boundless_scheduling::{
     CycleScheduler, PortableScheduler, RealtimePolicy, RealtimeScheduler, SchedulingError,
     SchedulingStatus,
 };
-pub use controller::Controller;
+pub use controller::{Controller, ControllerBuilder, MotionConfig, ReactiveCommands, StartInputs};
 pub use cycle::timing::CycleTiming;
 pub use machine::OperatingMode as Mode;
 pub use machine::{Configuration, Error, Execution, OperatingMode, ShutdownError};
@@ -58,6 +59,7 @@ pub use motion_source::{
     AxisOwnership, AxisOwnershipError, Composite, CycleContext, MotionOutput, MotionSource,
 };
 pub use program::Prepared;
+pub use velocity_stream::VelocityStream;
 
 // The isolated runner links this crate as a dependency. Keep the private
 // execution types behind one workload entry point, outside controller startup.

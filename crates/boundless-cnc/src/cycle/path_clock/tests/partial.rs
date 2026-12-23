@@ -168,6 +168,7 @@ fn one_axis_preserves_references_and_rejects_wrong_feedback_width() {
     clock.apply(Action::Start(stream(ownership, 1)), &sample);
     assert_eq!(
         clock.evaluate(CycleContext {
+            inputs: &crate::ProcessInputs::default(),
             period,
             feedback: &sample.feedback[..2],
             state: Execution::Running,

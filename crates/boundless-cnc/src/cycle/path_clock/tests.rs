@@ -146,6 +146,7 @@ fn endpoint_precedes_completion_and_settling() {
     clock.settle(&sample, 2, period.as_secs_f64());
     assert_eq!(clock.state, Execution::Running);
     let context = CycleContext {
+        inputs: &crate::ProcessInputs::default(),
         period,
         feedback: &sample.feedback[..2],
         state: clock.state,

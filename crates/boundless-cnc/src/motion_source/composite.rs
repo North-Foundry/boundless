@@ -4,6 +4,7 @@ use super::{AxisOwnership, AxisOwnershipError, CycleContext, MotionOutput, Motio
 use crate::{Error, Execution, Setpoint, machine::MAX_AXES};
 
 mod execution;
+mod persistent;
 
 /**
  * Two statically dispatched sources with fixed, exclusive machine slots.

@@ -15,15 +15,86 @@ pub(crate) enum Request {
     Auto(String, Prepared),
     Mdi(Prepared),
     Mode(Mode),
-    Play,
+    Start(Option<f64>),
+    Resume,
+    UpdateVelocity(f64),
+    // Compatibility operations whose meaning depends on actor state.
+    Velocity(f64),
+    Play(Option<f64>),
     Pause,
     Stop,
+    #[cfg(test)]
+    StallPlanner,
     Shutdown,
 }
 /**
  * Single response channel for a submitted controller command.
  */
 pub(crate) type Reply = Sender<Result<(), Error>>;
+
+/** Inputs prepared on the actor before transfer to a typed worker. */
+enum Input {
+    Program(Stream, Option<f64>),
+    Velocity(f64),
+}
+
+/** A short path may finish before the actor receives the running report. */
+struct Pending {
+    target: Execution,
+    reply: Reply,
+    accepts_completion: bool,
+}
+
+type PairInput = (Option<Stream>, Option<f64>);
+
+/** The selected worker owns the only receiver of its typed actions. */
+pub(crate) enum Actions {
+    Planned {
+        tx: Sender<Action<Stream>>,
+        retired: Receiver<Stream>,
+    },
+    Reactive(Sender<Action<f64>>),
+    Composite {
+        tx: Sender<Action<PairInput>>,
+        planned: AxisOwnership,
+        retired: Receiver<Stream>,
+    },
+}
+
+impl Actions {
+    /** Convert the payload once on the actor. Controls need no payload. */
+    fn send(&self, action: Action<Input>) -> Result<(), Error> {
+        fn dispatch<T>(
+            tx: &Sender<Action<T>>,
+            action: Action<Input>,
+            convert: impl FnOnce(Input) -> Result<T, Error>,
+        ) -> Result<(), Error> {
+            let action = match action {
+                Action::Start(input) => Action::Start(convert(input)?),
+                Action::Pause => Action::Pause,
+                Action::Resume => Action::Resume,
+                Action::Stop => Action::Stop,
+            };
+            tx.try_send(action).map_err(|_| Error::Unavailable)
+        }
+        match self {
+            Self::Planned { tx, .. } => dispatch(tx, action, |input| match input {
+                Input::Program(stream, None) => Ok(stream),
+                _ => Err(Error::Inhibited),
+            }),
+            Self::Reactive(tx) => dispatch(tx, action, |input| match input {
+                Input::Velocity(value) => Ok(value),
+                _ => Err(Error::Inhibited),
+            }),
+            Self::Composite { tx, .. } => dispatch(tx, action, |input| {
+                Ok(match input {
+                    Input::Program(stream, target) => (Some(stream), Some(target.unwrap_or(0.))),
+                    Input::Velocity(value) => (None, Some(value)),
+                })
+            }),
+        }
+    }
+}
 
 /**
  * Own the command state and wait for cyclic acknowledgements through reports.
@@ -35,11 +106,11 @@ pub(crate) struct Actor {
     pub mdi: Option<Prepared>,
     pub fault: Option<&'static str>,
     pub sample: Sample,
-    actions: Sender<Action<Stream>>,
+    actions: Actions,
     limits: Limits,
     ownership: AxisOwnership,
     sequence: u64,
-    pending: Option<(Execution, Reply)>,
+    pending: Option<Pending>,
     producer: Option<Producer>,
 }
 
@@ -48,7 +119,7 @@ impl Actor {
      * Start in Manual mode with empty buffers and the initial drive feedback.
      */
     pub(crate) fn new(
-        actions: Sender<Action<Stream>>,
+        actions: Actions,
         limits: Limits,
         ownership: AxisOwnership,
         sample: Sample,
@@ -85,7 +156,9 @@ impl Actor {
      * then the three mode selections. Admission uses the same flags.
      */
     pub fn availability(&self) -> [bool; 7] {
-        let idle = !self.execution.active() && self.fault.is_none() && self.pending.is_none();
+        let can_load = !matches!(self.actions, Actions::Reactive(_));
+        let idle =
+            can_load && !self.execution.active() && self.fault.is_none() && self.pending.is_none();
         let running = self.execution == Execution::Running && self.pending.is_none();
         let held = self.execution == Execution::Paused && self.pending.is_none();
         [
@@ -109,6 +182,22 @@ impl Actor {
         reports: Receiver<Report>,
         publication: Publication,
     ) {
+        self.run(requests, reports, publication);
+        // Disconnect actions, reports and the return slot before joining.
+        // The worker can now brake and release any retained or queued stream.
+        let producer = self.producer.take();
+        drop(self);
+        if let Some(producer) = producer {
+            let _ = producer.cancel_and_join();
+        }
+    }
+
+    fn run(
+        &mut self,
+        requests: Receiver<(Request, Reply)>,
+        reports: Receiver<Report>,
+        publication: Publication,
+    ) {
         loop {
             select! {
                 recv(requests) -> request => {
@@ -118,17 +207,22 @@ impl Actor {
                     if matches!(request, Request::Shutdown) {
                         return;
                     }
+                    let accepts_completion = matches!(
+                        request,
+                        Request::Play(_) | Request::Start(_) | Request::Resume
+                            | Request::Velocity(0.) | Request::UpdateVelocity(0.)
+                    );
                     match self.accept(request) {
                         Ok(Some(target)) => {
-                            if let Some((_, superseded)) = self.pending.replace((target, reply)) {
-                                let _ = superseded.send(Err(Error::Inhibited));
+                            if let Some(superseded) = self.pending.replace(Pending { target, reply, accepts_completion }) {
+                                let _ = superseded.reply.send(Err(Error::Inhibited));
                             }
-                            if publication.publish(&self, false).is_err() {
+                            if publication.publish(self, false).is_err() {
                                 return;
                             }
                         }
                         Ok(None) => {
-                            let _ = reply.send(publication.publish(&self, true).map_err(Error::from));
+                            let _ = reply.send(publication.publish(self, true).map_err(Error::from));
                         }
                         Err(error) => {
                             let _ = reply.send(Err(error));
@@ -164,7 +258,18 @@ impl Actor {
             self.execution = report.state;
         }
         if !self.execution.active() {
-            self.producer = None;
+            if let Some(producer) = self.producer.take() {
+                if let Actions::Composite { retired, .. } | Actions::Planned { retired, .. } =
+                    &self.actions
+                {
+                    // A fault can overtake a successful retirement report.
+                    // Always drain the slot before joining a blocked sender.
+                    if retired.try_recv().is_err() && self.fault.is_none() {
+                        return Err(Error::Unavailable);
+                    }
+                }
+                producer.cancel_and_join()?;
+            }
         } else if self.execution == Execution::Paused
             && self.pending.is_some()
             && let Some(control) = &self.producer
@@ -174,14 +279,19 @@ impl Actor {
         let finished = self
             .pending
             .as_ref()
-            .is_some_and(|(target, _)| *target == self.execution || !self.execution.active());
+            .is_some_and(|pending| pending.target == self.execution || !self.execution.active());
         let reply = if finished { self.pending.take() } else { None };
         publication.publish(self, false)?;
-        if let Some((target, reply)) = reply {
+        if let Some(Pending {
+            target,
+            reply,
+            accepts_completion,
+        }) = reply
+        {
             let result = if self.fault.is_some() {
                 Err(Error::Fault)
             } else if target == self.execution
-                || target == Execution::Running && self.execution == Execution::Completed
+                || accepts_completion && self.execution == Execution::Completed
             {
                 Ok(())
             } else {
@@ -198,7 +308,35 @@ impl Actor {
      */
     fn accept(&mut self, request: Request) -> Result<Option<Execution>, Error> {
         let [play, pause, stop, download, mode, ..] = self.availability();
+        let reactive_idle = matches!(self.actions, Actions::Reactive(_))
+            && matches!(self.execution, Execution::Empty | Execution::Stopped)
+            && self.pending.is_none()
+            && self.fault.is_none();
         let (action, target) = match request {
+            #[cfg(test)]
+            Request::StallPlanner => {
+                self.producer.as_ref().ok_or(Error::Inhibited)?.hold(true);
+                return Ok(None);
+            }
+            // The legacy setter also starts standalone motion and forwards
+            // nonfinite input to the existing braking fault policy.
+            Request::Velocity(value) if reactive_idle => {
+                (Action::Start(Input::Velocity(value)), Execution::Running)
+            }
+            Request::UpdateVelocity(value) | Request::Velocity(value)
+                if self.execution == Execution::Running
+                    && self.pending.is_none()
+                    && self.fault.is_none() =>
+            {
+                (Action::Start(Input::Velocity(value)), Execution::Running)
+            }
+            Request::Start(target) if reactive_idle => {
+                let value = target.unwrap_or(0.);
+                if !value.is_finite() {
+                    return Err(Error::Configuration);
+                }
+                (Action::Start(Input::Velocity(value)), Execution::Running)
+            }
             Request::Mode(value) if mode => {
                 self.mode = value;
                 return Ok(self.ready());
@@ -213,14 +351,30 @@ impl Actor {
                 self.mdi = Some(program);
                 return Ok(self.ready());
             }
-            Request::Play if play && self.execution == Execution::Paused => {
+            Request::Resume | Request::Play(None)
+                if play && self.execution == Execution::Paused =>
+            {
                 if let Some(control) = &self.producer {
                     control.hold(false);
                 }
                 (Action::Resume, Execution::Running)
             }
-            Request::Play if play => (self.start()?, Execution::Running),
-            Request::Play if self.mode != Mode::Manual && self.selected().is_none() => {
+            Request::Start(target) | Request::Play(target)
+                if play && self.execution != Execution::Paused =>
+            {
+                if let Some(value) = target {
+                    if !matches!(self.actions, Actions::Composite { .. }) {
+                        return Err(Error::Inhibited);
+                    }
+                    if !value.is_finite() {
+                        return Err(Error::Configuration);
+                    }
+                }
+                (self.start(target)?, Execution::Running)
+            }
+            Request::Start(None) | Request::Play(None)
+                if self.mode != Mode::Manual && self.selected().is_none() =>
+            {
                 return Err(Error::Empty);
             }
             Request::Pause if pause => {
@@ -233,9 +387,13 @@ impl Actor {
             }
             _ => return Err(Error::Inhibited),
         };
-        self.actions
-            .try_send(action)
-            .map_err(|_| Error::Unavailable)?;
+        let starting = matches!(action, Action::Start(Input::Program(..)));
+        if let Err(error) = self.actions.send(action) {
+            if starting && let Some(producer) = self.producer.take() {
+                producer.cancel_and_join()?;
+            }
+            return Err(error);
+        }
         self.sequence += 1;
         Ok(Some(target))
     }
@@ -256,15 +414,20 @@ impl Actor {
      * Run a bounded producer. A full ring blocks only this worker, and
      * dropping the receiver cancels any blocked operation.
      */
-    fn start(&mut self) -> Result<Action<Stream>, Error> {
+    fn start(&mut self, target: Option<f64>) -> Result<Action<Input>, Error> {
         let program = self.selected().ok_or(Error::Empty)?;
         let initial = self
             .ownership
             .indices()
-            .map(|axis| self.sample.feedback[axis].position)
+            .map(|axis| match self.actions {
+                // Both children start at the last confirmed reference. Do
+                // not accumulate measurement noise across relative moves.
+                Actions::Composite { .. } => self.sample.command[axis].position,
+                _ => self.sample.feedback[axis].position,
+            })
             .collect();
         let (producer, stream) = Producer::start(program, initial, self.limits, self.ownership)?;
         self.producer = Some(producer);
-        Ok(Action::Start(stream))
+        Ok(Action::Start(Input::Program(stream, target)))
     }
 }

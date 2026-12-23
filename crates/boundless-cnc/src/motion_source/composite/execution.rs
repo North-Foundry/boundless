@@ -147,6 +147,24 @@ impl<A: MotionExecution, B: MotionExecution> MotionExecution for Composite<A, B>
      * Retire settled children and keep exchanging their last references.
      */
     fn settle(&mut self, sample: &Sample, count: usize, seconds: f64) {
+        self.settle_pair(sample, count, seconds, false);
+    }
+}
+
+impl<A, B> Composite<A, B> {
+    /** The production pair may finish with an idle velocity source. Keep
+     * that source receptive to updates until the entire batch has settled.
+     */
+    pub(super) fn settle_pair(
+        &mut self,
+        sample: &Sample,
+        count: usize,
+        seconds: f64,
+        second_idle: bool,
+    ) where
+        A: MotionExecution,
+        B: MotionExecution,
+    {
         if count != self.ownership.axis_count() {
             self.state = Execution::Faulted;
             self.fault = Some("AXIS_COUNT");
@@ -179,6 +197,7 @@ impl<A: MotionExecution, B: MotionExecution> MotionExecution for Composite<A, B>
                 }
             }
             _ if states == [Completed, Completed] => Completed,
+            Running if second_idle && states == [Completed, Running] => Completed,
             Pausing if states.iter().all(|s| matches!(s, Paused | Completed)) => Paused,
             _ => {
                 self.settling = 0;

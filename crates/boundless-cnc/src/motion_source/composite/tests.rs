@@ -58,6 +58,7 @@ fn pair() -> Composite<Child, Child> {
  */
 fn tick(pair: &mut Composite<Child, Child>) -> MotionOutput<'_> {
     pair.evaluate(CycleContext {
+        inputs: &crate::ProcessInputs::default(),
         period: Duration::from_millis(1),
         feedback: &[Feedback::default(); 2],
         state: Execution::Running,
@@ -195,6 +196,7 @@ fn invalid_context_prevents_evaluation() {
     ] {
         let mut pair = pair();
         let context = CycleContext {
+            inputs: &crate::ProcessInputs::default(),
             period,
             feedback: &[Feedback::default(); 2][..width],
             state: Execution::Running,

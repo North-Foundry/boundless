@@ -1,6 +1,14 @@
 //! Public CNC handle and coordination of worker startup and shutdown.
 
+mod builder;
+mod commands;
+#[cfg(test)]
+mod composite_tests;
+mod constructors;
 mod startup;
+
+pub use builder::{ControllerBuilder, MotionConfig};
+pub use commands::{ReactiveCommands, StartInputs};
 
 use crate::{
     Diagnostic, Error, Mode, Prepared, SchedulingStatus, ShutdownError,
@@ -32,6 +40,8 @@ pub struct Controller {
     shutdown: Arc<Mutex<Shutdown>>,
     publication: Publication,
     scheduling: SchedulingStatus,
+    program_execution: bool,
+    velocity: Option<Arc<crate::velocity_stream::Mailbox>>,
 }
 
 /**
@@ -129,6 +139,13 @@ impl Controller {
      * Returns a source or configuration diagnostic if compilation fails.
      */
     pub fn compile(&self, source: String) -> Result<Prepared, Diagnostic> {
+        if !self.program_execution {
+            return Err(Diagnostic {
+                code: "cnc.program_execution_unavailable",
+                line: 0,
+                column: 0,
+            });
+        }
         Prepared::compile(self.planned_axes.clone(), source)
     }
 
@@ -142,6 +159,9 @@ impl Controller {
      * Command submission and state publication can also fail.
      */
     pub fn download_auto(&self, path: String, program: Prepared) -> Result<(), Error> {
+        if !self.program_execution {
+            return Err(Error::Inhibited);
+        }
         if !program.matches_axes(&self.planned_axes) {
             return Err(Error::Configuration);
         }
@@ -155,6 +175,9 @@ impl Controller {
      * [`Self::download_auto`].
      */
     pub fn download_mdi(&self, program: Prepared) -> Result<(), Error> {
+        if !self.program_execution {
+            return Err(Error::Inhibited);
+        }
         if !program.matches_axes(&self.planned_axes) {
             return Err(Error::Configuration);
         }
@@ -175,7 +198,51 @@ impl Controller {
     }
 
     /**
-     * Start the selected program or resume a held path.
+     * Start, restart or retarget reactive motion in signed mm/s.
+     *
+     * This compatibility command can start standalone reactive motion.
+     * Use [`Self::reactive`] for updates that must never start a run.
+     *
+     * A composite accepts updates only while running.
+     * Finite targets saturate at the configured velocity limit. Zero keeps
+     * standalone reactive execution running and allows a finished composite
+     * path to settle and complete. Success acknowledges the first exchange after
+     * acceptance, before the reference necessarily reaches the target.
+     *
+     * # Errors
+     *
+     * Returns [`Error::Inhibited`] outside reactive execution or during
+     * holds and transitions. Non-finite targets cause controlled braking
+     * and [`Error::Fault`]. Submission or worker failure can also prevent
+     * acknowledgement.
+     */
+    pub fn set_velocity(&self, target: f64) -> Result<(), Error> {
+        self.request(Request::Velocity(target))
+    }
+
+    /**
+     * Compatibility form of [`Self::start_with`] for composite motion only.
+     * Activate an idle composite with the selected program and a signed
+     * target in mm/s in one worker action. The reactive axis can move while
+     * the clock buffers its first samples. Program completion holds its
+     * endpoint while a nonzero reactive target continues. A zero target at
+     * generated rest allows completion once both groups settle.
+     *
+     * # Errors
+     *
+     * Returns [`Error::Configuration`] for a nonfinite initial target or
+     * [`Error::Inhibited`] unless an idle composite is ready. Producer and
+     * acknowledgement failures are reported as for [`Self::play`].
+     */
+    pub fn play_with_velocity(&self, target: f64) -> Result<(), Error> {
+        self.request(Request::Play(Some(target)))
+    }
+
+    /**
+     * Start the selected program or resume a held path or reactive target.
+     * Use [`Self::start`] and [`Self::resume`] to require a specific transition.
+     * A new composite run starts with zero software velocity. Resume restores
+     * a synchronous target. A process-controlled axis reads the current exchange. A settled stop or completion permits replay.
      *
      * Success means the cyclic worker acknowledged running or the program
      * already completed. Feedback and command availability are published
@@ -189,13 +256,13 @@ impl Controller {
      * failures can also prevent acknowledgement.
      */
     pub fn play(&self) -> Result<(), Error> {
-        self.request(Request::Play)
+        self.request(Request::Play(None))
     }
 
     /**
      * Request a feed hold and wait for confirmed stationary feedback.
      *
-     * A successful pause preserves the active path for [`Self::play`].
+     * A successful pause preserves the active path and target for [`Self::resume`].
      *
      * # Errors
      *
@@ -226,6 +293,19 @@ impl Controller {
      * Bound admission and wait for an actual controller result.
      */
     fn request(&self, request: Request) -> Result<(), Error> {
+        // Only a software-controlled reactive axis has a mailbox. Reject
+        // conflicting initial inputs before any program can be activated.
+        if self.velocity.is_none()
+            && matches!(
+                request,
+                Request::Start(Some(_))
+                    | Request::Play(Some(_))
+                    | Request::Velocity(_)
+                    | Request::UpdateVelocity(_)
+            )
+        {
+            return Err(Error::Inhibited);
+        }
         let (reply, receiver) = bounded(1);
         self.sender
             .try_send((request, reply))

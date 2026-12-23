@@ -26,6 +26,19 @@ pub(crate) struct Reactive {
     fault: Option<&'static str>,
     settling: usize,
     composed: bool,
+    input: VelocityInput,
+}
+
+/**
+ * Only one input authority is selected during startup. Direct worker
+ * fixtures without a controller use ordinary actions alone.
+ */
+#[derive(Default)]
+enum VelocityInput {
+    #[default]
+    Commands,
+    Software(crate::velocity_stream::Reader),
+    Process(usize),
 }
 
 impl Reactive {
@@ -47,6 +60,58 @@ impl Reactive {
         {
             return Err(Error::Configuration);
         }
+        Self::from_reference(axis, ownership, limits, sample)
+    }
+
+    /**
+     * Bind a process channel or create the software mailbox before startup.
+     */
+    pub(crate) fn connect(
+        &mut self,
+        channel: Option<usize>,
+    ) -> Option<std::sync::Arc<crate::velocity_stream::Mailbox>> {
+        if let Some(channel) = channel {
+            self.input = VelocityInput::Process(channel);
+            return None;
+        }
+        let (reader, mailbox) = crate::velocity_stream::Reader::channel();
+        self.input = VelocityInput::Software(reader);
+        Some(mailbox)
+    }
+
+    /**
+     * A suspended stream cannot supply a retained resume target.
+     */
+    pub(crate) fn close_stream(&mut self) {
+        if let VelocityInput::Software(input) = &mut self.input
+            && input.close()
+        {
+            self.target = 0.;
+        }
+    }
+
+    /** Rebuild all integrator state from a settled command, without feedback noise. */
+    pub(crate) fn restart(&mut self, limits: Limits, sample: &Sample) -> Result<Self, Error> {
+        let mut next = Self::from_reference(self.axis, self.ownership, limits, sample)?;
+        next.input = std::mem::take(&mut self.input);
+        Ok(next)
+    }
+
+    /** A zero crossing with residual acceleration cannot finish the run. */
+    pub(crate) fn idle(&self) -> bool {
+        let reference = self.motion.state();
+        self.state == Execution::Running
+            && self.target == 0.
+            && reference.velocity == 0.
+            && reference.acceleration == 0.
+    }
+
+    fn from_reference(
+        axis: usize,
+        ownership: AxisOwnership,
+        limits: Limits,
+        sample: &Sample,
+    ) -> Result<Self, Error> {
         let motion = limits
             .online_motion(sample.command[axis].position)
             .map_err(|_| Error::Configuration)?;
@@ -61,6 +126,7 @@ impl Reactive {
             fault: None,
             settling: 0,
             composed: false,
+            input: VelocityInput::Commands,
         })
     }
 }
@@ -89,7 +155,18 @@ impl MotionSource for Reactive {
             return MotionOutput::Fault("CYCLE_PERIOD");
         }
         let target = match context.state {
-            Execution::Running => self.target,
+            Execution::Running => {
+                match &mut self.input {
+                    VelocityInput::Commands => {}
+                    VelocityInput::Software(input) => input.sample(&mut self.target),
+                    VelocityInput::Process(channel) => {
+                        self.target = context.inputs.numeric[*channel]
+                            .filter(|value| value.is_finite())
+                            .unwrap_or(0.);
+                    }
+                }
+                self.target
+            }
             Execution::Pausing | Execution::Stopping => 0.,
             _ => return MotionOutput::Pending,
         };
@@ -168,7 +245,14 @@ impl MotionExecution for Reactive {
             Action::Pause if self.state == Execution::Running => self.state = Execution::Pausing,
             Action::Resume if self.state == Execution::Paused => self.state = Execution::Running,
             Action::Stop if self.state.active() => self.state = Execution::Stopping,
-            _ => {}
+            _ => return,
+        }
+        if self.state == Execution::Running {
+            if let VelocityInput::Software(input) = &mut self.input {
+                input.begin();
+            }
+        } else {
+            self.close_stream();
         }
     }
 
