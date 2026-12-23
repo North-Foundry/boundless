@@ -36,14 +36,14 @@ impl ExternalBenchmark for CompositeMotion {
     fn identity(&self) -> ExternalBenchmarkIdentity {
         ExternalBenchmarkIdentity {
             benchmark_id: "boundless-cnc:composite_motion".into(),
-            benchmark_version: 1,
+            benchmark_version: 3,
             implementation_version: 1,
             supported_modes: vec![MetricMode::Latency, MetricMode::Allocations],
         }
     }
 
     /**
-     * Return a single runner result for all five worker configurations.
+     * Return a single runner result for all seven worker configurations.
      */
     fn run(&self, request: &ExternalRequest) -> ExternalResult {
         let identity = self.identity();
@@ -172,7 +172,15 @@ fn measure(request: &ExternalRequest) -> Result<Vec<MetricValue>, Box<dyn Error>
         return Err("one fresh trial per observation required".into());
     }
     let mut metrics = Vec::new();
-    for name in ["planned", "reactive", "composite", "reversal", "braking"] {
+    for name in [
+        "planned",
+        "reactive",
+        "composite",
+        "reversal",
+        "braking",
+        "streaming",
+        "process",
+    ] {
         for &mode in &request.modes {
             let allocation = mode == MetricMode::Allocations;
             let definition = |suffix: &str, unit, aggregation| {
@@ -185,6 +193,10 @@ fn measure(request: &ExternalRequest) -> Result<Vec<MetricValue>, Box<dyn Error>
                     aggregation,
                 )
                 .with_parameter("scenario", name)
+                .with_parameter(
+                    "stream_valid_cycles",
+                    if name == "streaming" { "1" } else { "off" },
+                )
                 .with_parameter("period_ns", LIMITS.cycle.as_nanos().to_string())
                 .with_parameter("limits_v_a_j", "4,20,200")
                 .with_parameter("planned_feed", "1")

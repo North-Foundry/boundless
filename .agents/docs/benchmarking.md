@@ -333,7 +333,9 @@ Use `--head-only` for official measurements after committing a clean source
 snapshot. A dirty checkout produces excluded `.invalid` reports and exit 5.
 
 The [composite workload](../../crates/boundless-cnc/benches/performance/composite_motion/composite_motion.blb)
-compares two standalone executions and three paired phases. The external
+compares four standalone workloads and three paired phases. Streaming
+publishes once after each timed interval with one cycle of validity. Process motion
+reads channel zero from each simulated exchange. The external
 runner calls a hidden workload entry point in the CNC crate so the generic
 worker and its lifecycle remain private. Report raw elapsed worker time
 from wake to the end of preparation over 240 consecutive 1 ms ticks after

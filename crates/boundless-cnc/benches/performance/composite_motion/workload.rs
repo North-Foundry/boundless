@@ -49,6 +49,7 @@ struct Mirror<I> {
     sender: Option<Sender<Action<I>>>,
     transition: Option<Action<I>>,
     tick: usize,
+    process: bool,
 }
 
 impl<I: Send + 'static> Bus for Mirror<I> {
@@ -93,6 +94,23 @@ impl<I: Send + 'static> Bus for Mirror<I> {
     }
 
     /**
+     * Sample one velocity channel on the same simulated exchange.
+     */
+    fn cycle_with_inputs(
+        &mut self,
+        commands: &[Setpoint],
+        feedback: &mut [Feedback],
+        exchange: u64,
+    ) -> Result<crate::ProcessInputs, DriveFault> {
+        self.cycle(commands, feedback)?;
+        let mut inputs = crate::ProcessInputs::new(exchange);
+        if self.process {
+            inputs.numeric[0] = Some(TARGET);
+        }
+        Ok(inputs)
+    }
+
+    /**
      * No physical outputs are attached.
      */
     fn shutdown(&mut self) {}
@@ -118,6 +136,7 @@ fn run<E: MotionExecution>(
         sender: Some(sender),
         transition,
         tick: 0,
+        process: variant == "process",
     });
     let axes = ["X", "Y"].map(|id| Axis {
         id: id.into(),
@@ -153,7 +172,7 @@ fn run<E: MotionExecution>(
                     Execution::Running
                 }
             );
-            if variant == "reactive" {
+            if matches!(variant, "reactive" | "streaming" | "process") {
                 assert_eq!(planned, Setpoint::default());
             } else if braking {
                 assert!(planned.velocity > 0. && planned.velocity < 1.);
@@ -183,9 +202,31 @@ pub fn trial(variant: &str, scheduler: impl CycleScheduler, observe: impl FnMut(
     }
     let ownership = AxisOwnership::new(2, &[0]).unwrap();
     let clock = Clock::new(ownership);
-    let reactive = Reactive::new(1, 2, LIMITS, &initial).unwrap();
+    let mut reactive = Reactive::new(1, 2, LIMITS, &initial).unwrap();
     match variant {
         "planned" => run(variant, clock, stream(ownership), None, scheduler, observe),
+        "process" => {
+            reactive.connect(Some(0));
+            run(variant, reactive, 0., None, scheduler, observe);
+        }
+        "streaming" => {
+            // Simulate the external writer after each timed interval. Start
+            // from rest so cruise verifies consumption of the streamed input.
+            let mailbox = reactive.connect(None).unwrap();
+            let mut publisher = None;
+            let mut tick = 0;
+            let mut observe = observe;
+            run(variant, reactive, 0., None, scheduler, |timing| {
+                observe(timing);
+                tick += 1;
+                if tick < END {
+                    publisher
+                        .get_or_insert_with(|| mailbox.open(1).unwrap())
+                        .publish(TARGET)
+                        .unwrap();
+                }
+            });
+        }
         "reactive" => run(variant, reactive, TARGET, None, scheduler, observe),
         _ => {
             let pair = Composite::new(clock, reactive, &initial.command[..2], |_, _| true).unwrap();

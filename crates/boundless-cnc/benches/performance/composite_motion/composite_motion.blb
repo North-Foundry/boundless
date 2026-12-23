@@ -1,9 +1,14 @@
 # Composite cyclic motion
 
-Compare five two-axis worker workloads at 1 ms. After 300 startup ticks,
+Compare seven two-axis worker workloads at 1 ms. After 300 startup ticks,
 observe 240 consecutive preparations at cruise, during reversal or during
 a coordinated stop. The prebuffered planned segment advances at 1 unit/s.
 The reactive axis starts at 3 units/s and reverses toward -3 units/s.
+
+Streaming starts at rest. The test observer publishes 3 units/s after
+each timed interval with a one-evaluation lifetime. This isolates the
+reader cost from producer contention. The process case
+starts at rest and reads 3 units/s from numeric channel zero on each exchange.
 
 Unpaced worker time excludes waiting. Portable scheduled trials separately
 record wake lateness and cycles finishing at or after the next requested
@@ -18,4 +23,4 @@ The observed maximum is not a worst-case bound. Heap counters run separately.
 >>> setting sampling_budget_ms 5000
 >>> setting relative_sample_error 0.02
 >>> setting timeout_ms 120000
->>> version 1
+>>> version 3

@@ -172,6 +172,15 @@ pub(crate) fn reserve_temporary_directory() -> Result<PathBuf, String> {
     ))
 }
 
+fn command_failure(command: &str, output: &Output) -> String {
+    let error = String::from_utf8_lossy(&output.stderr).trim().to_owned();
+    if error.is_empty() {
+        format!("{command} failed with status {}", output.status)
+    } else {
+        format!("{command} failed with status {}: {error}", output.status)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -186,14 +195,5 @@ mod tests {
         fs::write(path.join("fixture"), b"program").unwrap();
         drop(directory);
         assert!(!path.exists());
-    }
-}
-
-fn command_failure(command: &str, output: &Output) -> String {
-    let error = String::from_utf8_lossy(&output.stderr).trim().to_owned();
-    if error.is_empty() {
-        format!("{command} failed with status {}", output.status)
-    } else {
-        format!("{command} failed with status {}: {error}", output.status)
     }
 }
