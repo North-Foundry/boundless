@@ -39,6 +39,33 @@ pub struct Feedback {
     pub state: DriveState,
 }
 
+/// Process inputs sampled during a cyclic exchange.
+///
+/// Missing channels are represented by `None`. The exchange tag identifies
+/// the exchange that produced the sample so callers can reject stale data.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct ProcessInputs {
+    /// Identifier of the exchange that produced these inputs.
+    pub exchange: u64,
+    /// Numeric channels in index order. A nonfinite value indicates invalid data.
+    pub numeric: [Option<f64>; Self::NUMERIC_COUNT],
+    /// Digital input channels in index order.
+    pub digital: [Option<bool>; 16],
+}
+
+impl ProcessInputs {
+    /// Number of numeric input channels.
+    pub const NUMERIC_COUNT: usize = 8;
+
+    /// Create an empty sample tagged with the given exchange identifier.
+    pub fn new(exchange: u64) -> Self {
+        Self {
+            exchange,
+            ..Self::default()
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, Error, PartialEq, Eq)]
 pub enum DriveFault {
     /// The requested axis configuration or cycle period is invalid.
@@ -106,6 +133,26 @@ pub trait Bus: Send + 'static {
      */
     fn cycle(&mut self, commands: &[Setpoint], feedback: &mut [Feedback])
     -> Result<(), DriveFault>;
+
+    /// Exchange commands and feedback and return process inputs for this exchange.
+    ///
+    /// Use the same single, bounded exchange as [`Self::cycle`]. Return the
+    /// caller's tag only for current data. Leave unavailable channels empty.
+    /// A tag mismatch invalidates the entire input image. Repeating an old
+    /// value with a new tag makes it indistinguishable from a fresh reading.
+    ///
+    /// The default implementation calls [`Self::cycle`] once and returns an
+    /// empty sample tagged with `exchange` on success. A failure is propagated
+    /// without returning a sample.
+    fn cycle_with_inputs(
+        &mut self,
+        commands: &[Setpoint],
+        feedback: &mut [Feedback],
+        exchange: u64,
+    ) -> Result<ProcessInputs, DriveFault> {
+        self.cycle(commands, feedback)?;
+        Ok(ProcessInputs::new(exchange))
+    }
 
     /**
      * Disable every output before returning, including after initialization or

@@ -1,4 +1,4 @@
-use boundless_sdk::hal::{Axis, Bus, DriveFault, DriveState, Feedback, Setpoint};
+use boundless_sdk::hal::{Axis, Bus, DriveFault, DriveState, Feedback, ProcessInputs, Setpoint};
 use std::time::Duration;
 
 /// Ideal drives with deterministic, optional fault injection.
@@ -8,9 +8,19 @@ pub struct VirtualBus {
     drives: Vec<Feedback>,
     cycles: u64,
     fault: Option<(u64, usize)>,
+    inputs: Option<fn(u64) -> ProcessInputs>,
 }
 
 impl VirtualBus {
+    /// Supply process inputs after each successful exchange with inputs.
+    /// The function receives the caller's exchange identifier and may return
+    /// a different tag to simulate stale data. It runs on the bus owner and
+    /// must be bounded, allocation-free and nonblocking.
+    pub fn with_process_inputs(mut self, inputs: fn(u64) -> ProcessInputs) -> Self {
+        self.inputs = Some(inputs);
+        self
+    }
+
     /**
      * Fail the given zero-based axis index on the specified one-based exchange
      * and thereafter. Initialization rejects cycle zero and out-of-range axes.
@@ -109,6 +119,20 @@ impl Bus for VirtualBus {
         }
         feedback.copy_from_slice(&self.drives);
         Ok(())
+    }
+
+    /// Exchange the batch first, then sample the configured input function.
+    fn cycle_with_inputs(
+        &mut self,
+        commands: &[Setpoint],
+        feedback: &mut [Feedback],
+        exchange: u64,
+    ) -> Result<ProcessInputs, DriveFault> {
+        self.cycle(commands, feedback)?;
+        Ok(match self.inputs {
+            Some(inputs) => inputs(exchange),
+            None => ProcessInputs::new(exchange),
+        })
     }
 
     /**
