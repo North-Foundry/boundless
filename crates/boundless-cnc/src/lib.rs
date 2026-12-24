@@ -98,3 +98,7 @@ pub mod timed_traversal_workload;
 #[doc(hidden)]
 #[path = "../benches/performance/reactive_sequence/workload.rs"]
 pub mod reactive_sequence_workload;
+
+#[doc(hidden)]
+#[path = "../benches/performance/periodic_retraction/workload.rs"]
+pub mod periodic_retraction_workload;

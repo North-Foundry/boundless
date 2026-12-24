@@ -64,3 +64,8 @@ harness = false
 name = "reactive_sequence"
 path = "benches/performance/reactive_sequence/reactive_sequence.rs"
 harness = false
+
+[[bench]]
+name = "periodic_retraction"
+path = "benches/performance/periodic_retraction/periodic_retraction.rs"
+harness = false

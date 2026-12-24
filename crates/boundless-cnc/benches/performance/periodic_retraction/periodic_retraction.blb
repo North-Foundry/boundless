@@ -1,0 +1,20 @@
+# Periodic retraction worker
+
+Measure the real worker on ten mixed XY elements with a 1 ms logical
+period, a 180 ms reactive budget, 60 ms periodic interval and 20 ms dwell.
+Demand is +1; velocity, acceleration and jerk limits are 1, 100 and 10000.
+Measure reactive, transition, return, settlement, dwell and resume ticks,
+plus the pooled worker ticks. Measure the periodic timer update and deadline check
+separately in batches. Setup and teardown are outside tick measurements;
+fixed allocator passes check the same worker exchanges. Observed maxima
+include scheduling effects and do not certify WCET.
+
+>>> setting modes latency,allocations
+>>> setting warmup_operations 1
+>>> setting iterations 1
+>>> setting batch_size 256
+>>> setting repetitions 128
+>>> setting max_samples 256
+>>> setting sampling_budget_ms 15000
+>>> setting relative_sample_error 0.02
+>>> version 1

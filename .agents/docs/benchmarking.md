@@ -385,6 +385,19 @@ through indices. Fixed heap passes are independent of adaptive timing.
 Report observed distributions and sampling stops. Dirty snapshots are
 diagnostic only and maxima cannot establish WCET.
 
+## Periodic retraction
+
+Run `cargo run --release --locked -p boundless-benchmark -- run --crate boundless-cnc --benchmark periodic_retraction --head-only`
+on clean committed sources. The mirrored worker uses ten mixed elements,
+a 1 ms period, a 180 ms total budget, a 60 ms interval and a 20 ms dwell.
+Preflight locates reactive, transition, return, feedback confirmation,
+dwell and resume ticks. Timing spans wake through preparation. Pooled
+worker ticks exclude setup and teardown. Adaptive sampling targets whole
+trials and a separate batched timer charge and deadline test. Fixed passes
+check heap activity. Use the unchanged timed and sequence scenarios for
+historical comparisons with the policy disabled. The new workload has its
+own baseline. These measurements do not certify WCET.
+
 ## Timed traversal
 
 Run `cargo run --release --locked -p boundless-benchmark -- run --crate boundless-cnc --benchmark timed_traversal --worktree`.
