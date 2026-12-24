@@ -19,7 +19,9 @@ The SDK root also exports `OnlineMotion`, `OnlineMotionState` and
 `OnlineMotionError` for [single-axis velocity tracking](motion.md#online-velocity-tracking).
 The root exports `CircularArc` and `ReactiveCircularPath` for [finite arcs](motion.md#reactive-circular-motion).
 `PathElement` and `ReactiveGeometricPath` expose [mixed travel](motion.md#mixed-reactive-travel)
-through the SDK and runtime. The CNC binding remains internal.
+through the SDK and runtime. Mapped execution, timed traversal and
+sequence orchestration remain internal to the CNC crate. The SDK
+exports geometry and tracking without a controller lifecycle.
 `ReactiveLinearPath`, `ReactivePolyline` and `ReactiveCircularPath` share `ReactivePathError` and
 provide [bounded signed travel](motion.md#bounded-reactive-lines).
 

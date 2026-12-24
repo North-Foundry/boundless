@@ -21,6 +21,7 @@ enum Tracker {
 
 pub(crate) struct MappedPath {
     tracker: Tracker,
+    pub(super) machine: Box<[String]>,
     pub(super) length: f64,
     slots: [usize; MAX_AXES],
 }
@@ -201,6 +202,7 @@ impl ReactivePath {
         let source = Self::seed(
             MappedPath {
                 tracker,
+                machine: axes.iter().map(|axis| axis.id.clone()).collect(),
                 slots,
                 length,
             },

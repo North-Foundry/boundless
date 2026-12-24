@@ -2,6 +2,7 @@
 
 mod cyclic;
 mod external;
+mod sequence;
 mod timed;
 
 use super::{INITIAL, limits, run_execution};

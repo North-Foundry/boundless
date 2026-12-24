@@ -196,3 +196,37 @@ impl Reactive<MappedPath, TimedTraversal<'_>> {
         *self.input.status
     }
 }
+
+impl Reactive<MappedPath, TimedTraversal<'_>> {
+    /**
+     * Only the sequence may enter a prepared path from a settled common
+     * origin. A retry requires an acknowledged timeout at scalar rest.
+     * Keep the tracker and its command batch intact.
+     */
+    pub(super) fn begin_sequence_attempt(&mut self, composed: bool) -> bool {
+        use super::Generator;
+        use crate::Execution;
+        let state = self.motion.state();
+        let fresh =
+            self.state == Execution::Empty && self.input.status.phase == TraversalPhase::Idle;
+        let retry = self.state == Execution::Completed
+            && self.input.complete()
+            && self.input.status.outcome == Some(TraversalOutcome::TimedOut);
+        if !(fresh || retry)
+            || self.fault.is_some()
+            || state.position != 0.
+            || state.velocity != 0.
+            || state.acceleration != 0.
+        {
+            self.state = Execution::Faulted;
+            self.fault = Some(self.fault.unwrap_or("TRAVERSAL_STATE"));
+            return false;
+        }
+        *self.input.status = TraversalStatus::default();
+        self.input.begin();
+        self.target = 0.;
+        self.composed = composed;
+        self.state = Execution::Running;
+        true
+    }
+}

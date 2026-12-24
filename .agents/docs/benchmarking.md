@@ -370,6 +370,21 @@ The adaptive trial duration includes setup and shutdown. Allocator checks
 use a separate fixed window. Maximum elapsed times include preemption and
 cannot certify deadlines. Dirty measurements are diagnostic only.
 
+## Reactive traversal sequences
+
+Run `cargo run --release --locked -p boundless-benchmark -- run --crate boundless-cnc --benchmark reactive_sequence --worktree`.
+The benchmark varies the number of prepared paths (4, 16, 64, 256, 1024).
+Each path contains ten mixed XY elements. It measures worker ticks from
+the second exchange through the first settled handoff. Reactive, returning
+and handoff samples include the whole corresponding worker tick. A fresh
+520-tick trial includes construction and teardown in its own distribution.
+The handoff confirms success and prepares the next reference. Separate
+batched measurements exercise the flag write with count increment and the
+timeout queue rotation with head selection. Synthetic flag writes cycle
+through indices. Fixed heap passes are independent of adaptive timing.
+Report observed distributions and sampling stops. Dirty snapshots are
+diagnostic only and maxima cannot establish WCET.
+
 ## Timed traversal
 
 Run `cargo run --release --locked -p boundless-benchmark -- run --crate boundless-cnc --benchmark timed_traversal --worktree`.

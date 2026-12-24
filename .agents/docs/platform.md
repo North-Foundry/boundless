@@ -317,11 +317,61 @@ state. Input alone cannot activate or reset execution.
 A missing, stale or nonfinite required input latches `INVALID_INPUT`.
 A nonfinite output latches `INVALID_REQUEST`. A law error retains its
 static code. Each starts controlled braking immediately and faults after
-settling, subject to the existing feedback timeout. Composite propagates
+settling, subject to the existing feedback timeout. An input or control
+fault latched during braking takes precedence over a later settle timeout. Composite propagates
 braking before the peer's next preparation. An invalid drive exchange or
 mathematical failure instead terminates the worker before another batch
 is sent. The direct process binding retains its separate zero-on-loss
 behavior. Simulated checks do not certify physical machine safety.
+
+## Reactive traversal sequences
+
+Prepare all mapped paths at the same origin with the same ordered machine
+IDs, stationary command batch, period and numeric demand channel. Use the
+existing geometry constructors to certify each mapping and provide a
+separate compatibility check for the union. Budgets, directional scales
+and return speeds may vary by entry. Internal CNC setup looks like this:
+
+```rust
+let mut result = SequenceStatus::default();
+let sequence = ReactiveTraversalSequence::new(
+    vec![(line, first_config), (arc, second_config)],
+    &mut result,
+    certify_union,
+)?;
+```
+
+Submit `Action::Start(())` once. The initial stationary feedback must agree
+with the bound references. Each attempt follows the timed traversal rules
+below. When preparation N finishes at scalar home with zero velocity and
+acceleration, exchange N+1 sends that command. The source remains pending
+until valid feedback meets the existing settlement tolerances. The
+two-second settle timeout and coordinated fault policy still apply.
+An invalid demand image during running settlement also faults the attempt.
+In composition a moving independent peer cannot delay confirmation.
+
+On confirmation the worker records the last outcome. `ReachedEnd` sets the
+item flag and increments the count. `TimedOut` keeps it pending. The next
+eligible item starts in that same exchange before new actions are applied.
+Its first running evaluation uses the current image. At most one handoff
+occurs per exchange, even when a stationary timeout lasts one tick. Only a
+fresh item or a confirmed timeout at scalar rest can begin internally.
+A retry resets only the attempt status and request. The generator stays at
+home. No global limit applies. A permanently stalled path can retry forever.
+
+Pause preserves order, flags and current attempt including its logical
+clock through braking and hold. Resume continues that attempt. Stop and
+fault inhibit further transitions and preserve confirmed flags. After the
+last confirmation the sequence holds home and reports completion. A new
+sequence requires fresh preparation.
+
+Read the borrowed `SequenceStatus` after worker teardown. `items.len()` is
+the total. Each item retains a completion flag, saturating count of accepted
+attempts and latest `TraversalStatus`. `active` identifies the selected item
+even when interrupted and is empty before activation and after success.
+`last_outcome` records the most recent settled attempt. Inspect the active
+item for a provisional outcome during a return. Feedback from a simulated
+bus does not establish physical arrival.
 
 ## Timed reactive traversal
 

@@ -59,3 +59,8 @@ harness = false
 name = "timed_traversal"
 path = "benches/performance/timed_traversal/timed_traversal.rs"
 harness = false
+
+[[bench]]
+name = "reactive_sequence"
+path = "benches/performance/reactive_sequence/reactive_sequence.rs"
+harness = false

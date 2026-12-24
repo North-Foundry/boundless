@@ -15,6 +15,8 @@ mod motion;
 mod path;
 mod polyline;
 mod polyline_stress;
+mod sequence;
+mod sequence_lifecycle;
 mod timed;
 mod timed_lifecycle;
 

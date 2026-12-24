@@ -110,7 +110,7 @@ workspace lifecycle, numerical limits and selection API are documented in
 - Implement standard behavior through the same SDK contracts used by external extensions.
 - Keep bytecode execution and host linking independent from motion, G-code, hardware, and application context.
 - Add crates when their implementation milestone begins.
-- Treat real-time execution and physical hardware integration as future work.
+- Keep physical hardware qualification and real-time guarantees separate from simulated cyclic execution.
 
 ## Prepared interpolation
 
@@ -147,6 +147,24 @@ An optional statically bound closure uses the current exchange during
 references. The worker, HAL, composite coordinator and mathematical trackers
 retain their existing contracts. See [cyclic control](platform.md#cyclic-reactive-control).
 
+### Reactive traversal sequences
+
+[ReactiveTraversalSequence](../../crates/boundless-cnc/src/cycle/reactive/sequence.rs)
+implements `MotionSource` and `MotionExecution` as one worker participant.
+Each prepared path retains its mapped tracker and timed authority. Only the
+current entry receives lifecycle actions and advances. The queue contains
+pending indices in program order. A successful return removes its head
+only after settlement. A timeout rotates the head to the back. Both
+operations touch a bounded number of slots regardless of sequence length.
+No entry is dropped or cloned at the handoff. The worker releases the
+prepared collection on teardown.
+
+The sequence certifies the union of axes once. Each entry retains origin
+references on inactive slots and settles the same union in composition.
+Setup stores ordered machine identifiers to reject incompatible bindings
+even when the two position batches happen to coincide. See
+[sequence execution](platform.md#reactive-traversal-sequences).
+
 ### Timed reactive traversal
 
 [TimedTraversal](../../crates/boundless-cnc/src/cycle/reactive/traversal.rs)
@@ -169,7 +187,17 @@ authority. The simulator lives in CNC tests and benchmark support.
 The HAL retains its generic input image and the kernel retains all
 geometric and dynamic decisions. See [normalized input](platform.md#normalized-external-demand).
 
-### Controller replies at actor exit
+### Scope of reactive execution
+
+The kernel provides geometry and bounded dynamics. CNC code maps references,
+selects velocity authority and owns lifecycle decisions. An external device
+must supply process regulation, including any EDM gap control. The simulated
+bus exercises exchange ordering and numerical limits. These checks do not
+validate real EDM hardware or certify worst-case execution time. Reactive
+paths stop at protected joins. Advanced geometric blending, flushing and
+orbit generation remain outside this implementation.
+
+## Controller replies at actor exit
 
 The actor owns the sole sender of a lifetime channel. Synchronous request
 callers observe its disconnection alongside their own reply. If the actor

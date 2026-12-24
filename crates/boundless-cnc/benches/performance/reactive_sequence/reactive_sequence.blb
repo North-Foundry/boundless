@@ -1,0 +1,24 @@
+# Reactive traversal sequence
+
+Measure the unpaced CNC worker on 4, 16, 64, 256 and 1024 independent
+paths. Each path has ten mixed XY elements, a 1000 ms traversal budget,
+1 ms ticks, velocity/acceleration/jerk limits of 1/100/10000, and advance,
+retract and return velocities of 1/0.75/1. Demand is constant +1.
+Measure reactive, returning and first settlement transition ticks and the
+worker distribution from tick 2 through that transition. Whole trial
+sampling includes preparation and teardown. Check heap activity in a separate
+fixed pass. Measure flag marking and queue rotation in separate batches.
+Flag marking cycles over indices modulo the path count. Each call writes the
+flag and increments the completed counter, including repeated synthetic marks.
+Production marks each pending path only once.
+Observed maxima include scheduling effects and do not certify WCET.
+
+>>> setting modes latency,allocations,workload
+>>> setting warmup_operations 1
+>>> setting iterations 1
+>>> setting batch_size 256
+>>> setting repetitions 128
+>>> setting max_samples 256
+>>> setting sampling_budget_ms 15000
+>>> setting relative_sample_error 0.02
+>>> version 1

@@ -354,6 +354,20 @@ turns, endpoint holds, coordinated pause and resume, stop, and the shared
 allocator counters. Setup, trace reclamation and disconnecting the caller
 are excluded. Invalid targets on either child have a separate fault test.
 
+## Reactive traversal sequences
+
+Run `cargo test --locked -p boundless-cnc --lib sequence` and
+`cargo test --release --locked -p boundless-cnc --lib million_sequence_worker_exchanges -- --ignored`.
+The four-direction fixture compares every exchange with seven standalone
+attempts ordered 1, 2, 3, 4, 2, 4, 4. Other fixtures include stationary
+retries, all mapped geometry families, future ownership conflicts, delayed
+and failed settlement, stale input on the confirming exchange, interrupted
+returns and independent composite motion. The release workload counts at
+least one million exchanges through completion across different queue
+sizes. It checks departure order and inverse-rotates excursions for the
+existing geometric and dynamic verifier. The simulated bus enforces zero
+steady-state heap calls including transitions.
+
 ## Timed traversal
 
 Run `cargo test --locked -p boundless-cnc --lib timed` and

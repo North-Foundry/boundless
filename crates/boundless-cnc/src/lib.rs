@@ -94,3 +94,7 @@ pub mod external_control_workload;
 #[doc(hidden)]
 #[path = "../benches/performance/timed_traversal/workload.rs"]
 pub mod timed_traversal_workload;
+
+#[doc(hidden)]
+#[path = "../benches/performance/reactive_sequence/workload.rs"]
+pub mod reactive_sequence_workload;
