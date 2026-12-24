@@ -168,3 +168,23 @@ fn underflowing_jerk_step_is_transactional() {
     );
     assert_eq!(motion.state(), before);
 }
+
+/**
+ * Reject a release step that cannot change even the acceleration residual.
+ */
+#[test]
+fn underflowing_release_step_is_transactional() {
+    let mut motion = tracker(0., 1., 1., 1e-320);
+    let before = motion.tick(1., Duration::from_secs(1)).unwrap();
+    assert!(before.acceleration > 0.);
+    let mut continuation = motion;
+    assert_eq!(
+        motion.tick(0., Duration::from_nanos(1)),
+        Err(OnlineMotionError::NumericalFailure)
+    );
+    assert_eq!(motion.state(), before);
+    assert_eq!(
+        motion.tick(0., Duration::from_secs(2)),
+        continuation.tick(0., Duration::from_secs(2))
+    );
+}

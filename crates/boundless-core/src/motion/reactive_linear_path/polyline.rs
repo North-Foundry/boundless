@@ -247,7 +247,14 @@ impl ReactivePolyline {
         if progress == 1. {
             end
         } else {
-            progress.mul_add(end - start, start)
+            // Only a local endpoint may publish the terminal knot. A short
+            // last segment can be smaller than a few ULPs of total travel.
+            let distance = progress.mul_add(end - start, start);
+            if distance == end && index + 1 == self.trajectory.segments().len() {
+                end.next_down()
+            } else {
+                distance
+            }
         }
     }
 }

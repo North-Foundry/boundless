@@ -259,6 +259,7 @@ impl OnlineMotion {
         }
         let duration = self.acceleration.abs() / self.max_jerk;
         let elapsed = time.min(duration);
+        let previous_residual = self.acceleration_residual;
         let end = if elapsed == duration {
             self.acceleration_residual = 0.0;
             0.0
@@ -270,6 +271,12 @@ impl OnlineMotion {
                 &mut self.acceleration_residual,
             )
         };
+        if elapsed < duration
+            && end == self.acceleration
+            && self.acceleration_residual == previous_residual
+        {
+            return Err(OnlineMotionError::NumericalFailure);
+        }
         self.integrate(elapsed, end, self.release_velocity)?;
         *time -= elapsed;
         Ok(())

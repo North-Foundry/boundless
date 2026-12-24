@@ -137,9 +137,9 @@ impl BoundedMotion {
             return Ok(None);
         }
 
-        // Find the last safe prefix. Ordinary time midpoints keep trial
-        // increments meaningful even with compensated acceleration. The
-        // extra iterations cover large ratios of tick and stopping times.
+        // Find the last safe prefix. Prefer ordinary time midpoints for
+        // compensated updates; if the scales are too far apart, bisect
+        // positive float encodings to bracket the root by exponent.
         let mut safe = 0.;
         let mut upper = time;
         let mut switch = self.motion;
@@ -150,7 +150,12 @@ impl BoundedMotion {
             if gap.abs() <= 4. * Scalar::EPSILON * scale {
                 break;
             }
-            let middle = upper.midpoint(safe);
+            let middle = if probe <= 96 {
+                upper.midpoint(safe)
+            } else {
+                let low = safe.to_bits();
+                Scalar::from_bits(low + (upper.to_bits() - low) / 2)
+            };
             if middle == upper || middle == safe {
                 break;
             }

@@ -89,6 +89,10 @@ If a complete trial would exhaust the braking reserve, bisect the tick
 for the switch from tracking to braking. The zero-length prefix is feasible
 by induction. Each accepted prefix has a feasible continuation to rest.
 Use at most 160 probes and reject an unresolved switch outside roundoff.
+After 96 ordinary midpoints, bisect the ordered positive binary64 encodings
+for at most 64 more probes to handle widely separated time scales.
+An unrepresentable partial jerk update that changes neither acceleration
+nor its residual returns a numerical error without committing the step.
 Once on the boundary, finish braking before serving an inward request.
 During this brake, evaluate s = E − B from the remaining integral to avoid
 drift. Both derivatives evolve through the original transition equations.
@@ -125,7 +129,9 @@ completion event. A tick performs one bounded solve (at most 160 midpoint
 probes), at most one run change, O(log N) segment selection and O(D) axis
 work for N segments and D axes, with no cyclic allocation. Coordinate
 rounding can hide motion smaller than one unit in the last place. Test
-derivatives as well as coordinates to identify rest.
+derivatives as well as coordinates to identify rest. An interior sample
+that rounds up to the final knot reports the preceding representable
+distance. Axis samples and dynamic state still use local travel.
 
 ## Temporal profiles
 

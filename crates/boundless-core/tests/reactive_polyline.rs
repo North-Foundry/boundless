@@ -700,3 +700,28 @@ fn short_leg_after_long_run_uses_local_braking_distance() {
     assert_eq!(path.axes()[1].position, short);
     assert_eq!(path.state().velocity, 0.);
 }
+
+/**
+ * Cumulative rounding must not certify a stopped but unfinished last run.
+ */
+#[test]
+fn translated_rest_is_distinct_from_the_terminal_knot() {
+    let offset = 2_f64.powi(50);
+    let bounds = limits(
+        space2(),
+        [limit(offset, offset, offset), limit(1., 10., 100.)],
+    );
+    let mut path = polyline(&[[0., 0.], [offset, 0.], [offset, 1.]], &bounds);
+    let second = Duration::from_secs(1);
+    let corner = path.tick(offset, second * 10).unwrap();
+    assert_eq!(corner.position, offset);
+    path.tick(0.95, second).unwrap();
+    let rest = path.tick(0., second).unwrap();
+    assert_eq!((rest.velocity, rest.acceleration), (0., 0.));
+    close(path.axes()[1].position, 0.95, 1e-12);
+    assert!(rest.position < path.length().value());
+    assert_eq!(rest, path.state());
+    let end = path.tick(1., second).unwrap();
+    assert_eq!(end.position, path.length().value());
+    assert_eq!(path.axes()[1].position, 1.);
+}
