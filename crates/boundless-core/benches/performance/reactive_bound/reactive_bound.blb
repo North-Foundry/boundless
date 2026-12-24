@@ -1,0 +1,21 @@
+# Temporary scalar retraction bounds
+
+Measure valid bound application, dynamic rejection, clearing, anticipatory
+braking, cruise with a bound, and travel without a bound. Also measure setting
+an earlier element's bound and ticking a mixed line/arc/line path with that
+bound active. Prepare snapshots outside each timed interval and count heap
+activity separately for each operation. Report individual observation median,
+P99 and maximum. Also time batches of independent prepared line updates
+to resolve costs near the clock resolution. Timing includes timer overhead
+and possible preemption. These observations do not certify WCET. No compatible historical workload
+exists for these new bound operations.
+
+>>> setting modes latency,allocations
+>>> setting warmup_operations 4
+>>> setting iterations 1
+>>> setting batch_size 64
+>>> setting repetitions 512
+>>> setting max_samples 1024
+>>> setting sampling_budget_ms 10000
+>>> setting relative_sample_error 0.02
+>>> version 1

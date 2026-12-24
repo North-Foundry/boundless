@@ -823,3 +823,17 @@ original sources are restored, and check an API-incompatible revision. Unit
 tests cover adaptive min/max/budget/target boundaries, configurable operation
 counts, deterministic versus statistical comparability, percentile gates and
 structured report/environment metadata.
+
+## Temporary scalar bounds
+
+Use `cargo run --release --locked -p boundless-benchmark -- run --crate boundless-core --benchmark reactive_bound --head-only --no-save`
+for a diagnostic on a clean commit. The prepared snapshots place construction,
+positioning and disposal outside the measured operation. The line cases
+isolate acceptance, refusal during negative acceleration, removal, the
+braking switch and cruise with and without a floor. A line/arc/line fixture
+sets a floor on the first element while advancing in the last and separately
+times a reverse request. The 1 ms logical ticks use signed requests of
+magnitude 4. Read the individual median, P99 and maximum alongside the
+per-operation mean of prepared batches for short updates. Fixed allocation
+passes check each operation. Clock resolution can produce zero samples.
+Compare unmodified historical scenarios independently of these new metrics.
