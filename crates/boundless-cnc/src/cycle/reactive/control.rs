@@ -84,6 +84,18 @@ pub(crate) trait Authority {
     }
 
     /**
+     * A nonterminal reference can also need confirmation from the drives.
+     */
+    fn awaiting_origin(&self) -> bool {
+        false
+    }
+
+    /**
+     * Acknowledge the exchanged origin without ending the active run.
+     */
+    fn confirm_origin(&mut self) {}
+
+    /**
      * Supply the initial command before the first running evaluation.
      */
     fn initial(start: &Self::Start) -> f64;

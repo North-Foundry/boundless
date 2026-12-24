@@ -26,6 +26,7 @@ fn config(timeout: bool) -> TimedTraversalConfig {
         max_advance_velocity: 1.,
         max_retract_velocity: 0.75,
         return_velocity: 1.,
+        periodic: None,
     }
 }
 

@@ -90,6 +90,7 @@ fn sequence<'a>(
                 max_advance_velocity: 2.,
                 max_retract_velocity: 1.8,
                 return_velocity: 1.8,
+                periodic: None,
             };
             (rotated_path(sample, index), config)
         })

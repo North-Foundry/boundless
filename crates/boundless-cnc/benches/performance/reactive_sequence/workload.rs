@@ -35,6 +35,7 @@ pub fn trial(size: usize, scheduler: impl CycleScheduler, observe: impl FnMut(Cy
         max_advance_velocity: 1.,
         max_retract_velocity: 0.75,
         return_velocity: 1.,
+        periodic: None,
     };
     let paths = (0..size)
         .map(|_| (source(10, &axes, &sample), config))

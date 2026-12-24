@@ -24,6 +24,7 @@ fn config(max_duration: Duration) -> TimedTraversalConfig {
         max_advance_velocity: 3.,
         max_retract_velocity: 1.5,
         return_velocity: 2.5,
+        periodic: None,
     }
 }
 
@@ -113,7 +114,8 @@ fn check(
         TraversalStatus {
             phase: TraversalPhase::Completed,
             outcome: Some(outcome),
-            elapsed: period * last as u32
+            elapsed: period * last as u32,
+            ..Default::default()
         }
     );
     let (elements, bounds) = geometric::geometry();

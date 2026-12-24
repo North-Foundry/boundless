@@ -13,6 +13,8 @@ mod geometric_mapping;
 mod geometric_stress;
 mod motion;
 mod path;
+mod periodic;
+mod periodic_lifecycle;
 mod polyline;
 mod polyline_stress;
 mod sequence;

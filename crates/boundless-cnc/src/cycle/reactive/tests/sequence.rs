@@ -69,6 +69,7 @@ fn config(index: usize) -> TimedTraversalConfig {
         max_advance_velocity: 1. + index as f64 * 0.1,
         max_retract_velocity: 1.,
         return_velocity: 0.8 + index as f64 * 0.15,
+        periodic: None,
     }
 }
 

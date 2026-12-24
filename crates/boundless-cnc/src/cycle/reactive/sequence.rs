@@ -71,7 +71,7 @@ impl<'a> ReactiveTraversalSequence<'a> {
         let count = first.ownership.axis_count();
         for (path, settings) in &paths {
             path.check_binding(settings.channel)?;
-            settings.scale()?;
+            settings.scale(path.period)?;
             if path.motion.machine != first.motion.machine
                 || path.period != first.period
                 || path.commands[..count] != first.commands[..count]

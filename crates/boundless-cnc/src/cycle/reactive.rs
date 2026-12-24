@@ -405,7 +405,11 @@ impl<G: Generator, I: Authority> MotionExecution for Reactive<G, I> {
      */
     fn settle(&mut self, sample: &Sample, count: usize, seconds: f64) {
         let completing = self.state == Execution::Running && self.input.complete();
-        if !completing && !matches!(self.state, Execution::Pausing | Execution::Stopping) {
+        let temporary = self.state == Execution::Running && self.input.awaiting_origin();
+        if !temporary
+            && !completing
+            && !matches!(self.state, Execution::Pausing | Execution::Stopping)
+        {
             return;
         }
         let reference = self.motion.state();
@@ -427,6 +431,9 @@ impl<G: Generator, I: Authority> MotionExecution for Reactive<G, I> {
         self.settling = 0;
         self.state = if self.fault.is_some() {
             Execution::Faulted
+        } else if temporary {
+            self.input.confirm_origin();
+            Execution::Running
         } else if completing {
             Execution::Completed
         } else if self.state == Execution::Pausing {

@@ -177,6 +177,17 @@ The source emits its last command before reporting `MotionOutput::Completed`.
 Execution acknowledges settlement separately through the existing feedback
 checks. See [timing and lifecycle](platform.md#timed-reactive-traversal).
 
+### Periodic retraction within an attempt
+
+An optional policy on each timed traversal borrows the same tracker, axis
+ownership and result slot throughout a temporary return. The authority
+selects a negative request, then zero while waiting at the origin. The
+existing reactive settlement gate acknowledges that reference after the
+hardware exchange. Its temporary acknowledgement leaves execution Running.
+Only the final return can complete the child and rotate the sequence.
+The worker, HAL and kinematic generators remain independent of the policy.
+See [timer and exchange order](platform.md#periodic-retraction-and-dwell).
+
 ### Simulated external motion requests
 
 The external device owns the decision to advance, hold or retract. The

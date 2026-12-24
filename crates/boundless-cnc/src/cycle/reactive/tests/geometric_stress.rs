@@ -2,6 +2,7 @@
 
 mod cyclic;
 mod external;
+mod periodic;
 mod sequence;
 mod timed;
 

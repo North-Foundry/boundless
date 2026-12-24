@@ -381,6 +381,7 @@ in path units per second and an integer duration:
 ```rust
 let mut result = TraversalStatus::default();
 let source = path.with_timed_traversal(TimedTraversalConfig {
+    periodic: None,
     channel: 0,
     max_duration: Duration::from_millis(500),
     max_advance_velocity: 2.0,
@@ -425,6 +426,55 @@ endpoint reached while braking before applying the current input. A return
 that stopped at home during pause checks the channel on resume before
 finishing. Stop and fault inhibit progression and automatic return. Read the
 CNC lifecycle alongside the retained phase and outcome to detect interruptions.
+
+## Periodic retraction and dwell
+
+Set the optional field on an individual timed traversal or sequence entry.
+For example, the following policy could accompany a ten-second reactive
+budget. Values are illustrative and use the same path units as the tracker.
+
+```rust
+periodic: Some(PeriodicRetractionConfig {
+    interval: Duration::from_secs(2),
+    dwell: Duration::from_millis(100),
+    return_velocity: 2.0,
+}),
+```
+
+With `None`, both extra counters remain zero. A positive interval and finite
+positive speed are required. Setup rejects durations whose ceiling in whole
+configured periods exceeds `Duration::MAX`. Sub-period requests take one
+tick. Zero dwell takes no additional tick. The original maximum budget
+retains its saturating arithmetic.
+
+1. In Running, each successful Reactive step charges `elapsed` and, when
+   configured, `periodic_elapsed`. This includes negative and zero demand.
+   Lifecycle and fault handling take priority. At terminal rest the endpoint
+   wins, then overall timeout, then periodic expiry. Only the first two
+   latch an outcome and select the final return.
+2. If evaluation N expires the interval, N+1 exchanges its last reactive
+   reference and prepares the first negative programmed request for N+2.
+   `PeriodicReturning` follows the same path in reverse with protected
+   joins and bounded braking. The external channel must stay valid through
+   return, settlement and dwell, even though its direction is ignored.
+3. At scalar zero with zero velocity and acceleration, `Settling` holds
+   zero demand. If evaluation H prepares this reference, H+1 is the first
+   exchange that can confirm it. The usual drive tolerances, ownership
+   mask in composites and two-second timeout apply. A delayed response
+   consumes neither reactive time nor dwell.
+4. Confirmation at exchange C permits the first dwell evaluation at C.
+   For D whole dwell ticks, C through C+D−1 prepare stationary references.
+   At C+D, fresh input resumes control from home and the resulting command
+   is sent at C+D+1. With zero dwell this evaluation occurs at C. The first
+   successful resumed step clears the temporary timers and charges one new
+   reactive period. Total reactive time is preserved.
+
+Pause freezes all three counters, including during braking. Manual resume
+continues the interrupted phase. Stop and fault inhibit further progression.
+The temporary cycle leaves attempts, flags and queue order intact. If every
+interval is shorter than the time to reach the endpoint, the path can time
+out repeatedly. There is no automatic rapid approach, process regulation,
+pump control or generation of physical flushing signals.
 
 ## Normalized external demand
 

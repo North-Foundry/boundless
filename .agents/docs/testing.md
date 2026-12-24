@@ -369,6 +369,18 @@ sizes. It checks departure order and inverse-rotates excursions for the
 existing geometric and dynamic verifier. The simulated bus enforces zero
 steady-state heap calls including transitions.
 
+## Periodic retraction and dwell
+
+Run `cargo test --locked -p boundless-cnc --lib periodic` and
+`cargo test --release --locked -p boundless-cnc --lib million_periodic_worker_exchanges -- --ignored`.
+Compare exchanged setpoints against independent signed velocity runs for
+lines, polylines, arcs and mixed geometry. Check partial periods, zero dwell,
+terminal ties, delayed and missing settlement, fresh demand, pause, stop,
+fault, sequence flags and independent peer movement. The stress fixture
+counts at least one million simulated worker exchanges, verifies geometric
+and dynamic bounds and uses the existing cyclic allocation guard. Run the
+timed and sequence suites as regressions with the policy disabled.
+
 ## Timed traversal
 
 Run `cargo test --locked -p boundless-cnc --lib timed` and
