@@ -116,3 +116,11 @@ workspace lifecycle, numerical limits and selection API are documented in
 
 The owned and prepared APIs share MotionExecutor::advance. The executor owns prepared storage and keeps queue and plan lifetimes separate from borrowed step observations.
 See [prepared execution](prepared-execution.md) for the full contract.
+
+### Controller replies at actor exit
+
+The actor owns the sole sender of a lifetime channel. Synchronous request
+callers observe its disconnection alongside their own reply. If the actor
+exits with a request still queued, its reply sender may remain alive in
+the bounded queue. Callers return an already sent result or `Unavailable`.
+This signal stays outside the cyclic worker.

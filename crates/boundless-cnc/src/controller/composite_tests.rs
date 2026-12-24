@@ -313,3 +313,39 @@ fn completion_waits_for_reactive_target_and_rest() {
         cnc.try_shutdown().unwrap();
     }
 }
+
+/**
+ * Reproduce the final fault report racing a newly queued request. Keep
+ * the controller sender alive while the actor drops its request receiver.
+ */
+#[test]
+fn actor_exit_releases_queued_requests_and_preserves_last_reply() {
+    let (sender, requests) = bounded(16);
+    let (lifetime, exit) = bounded(0);
+    let (reply, response) = bounded(1);
+    let (last, acknowledged) = bounded(1);
+    last.send(Err(Error::Fault)).unwrap();
+    drop(last);
+    sender.try_send((Request::Play(None), reply)).unwrap();
+    drop(requests);
+    drop(lifetime);
+
+    assert_eq!(sender.len(), 1);
+    assert!(matches!(
+        response.try_recv(),
+        Err(crossbeam_channel::TryRecvError::Empty)
+    ));
+    let (done, result) = bounded(1);
+    let caller = thread::spawn(move || {
+        let pending = wait_for_reply(response, &exit);
+        let sent = wait_for_reply(acknowledged, &exit);
+        done.send((pending, sent)).unwrap();
+    });
+    let outcome = result.recv_timeout(Duration::from_secs(2));
+    drop(sender);
+    caller.join().unwrap();
+    assert!(matches!(
+        outcome,
+        Ok((Err(Error::Unavailable), Err(Error::Fault)))
+    ));
+}

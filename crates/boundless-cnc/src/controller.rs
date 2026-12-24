@@ -17,7 +17,7 @@ use crate::{
     publication::Publication,
 };
 use boundless_state::Registry;
-use crossbeam_channel::{Sender, bounded};
+use crossbeam_channel::{Receiver, Sender, bounded, select};
 use std::{
     sync::{Arc, Mutex},
     thread,
@@ -37,6 +37,7 @@ pub struct Controller {
     registry: Registry,
     planned_axes: Arc<Vec<String>>,
     sender: Sender<(Request, Reply)>,
+    actor_exit: Receiver<()>,
     shutdown: Arc<Mutex<Shutdown>>,
     publication: Publication,
     scheduling: SchedulingStatus,
@@ -310,6 +311,21 @@ impl Controller {
         self.sender
             .try_send((request, reply))
             .map_err(|_| Error::Unavailable)?;
-        receiver.recv().map_err(|_| Error::Unavailable)?
+        wait_for_reply(receiver, &self.actor_exit)
+    }
+}
+
+/**
+ * A request queued just before actor exit retains its reply sender while
+ * controller handles still own the bounded queue. Wake all such callers on
+ * exit, preserving any acknowledgement the actor sent before it returned.
+ */
+fn wait_for_reply(
+    receiver: Receiver<Result<(), Error>>,
+    actor_exit: &Receiver<()>,
+) -> Result<(), Error> {
+    select! {
+        recv(receiver) -> result => result.map_err(|_| Error::Unavailable)?,
+        recv(actor_exit) -> _ => receiver.try_recv().map_err(|_| Error::Unavailable)?,
     }
 }

@@ -162,13 +162,17 @@ impl Controller {
         };
         let (reports, receive_reports) = bounded(8);
         let (sender, requests) = bounded(16);
+        let (lifetime, actor_exit) = bounded(0);
         let program_execution = !matches!(actions, Actions::Reactive(_));
         let actor = Actor::new(actions, limits, ownership, sample);
         publication.publish(&actor, true)?;
         let actor_publication = publication.clone();
         let actor = thread::Builder::new()
             .name("cnc".into())
-            .spawn(move || actor.serve(requests, receive_reports, actor_publication))
+            .spawn(move || {
+                let _lifetime = lifetime;
+                actor.serve(requests, receive_reports, actor_publication);
+            })
             .map_err(|_| Error::Unavailable)?;
         let (ready, startup) = bounded(1);
         let motion = match thread::Builder::new().name("motion".into()).spawn(move || {
@@ -212,6 +216,7 @@ impl Controller {
             registry,
             planned_axes: Arc::new(planned_axes),
             sender,
+            actor_exit,
             shutdown: Arc::new(Mutex::new(Shutdown::Running { actor, motion })),
             publication,
             scheduling,
