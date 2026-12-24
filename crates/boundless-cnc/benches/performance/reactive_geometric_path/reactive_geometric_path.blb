@@ -1,0 +1,20 @@
+# Mixed geometric path through the CNC worker
+
+Subdivide the same 0.03125 mm X line to obtain 10, 100, 1000 or 10000
+elements including a CCW XY quarter turn of radius 0.03125 mm and a
+0.09375 mm Y line. Run the mirrored XYZ worker alone and with a Z peer
+at 0.5 mm/s. At a logical 1 ms request +1, -1, +1 mm/s on ticks 1, 270,
+350. Preflight locates cruise, first braking, both stationary arrivals,
+the next moving ticks and reversal. Measure wake to preparation on ticks
+2 through 520. Check all heap calls once per scenario in the same window.
+Adaptive sampling targets whole trials including construction and teardown.
+Individual worker ticks can include preemption and do not establish WCET.
+
+>>> setting modes latency,allocations
+>>> setting warmup_operations 1
+>>> setting iterations 1
+>>> setting repetitions 128
+>>> setting max_samples 256
+>>> setting sampling_budget_ms 15000
+>>> setting relative_sample_error 0.02
+>>> version 1

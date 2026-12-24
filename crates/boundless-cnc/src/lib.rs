@@ -66,3 +66,23 @@ pub use velocity_stream::VelocityStream;
 #[doc(hidden)]
 #[path = "../benches/performance/composite_motion/workload.rs"]
 pub mod composite_workload;
+
+#[doc(hidden)]
+#[path = "../benches/performance/reactive_path/workload.rs"]
+pub mod reactive_path_workload;
+
+#[doc(hidden)]
+#[path = "../benches/performance/reactive_polyline/workload.rs"]
+pub mod polyline_workload;
+
+#[doc(hidden)]
+#[path = "../benches/performance/reactive_circular_path/workload.rs"]
+pub mod reactive_circular_path_workload;
+
+#[doc(hidden)]
+#[path = "../benches/performance/reactive_geometric_path/workload.rs"]
+pub mod reactive_geometric_path_workload;
+
+#[doc(hidden)]
+#[path = "../benches/performance/cyclic_control/workload.rs"]
+pub mod cyclic_control_workload;

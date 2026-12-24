@@ -24,3 +24,28 @@ serde_json.workspace = true
 name = "composite_motion"
 path = "benches/performance/composite_motion/composite_motion.rs"
 harness = false
+
+[[bench]]
+name = "reactive_path"
+path = "benches/performance/reactive_path/reactive_path.rs"
+harness = false
+
+[[bench]]
+name = "reactive_polyline"
+path = "benches/performance/reactive_polyline/reactive_polyline.rs"
+harness = false
+
+[[bench]]
+name = "reactive_circular_path"
+path = "benches/performance/reactive_circular_path/reactive_circular_path.rs"
+harness = false
+
+[[bench]]
+name = "reactive_geometric_path"
+path = "benches/performance/reactive_geometric_path/reactive_geometric_path.rs"
+harness = false
+
+[[bench]]
+name = "cyclic_control"
+path = "benches/performance/cyclic_control/cyclic_control.rs"
+harness = false

@@ -267,6 +267,62 @@ completion, stopping and faults keep their existing rules.
 Use `VirtualBus::default().with_process_inputs(provider)` with a bounded
 function of the exchange number to simulate inputs without another thread.
 
+## Cyclic reactive control
+
+Inside the CNC crate, choose the authority once on a newly prepared axis,
+line, polyline, arc or mixed path. Bind a required numeric process channel
+and a stateful law before passing the source to the worker.
+
+```rust
+let source = path.with_control(2, |value, context| {
+    Ok(2. * value - 0.1 * context.feedback[1].velocity)
+})?;
+// After wiring the existing action channel to the worker
+sender.try_send(Action::Start(()))?;
+```
+
+This example assumes a valid second machine slot. The law receives a
+finite channel value and the borrowed `CycleContext` with all drives,
+the same process image and configured period. Validate any supplementary
+channels before using them. Return a signed scalar in path units per
+second or a static fault code. Supply bounded, nonblocking code that
+cannot allocate, deallocate, log, panic or perform I/O. Rust enforces
+the payload type and static dispatch. The caller must verify the time
+and resource bounds of the law.
+
+Setup rejects an out-of-range channel, a bound stream or direct input,
+and an already activated source. Cyclic sources accept `Start(())`.
+Other sources retain `Start(f64)` and their existing policies. A composite
+can start a controlled path and an independent axis with
+`Start((Some(()), Some(0.5)))`. An update `Start((None, Some(-0.5)))`
+changes only the peer. Existing disjointness and mechanical checks apply.
+
+1. Exchange N sends the previous batch and reads drives and process values
+   once. The owner clears stale images, settles the previous motion and
+   applies the available action.
+2. Only Running evaluates the law, including a valid Start or Resume and
+   while holding either endpoint. The signed request drives the usual
+   generator immediately during N. Zero brakes in Running.
+3. Exchange N + 1 transmits the new references. The logical delay is one
+   period. Physical latency also depends on sampling, scheduling, transfer,
+   drive dynamics and the imposed kinematic limits.
+
+Pause, Stop and closing override the law before evaluation. Braking uses
+zero. Controller memory stays frozen throughout braking and holds outside
+Running. Resume preserves that memory and geometric progress but discards
+the old target. An accepted restart of the same source also reads fresh
+data and retains closure memory. Prepare a new source for a new controller
+state. Input alone cannot activate or reset execution.
+
+A missing, stale or nonfinite required input latches `INVALID_INPUT`.
+A nonfinite output latches `INVALID_REQUEST`. A law error retains its
+static code. Each starts controlled braking immediately and faults after
+settling, subject to the existing feedback timeout. Composite propagates
+braking before the peer's next preparation. An invalid drive exchange or
+mathematical failure instead terminates the worker before another batch
+is sent. The direct process binding retains its separate zero-on-loss
+behavior. Simulated checks do not certify physical machine safety.
+
 ## Streaming velocity input
 
 After an acknowledged start or resume, call
@@ -332,3 +388,126 @@ Unsettled starts, period or axis mismatches and numerical failures terminate
 before another exchange. Feedback timeout reports `SETTLE_TIMEOUT`. Invalid
 drive data and bus failures retain the worker's `DRIVE_FAULT` handling.
 Disabling outputs on a terminal fault does not establish physical rest.
+
+## Coordinated reactive path preparation
+
+The internal `ReactivePath` binds a `ReactiveLinearPath`, `ReactivePolyline` or `ReactiveCircularPath` to a configured
+machine before the cyclic worker starts. It reuses the existing signed
+velocity input, pause, resume, stop, fault and settling machinery. There is
+no public controller selection or runtime source switch.
+
+Path dimension is limited to the machine capacity and every path axis is
+resolved by exact identifier to one machine slot. Indices need not be
+contiguous and path order can differ from machine order. A setup callback
+receives the resulting `AxisOwnership` to certify compatibility with the
+machine mechanics and units. Disjoint ownership alone does not establish
+that certification. Duplicate identifiers, unknown axes, incompatible
+references and failed certification prevent construction. Unowned slots
+retain their complete stationary command.
+
+Each path tick computes one scalar reference and scatters position and
+velocity into the owned slots in machine order. No storage is allocated on
+that path. `PathStatus` reports moving while either scalar derivative is
+nonzero, Initial or Final when stationary on the exact corresponding
+position, Interior when stationary between them, and Stopped or Faulted
+for terminal lifecycle states. The scalar reference is distinct from
+finished feedback settling. An outward request holds at an endpoint while
+execution stays Running. An inward request can depart. Only Stop or a fault
+terminates it. After stop, a new activation requires the original start
+and a settled machine reference. Pause and resume retain progress.
+
+### Mixed CNC paths
+
+Prepare one `Reactive<MappedPath>` before starting the existing worker.
+
+```rust
+let elements = [PathElement::Line(ab), PathElement::Arc(bc), PathElement::Line(cd)];
+let source = ReactivePath::on_geometric_path(
+    &axes, elements, &limits, period, &sample, certify_mapping,
+)?;
+```
+
+The core validates the entire [sequence](motion.md#mixed-reactive-travel).
+Every coordinate needs a unique machine ID and exact initial reference.
+The CNC maps `moving_axes()` once to fixed slots. The caller must certify
+direct millimeter coordinates, units, limits and mechanical independence
+for every line and plane. The callback receives the complete ownership
+and must know the program and machine. Machine IDs alone cannot prove
+these properties. Composite checks disjointness and its own certification.
+A future YZ arc reserves Z immediately. A constant Z can move independently
+with a certified peer. Temporarily inactive owned drives receive their
+current geometric holds on every evaluation.
+
+After exchange N the worker can accept one `Action::Start(v)` and prepare
+the next batch for exchange N + 1. The signed target persists across
+elements. Compatible collinear lines continue. At protected joins the
+incoming block ends at rest and the next tick can depart in either direction.
+Pause and Resume preserve the global distance and active element. Zero
+brakes in Running. Either endpoint holds without wrapping. Stop brakes
+without returning home. A new activation requires scalar zero even on
+a closed path. Invalid requests use coordinated fault braking. The worker
+keeps the complete tracker across holds and faults and releases it after
+the cyclic loop and bus shutdown.
+
+### Finite CNC arcs
+
+Given a settled sample, matching machine identifiers and physical limits
+in geometry order, prepare the source inside the CNC crate before `drive`.
+
+```rust
+let arc = CircularArc::new(center, [0, 1], 2., 0., std::f64::consts::TAU)?;
+let source = ReactivePath::on_arc(
+    &axes, arc, &limits, period, &sample, certify_mapping,
+)?;
+```
+
+Every declared coordinate must match the initial command. Only the two
+indices from `ReactiveCircularPath::plane()` claim slots and receive writes.
+For XY in XYZ, a separately certified `Composite` can move Z independently.
+The resulting motion has no prescribed helical pitch. Reject scaling,
+coupled transforms and unverified units or drive limits in `certify_mapping`.
+The machine axis identifiers alone contain no such calibration.
+
+The worker exchanges the previous batch at tick N, admits at most one action
+and calls the core tracker once to prepare N + 1. While running, send
+`Action::Start(v)` to update signed travel in mm/s. Zero brakes and holds
+in Running. Pause brakes and preserves progress and target for Resume.
+An invalid target brakes to a fault, including the independent peer.
+A full turn holds at scalar L until retraction. Even though the command
+matches the initial point, a fresh activation after Stop requires s = 0.
+
+### Reversible CNC polylines
+
+The internal constructor accepts contiguous, ordered lines in one axis
+space. For example, inside the CNC crate, given a settled `sample`, matching
+`axes`, `limits`, certified mechanical mapping and two connected lines:
+
+```rust
+let source = ReactivePath::on_polyline(
+    &axes, [ab, bc], &limits, period, &sample, certify_mapping,
+)?;
+let (sender, actions) = crossbeam_channel::bounded(1);
+sender.try_send(Action::Start(1.0))?;
+// Pass source and actions to drive. After admission, the caller can send
+// Action::Start(-1.0) on the same sender to retrace the programmed path.
+```
+
+The worker exchanges the previous batch, admits at most one action, then
+prepares the next exchange. `Action::Start(v)` changes the command target
+in Running. Zero brakes in place and leaves execution Running. A pause
+brakes to settled feedback and holds the resulting segment and position.
+Ordinary updates during pause are ignored and Resume uses the retained
+command target. Streaming and process inputs follow their existing
+authority rules. Stop brakes without returning to the origin. A fresh
+start away from the original reference fails with `UNSETTLED_REFERENCE`.
+A nonfinite live command latches `INVALID_REQUEST` and brakes to Faulted.
+Numerical evaluation failure is terminal before the next exchange.
+
+`active_segment()` reports the original zero-based segment. An incompatible
+turn holds the arriving vertex at zero velocity and acceleration for the
+rest of its tick. A later request selects the next leg or retraces the
+arriving one. Endpoint holds never retire a composite child. Selection and
+braking retain the [core bounds](motion.md#reversible-polylines), plus the
+existing bounded machine batch work. Setup owns all geometry allocations.
+The [composite test](../../crates/boundless-cnc/src/cycle/reactive/tests/polyline_stress.rs)
+shows a complete worker invocation through the shared test harness.

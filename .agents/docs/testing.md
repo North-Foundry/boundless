@@ -231,6 +231,23 @@ failed reservations and fitting, minimum workspace sizes, prepared heap
 traffic, and the [streaming example](simulation.md#streaming-example).
 For performance changes rerun the [matrix](benchmarking.md#streaming).
 
+## CNC circular worker and actor exit
+
+Run `cargo test --locked -p boundless-cnc --lib reactive::tests::arc` and
+`cargo test --release --locked -p boundless-cnc --lib reactive::tests::arc_stress -- --include-ignored`.
+The simulated bus runs 100 trials of 10,000 logical 1 ms exchanges. Check
+radius, finite sweep, endpoint holds, independent X motion, pause and
+reversal on YZ. Velocity differences check mean acceleration and successive
+differences check jerk. The shared thread-local allocator checks all counters
+before simulated disconnection and again at shutdown. Setup, sender
+destruction and teardown are outside the measured interval.
+
+Run `cargo test --locked -p boundless-cnc --lib controller::composite_tests`
+with normal parallelism. The actor exit regression retains an unanswered
+request in the bounded queue after dropping its receiver. It checks both
+caller wakeup and precedence of a final acknowledgement. Keep the original
+second activation scenario enabled for end-to-end coverage.
+
 ## CNC axis ownership
 
 Run `cargo test --locked -p boundless-cnc --lib --test axis_ownership --test planned_axes`.
@@ -323,6 +340,47 @@ The [teardown tests](../../crates/boundless-cnc/src/producer/teardown.rs)
 check bus shutdown, worker join, terminal sender disconnection and release
 of the final planner gate reference within bounded waits.
 
+## CNC reactive polyline
+
+Run `cargo test --locked -p boundless-cnc --lib polyline` and
+`cargo test --release --locked -p boundless-cnc --lib polyline -- --include-ignored`.
+The [functional cases](../../crates/boundless-cnc/src/cycle/reactive/tests/polyline.rs)
+cover the signed action channel, rest and departure, geometry, noncontiguous
+machine order, stationary references, rejection, lifecycle and fault handling.
+The [stress case](../../crates/boundless-cnc/src/cycle/reactive/tests/polyline_stress.rs)
+runs 100 sequences of 10,000 logical 1 ms exchanges against the simulated
+worker bus, plus shutdown. It checks all three drives, finite differences,
+turns, endpoint holds, coordinated pause and resume, stop, and the shared
+allocator counters. Setup, trace reclamation and disconnecting the caller
+are excluded. Invalid targets on either child have a separate fault test.
+
+## Cyclic reactive control
+
+Run `cargo test --locked -p boundless-cnc --lib cyclic` and
+`cargo test --release --locked -p boundless-cnc --lib million_cyclic_geometric_worker_exchanges -- --ignored`.
+The real worker mirrors axis feedback and samples one process image per
+exchange. An independent tracker verifies N to N + 1 timing. Compare all
+four geometric traces with external commands and compare composite slots
+against separate runs. Cover conflicting authorities, freeze and resume,
+restart, stale, unavailable and nonfinite inputs, controller errors,
+invalid drive feedback and numerical failure from a subnormal jerk step.
+The release stress case checks 64 runs of 16,000 exchanges plus coordinated
+fault cases. It reuses the mixed geometry, dynamics and allocation checks
+below, including the same shutdown boundary.
+
+## Mixed CNC execution
+
+Run `cargo test --locked -p boundless-cnc --lib geometric` and
+`cargo test --release --locked -p boundless-cnc --lib million_geometric_worker_exchanges -- --ignored`.
+The simulated bus checks references against independent core playback,
+protected arrivals, reversals, closed crossings, restart, mapping and
+coordinated faults. The stress case uses 64 runs of 16,000 exchanges
+at a logical millisecond. It reconstructs distance and checks tangents,
+finite differences, plane ownership and peer motion. The existing heap
+guard covers exchanges through shutdown, excluding the deliberate
+channel disconnect and destruction after the loop. Short replay compares
+two independent traces. Keep the actor exit regressions in the CNC suite.
+
 ## Reactive CNC execution
 
 Run `cargo test --locked -p boundless-cnc --test reactive_controller --test reactive_faults`
@@ -338,3 +396,10 @@ failures and drive faults. The thread-local counting allocator covers the
 cyclic exchanges, command preparation and settling. Test setup, trace
 reclamation and dropping the simulated caller's sender are outside the
 measured intervals. All shutdown braking after disconnection is measured.
+
+The [reactive path worker tests](../../crates/boundless-cnc/src/cycle/reactive/tests/path.rs)
+run the same simulated bus and allocation tracker with a reordered,
+noncontiguous two-axis line beside a held axis. They cover axis limits,
+alignment, reversals, endpoint holds and departure, pause, resume, stop,
+settling of the slowest drive, faults, shared velocity inputs and rejection
+of invalid mappings and changed origins.

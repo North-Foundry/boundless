@@ -1,0 +1,21 @@
+# Cyclic reactive control
+
+Compare external and process driven velocity requests for a single axis,
+a ten element mixed XY path, and the same path with an independent Z axis.
+Use identical signed requests and a logical 1 ms period. Measure worker
+wake through preparation, the isolated demonstration law, and mathematical
+ticks at cruise. The law scales the signal by 0.5. Report isolated law
+batch averages in ns per invocation and isolated mathematical ticks after
+25 priming ticks. Time worker ticks 2 through 520. The adaptive error target
+for workers applies to whole trials including construction and destruction. Check heap activity in separate fixed passes. Observed
+maxima include scheduling effects and do not certify WCET.
+
+>>> setting modes latency,allocations
+>>> setting warmup_operations 1
+>>> setting iterations 1
+>>> setting batch_size 256
+>>> setting repetitions 128
+>>> setting max_samples 256
+>>> setting sampling_budget_ms 15000
+>>> setting relative_sample_error 0.02
+>>> version 1

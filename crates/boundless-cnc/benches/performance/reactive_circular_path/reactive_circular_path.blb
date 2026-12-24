@@ -1,0 +1,25 @@
+# Reactive geometry worker comparison
+
+Measure wake through preparation on a mirrored XYZ bus at a logical 1 ms.
+Compare a 0.2 mm line, a two-segment 0.2 mm polyline, and a 0.2 mm full
+circle through the actual cyclic worker. All three use the circular path's
+effective scalar velocity, acceleration, and jerk caps. Repeat each case
+with Z held and with an independent reactive Z moving at 0.5 mm/s. Retract from the final
+hold at tick 270 and reverse in motion at tick 350. Preflight selects
+individual preparations for acceleration, cruise, first speed decrease,
+endpoint arrival, stationary hold and velocity sign change. The two
+collinear polyline segments have equal length. Measure ticks 2 to 520. Report worker-wide and phase distributions;
+latency samples include median, P99, and maximum. Allocation checks cover
+the measured worker window and require zero allocation, reallocation, and
+deallocation calls. Adaptive sampling uses whole fresh trials, including
+startup and teardown. Timing excludes scheduler waits and may include
+operating system preemption. These observations do not certify WCET.
+
+>>> setting modes latency,allocations
+>>> setting warmup_operations 1
+>>> setting iterations 1
+>>> setting repetitions 256
+>>> setting max_samples 512
+>>> setting sampling_budget_ms 5000
+>>> setting relative_sample_error 0.02
+>>> version 1

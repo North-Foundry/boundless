@@ -1,44 +1,84 @@
-//! Single-axis velocity requests owned by the cyclic worker.
+//! Signed velocity requests owned by the cyclic worker.
 
 use super::{Action, MotionExecution, Sample};
 use crate::{
     AxisOwnership, AxisOwnershipError, CycleContext, DriveState, Error, Execution, Limits,
     MotionOutput, MotionSource, Setpoint, machine::MAX_AXES,
 };
-use boundless_runtime::OnlineMotion;
+use boundless_runtime::{OnlineMotion, OnlineMotionState};
+
+pub(crate) mod control;
+use control::{Authority, Cyclic, VelocityInput};
+mod path;
+pub(crate) use path::{PathStatus, ReactivePath};
 use std::time::Duration;
 
 #[cfg(test)]
 mod tests;
 
 /**
- * Generate one axis and hold every other command at its initial reference.
- * The axis index is resolved once in configured machine order.
+ * Share input authority and lifecycle across statically selected generators.
  */
-pub(crate) struct Reactive {
-    axis: usize,
+pub(crate) struct Reactive<G = SingleAxis, I = VelocityInput> {
     ownership: AxisOwnership,
     period: Duration,
-    motion: OnlineMotion,
+    motion: G,
     commands: [Setpoint; MAX_AXES],
     target: f64,
     state: Execution,
     fault: Option<&'static str>,
     settling: usize,
     composed: bool,
-    input: VelocityInput,
+    input: I,
 }
 
-/**
- * Only one input authority is selected during startup. Direct worker
- * fixtures without a controller use ordinary actions alone.
- */
-#[derive(Default)]
-enum VelocityInput {
-    #[default]
-    Commands,
-    Software(crate::velocity_stream::Reader),
-    Process(usize),
+/** Prepared machine mapping and scalar dynamics for one velocity source. */
+pub(crate) trait Generator {
+    /** Scalar reference used for coordinated settling. */
+    fn state(&self) -> OnlineMotionState;
+
+    /** Update owned slots only. */
+    fn advance(
+        &mut self,
+        target: f64,
+        period: Duration,
+        commands: &mut [Setpoint; MAX_AXES],
+    ) -> Result<(), &'static str>;
+
+    /** A bounded path may require a particular origin on activation. */
+    fn accepts_start(&self, _feedback: &[crate::Feedback]) -> bool {
+        true
+    }
+}
+
+pub(crate) struct SingleAxis {
+    axis: usize,
+    tracker: OnlineMotion,
+}
+
+impl Generator for SingleAxis {
+    /** Read the sole axis directly. */
+    fn state(&self) -> OnlineMotionState {
+        self.tracker.state()
+    }
+
+    /** Advance the standalone velocity tracker once. */
+    fn advance(
+        &mut self,
+        target: f64,
+        period: Duration,
+        commands: &mut [Setpoint; MAX_AXES],
+    ) -> Result<(), &'static str> {
+        let reference = self
+            .tracker
+            .tick(target, period)
+            .map_err(|_| "ONLINE_MOTION_FAILURE")?;
+        commands[self.axis] = Setpoint {
+            position: reference.position,
+            velocity: reference.velocity,
+        };
+        Ok(())
+    }
 }
 
 impl Reactive {
@@ -63,6 +103,45 @@ impl Reactive {
         Self::from_reference(axis, ownership, limits, sample)
     }
 
+    /** Rebuild all integrator state from a settled command, without feedback noise. */
+    pub(crate) fn restart(&mut self, limits: Limits, sample: &Sample) -> Result<Self, Error> {
+        let mut next = Self::from_reference(self.motion.axis, self.ownership, limits, sample)?;
+        next.input = std::mem::take(&mut self.input);
+        Ok(next)
+    }
+
+    /** A zero crossing with residual acceleration cannot finish the run. */
+    pub(crate) fn idle(&self) -> bool {
+        let reference = self.motion.state();
+        self.state == Execution::Running
+            && self.target == 0.
+            && reference.velocity == 0.
+            && reference.acceleration == 0.
+    }
+
+    /** Restore the one-axis tracker at its retained stationary position. */
+    fn from_reference(
+        axis: usize,
+        ownership: AxisOwnership,
+        limits: Limits,
+        sample: &Sample,
+    ) -> Result<Self, Error> {
+        let motion = limits
+            .online_motion(sample.command[axis].position)
+            .map_err(|_| Error::Configuration)?;
+        Ok(Self::seed(
+            SingleAxis {
+                axis,
+                tracker: motion,
+            },
+            ownership,
+            limits.cycle,
+            sample,
+        ))
+    }
+}
+
+impl<G> Reactive<G> {
     /**
      * Bind a process channel or create the software mailbox before startup.
      */
@@ -83,57 +162,103 @@ impl Reactive {
      * A suspended stream cannot supply a retained resume target.
      */
     pub(crate) fn close_stream(&mut self) {
-        if let VelocityInput::Software(input) = &mut self.input
-            && input.close()
+        self.input.suspend(&mut self.target);
+    }
+
+    /**
+     * Select a single required numeric channel and a bounded stateful law
+     * before activation. Only explicit unit starts can activate this source.
+     * The law must never block, allocate, perform I/O or panic.
+     */
+    pub(crate) fn with_control<F>(
+        self,
+        channel: usize,
+        update: F,
+    ) -> Result<Reactive<G, Cyclic<F>>, Error>
+    where
+        F: FnMut(f64, CycleContext<'_>) -> Result<f64, &'static str>,
+    {
+        self.bind_input(channel, Cyclic { channel, update })
+    }
+
+    /**
+     * Check exclusive input authority before reserving any result slots.
+     */
+    fn check_binding(&self, channel: usize) -> Result<(), Error> {
+        if channel >= crate::ProcessInputs::NUMERIC_COUNT
+            || self.state != Execution::Empty
+            || !matches!(self.input, VelocityInput::Commands)
         {
-            self.target = 0.;
+            return Err(Error::Configuration);
         }
+        Ok(())
     }
 
-    /** Rebuild all integrator state from a settled command, without feedback noise. */
-    pub(crate) fn restart(&mut self, limits: Limits, sample: &Sample) -> Result<Self, Error> {
-        let mut next = Self::from_reference(self.axis, self.ownership, limits, sample)?;
-        next.input = std::mem::take(&mut self.input);
-        Ok(next)
+    /**
+     * Commit a prepared controller only to an unused command source.
+     */
+    fn bind_input<I>(self, channel: usize, input: I) -> Result<Reactive<G, I>, Error> {
+        self.check_binding(channel)?;
+        Ok(Reactive::prepared(
+            self.motion,
+            self.ownership,
+            self.period,
+            self.commands,
+            input,
+        ))
     }
 
-    /** A zero crossing with residual acceleration cannot finish the run. */
-    pub(crate) fn idle(&self) -> bool {
-        let reference = self.motion.state();
-        self.state == Execution::Running
-            && self.target == 0.
-            && reference.velocity == 0.
-            && reference.acceleration == 0.
-    }
-
-    fn from_reference(
-        axis: usize,
-        ownership: AxisOwnership,
-        limits: Limits,
-        sample: &Sample,
-    ) -> Result<Self, Error> {
-        let motion = limits
-            .online_motion(sample.command[axis].position)
-            .map_err(|_| Error::Configuration)?;
-        Ok(Self {
-            axis,
-            ownership,
-            period: limits.cycle,
+    /** Hold the entire stationary batch until the first request. */
+    fn seed(motion: G, ownership: AxisOwnership, period: Duration, sample: &Sample) -> Self {
+        Self::prepared(
             motion,
-            commands: sample.command,
+            ownership,
+            period,
+            sample.command,
+            VelocityInput::Commands,
+        )
+    }
+}
+
+impl<G, I> Reactive<G, I> {
+    /**
+     * Initialize a stationary source with exactly one velocity authority.
+     */
+    fn prepared(
+        motion: G,
+        ownership: AxisOwnership,
+        period: Duration,
+        commands: [Setpoint; MAX_AXES],
+        input: I,
+    ) -> Self {
+        Self {
+            ownership,
+            period,
+            motion,
+            commands,
             target: 0.,
             state: Execution::Empty,
             fault: None,
             settling: 0,
             composed: false,
-            input: VelocityInput::Commands,
-        })
+            input,
+        }
     }
 }
 
-impl MotionSource for Reactive {
+impl<G: Generator, I> Reactive<G, I> {
+    /** A fresh activation must agree with the complete retained command. */
+    fn ready(&self, sample: &Sample) -> bool {
+        let count = self.ownership.axis_count();
+        sample.settled(count)
+            && sample.command[..count] == self.commands[..count]
+            && self.motion.accepts_start(&sample.feedback[..count])
+    }
+}
+
+impl<G: Generator, I: Authority> MotionSource for Reactive<G, I> {
     /**
-     * Only the selected machine slot belongs to the generator, even at rest.
+     * The generator retains its selected machine slots, even at rest.
      */
     fn axis_ownership(&self, axis_count: usize) -> Result<AxisOwnership, AxisOwnershipError> {
         if axis_count != self.ownership.axis_count() {
@@ -156,13 +281,12 @@ impl MotionSource for Reactive {
         }
         let target = match context.state {
             Execution::Running => {
-                match &mut self.input {
-                    VelocityInput::Commands => {}
-                    VelocityInput::Software(input) => input.sample(&mut self.target),
-                    VelocityInput::Process(channel) => {
-                        self.target = context.inputs.numeric[*channel]
-                            .filter(|value| value.is_finite())
-                            .unwrap_or(0.);
+                match self.input.request(context, self.target) {
+                    Ok(value) => self.target = value,
+                    Err(code) => {
+                        self.fault = Some(code);
+                        self.state = Execution::Stopping;
+                        self.target = 0.;
                     }
                 }
                 self.target
@@ -170,19 +294,18 @@ impl MotionSource for Reactive {
             Execution::Pausing | Execution::Stopping => 0.,
             _ => return MotionOutput::Pending,
         };
-        let Ok(reference) = self.motion.tick(target, context.period) else {
-            return MotionOutput::Fault("ONLINE_MOTION_FAILURE");
-        };
-        self.commands[self.axis] = Setpoint {
-            position: reference.position,
-            velocity: reference.velocity,
-        };
+        if let Err(code) = self
+            .motion
+            .advance(target, context.period, &mut self.commands)
+        {
+            return MotionOutput::Fault(code);
+        }
         MotionOutput::Command(&self.commands[..count])
     }
 }
 
-impl MotionExecution for Reactive {
-    type Start = f64;
+impl<G: Generator, I: Authority> MotionExecution for Reactive<G, I> {
+    type Start = I::Start;
 
     /**
      * A rejected request remains latched throughout controlled braking.
@@ -194,7 +317,7 @@ impl MotionExecution for Reactive {
     /**
      * The peer owns its settling timeout and may still be moving.
      */
-    fn start_composed(&mut self, input: f64, sample: &Sample) {
+    fn start_composed(&mut self, input: Self::Start, sample: &Sample) {
         self.composed = true;
         self.apply(Action::Start(input), sample);
     }
@@ -202,13 +325,12 @@ impl MotionExecution for Reactive {
     /**
      * Reject invalid activation before a peer moves. Live updates still brake.
      */
-    fn validate_start(&self, target: &f64, sample: &Sample) -> Result<(), &'static str> {
-        if self.state == Execution::Empty {
-            let count = self.ownership.axis_count();
-            if !sample.settled(count) || sample.command[..count] != self.commands[..count] {
+    fn validate_start(&self, target: &Self::Start, sample: &Sample) -> Result<(), &'static str> {
+        if matches!(self.state, Execution::Empty | Execution::Stopped) {
+            if !self.ready(sample) {
                 return Err("UNSETTLED_REFERENCE");
             }
-            if !target.is_finite() {
+            if !I::initial(target).is_finite() {
                 return Err("INVALID_REQUEST");
             }
         }
@@ -220,7 +342,7 @@ impl MotionExecution for Reactive {
      * saturate in OnlineMotion. Non-finite requests force a controlled stop.
      * Neither a new target nor repeated stops can cancel braking.
      */
-    fn apply(&mut self, action: Action<f64>, sample: &Sample) {
+    fn apply(&mut self, action: Action<Self::Start>, sample: &Sample) {
         match action {
             Action::Start(target)
                 if matches!(
@@ -228,10 +350,8 @@ impl MotionExecution for Reactive {
                     Execution::Empty | Execution::Stopped | Execution::Running
                 ) =>
             {
-                let count = self.ownership.axis_count();
-                if self.state != Execution::Running
-                    && (!sample.settled(count) || sample.command[..count] != self.commands[..count])
-                {
+                let target = I::initial(&target);
+                if self.state != Execution::Running && !self.ready(sample) {
                     self.fault = Some("UNSETTLED_REFERENCE");
                     self.state = Execution::Faulted;
                 } else if !target.is_finite() {
@@ -243,16 +363,16 @@ impl MotionExecution for Reactive {
                 }
             }
             Action::Pause if self.state == Execution::Running => self.state = Execution::Pausing,
-            Action::Resume if self.state == Execution::Paused => self.state = Execution::Running,
+            Action::Resume if self.state == Execution::Paused => {
+                self.state = Execution::Running;
+            }
             Action::Stop if self.state.active() => self.state = Execution::Stopping,
             _ => return,
         }
         if self.state == Execution::Running {
-            if let VelocityInput::Software(input) = &mut self.input {
-                input.begin();
-            }
+            self.input.begin();
         } else {
-            self.close_stream();
+            self.input.suspend(&mut self.target);
         }
     }
 

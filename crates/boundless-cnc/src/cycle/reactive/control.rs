@@ -1,0 +1,139 @@
+//! Statically selected velocity authority for a reactive source.
+
+use crate::CycleContext;
+
+/**
+ * Only one input authority is selected during startup. Direct worker
+ * fixtures without a controller use ordinary actions alone.
+ */
+#[derive(Default)]
+pub(crate) enum VelocityInput {
+    #[default]
+    Commands,
+    Software(crate::velocity_stream::Reader),
+    Process(usize),
+}
+
+/**
+ * Start payload and per-tick velocity belong to the same authority.
+ */
+pub(crate) trait Authority {
+    type Start;
+
+    /**
+     * Supply the initial command before the first running evaluation.
+     */
+    fn initial(start: &Self::Start) -> f64;
+    /**
+     * Return a finite velocity or a fault requiring controlled braking.
+     */
+    fn request(&mut self, context: CycleContext<'_>, previous: f64) -> Result<f64, &'static str>;
+    /**
+     * Open any external stream on activation and resume.
+     */
+    fn begin(&mut self) {}
+    /**
+     * Discard any target that must not survive suspension.
+     */
+    fn suspend(&mut self, target: &mut f64);
+}
+
+impl Authority for VelocityInput {
+    type Start = f64;
+    /**
+     * Ordinary commands supply their own signed target.
+     */
+    fn initial(start: &f64) -> f64 {
+        *start
+    }
+
+    /**
+     * Preserve the existing direct process mode's zero-on-loss policy.
+     */
+    fn request(
+        &mut self,
+        context: CycleContext<'_>,
+        mut previous: f64,
+    ) -> Result<f64, &'static str> {
+        match self {
+            Self::Commands => {}
+            Self::Software(input) => input.sample(&mut previous),
+            Self::Process(channel) => {
+                previous = context.inputs.numeric[*channel]
+                    .filter(|value| value.is_finite())
+                    .unwrap_or(0.)
+            }
+        }
+        Ok(previous)
+    }
+
+    /**
+     * Resume mailbox sampling for software-controlled sources.
+     */
+    fn begin(&mut self) {
+        if let Self::Software(input) = self {
+            input.begin();
+        }
+    }
+
+    /**
+     * A suspended stream cannot supply a retained resume target.
+     */
+    fn suspend(&mut self, target: &mut f64) {
+        if let Self::Software(input) = self
+            && input.close()
+        {
+            *target = 0.;
+        }
+    }
+}
+
+/**
+ * Prepared control law retained in place across holds and stops.
+ */
+pub(crate) struct Cyclic<F> {
+    pub(super) channel: usize,
+    pub(super) update: F,
+}
+
+impl<F: FnMut(f64, CycleContext<'_>) -> Result<f64, &'static str>> Authority for Cyclic<F> {
+    type Start = ();
+    /**
+     * Activation carries no velocity. The first evaluation reads fresh input.
+     */
+    fn initial(_: &()) -> f64 {
+        0.
+    }
+
+    /**
+     * The bus owner already clears stale snapshots before evaluation.
+     */
+    fn request(&mut self, context: CycleContext<'_>, _: f64) -> Result<f64, &'static str> {
+        let value = required_input(context.inputs, self.channel)?;
+        let target = (self.update)(value, context)?;
+        if !target.is_finite() {
+            return Err("INVALID_REQUEST");
+        }
+        Ok(target)
+    }
+
+    /**
+     * Keep controller memory frozen and invalidate the last request.
+     */
+    fn suspend(&mut self, target: &mut f64) {
+        *target = 0.;
+    }
+}
+
+/**
+ * A stale image has already been cleared by the bus owner. Both cyclic
+ * authorities require a valid numeric sample on every active evaluation.
+ */
+pub(super) fn required_input(
+    inputs: &crate::ProcessInputs,
+    channel: usize,
+) -> Result<f64, &'static str> {
+    inputs.numeric[channel]
+        .filter(|v| v.is_finite())
+        .ok_or("INVALID_INPUT")
+}

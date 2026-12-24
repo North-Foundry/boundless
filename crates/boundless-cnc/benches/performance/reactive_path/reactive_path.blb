@@ -1,0 +1,27 @@
+# CNC reactive path tick latency
+
+Measure one prepared CNC reactive path tick at cruise and at braking entry.
+The 3:4 line has length 0.0405 and projected scalar velocity, acceleration
+and jerk limits of 1, 100 and 10000. Request 1 unit/s at a 1 ms period.
+Prime 30 ticks for cruise and 40 ticks for the tick spanning the braking
+switch at 40.5 ms. Construction, priming and feedback exchange are outside
+the measured interval. Preflight checks the speed before and after the tick.
+
+The timing summary includes median, p99 and observed maximum. Timer overhead
+and OS preemption can affect individual observations. A separate fixed batch
+counts allocations, reallocations and deallocations during the prepared tick.
+The additional `bisection_diagnostic` scenario keeps the same cruise setup but
+moves the braking switch to 40.37 ms, forcing
+the following 1 ms tick to locate an off-midpoint braking boundary. Its
+preflight records the midpoint-probe count and its latency is measured with
+the ordinary, uninstrumented CNC tick.
+
+>>> setting modes latency,allocations
+>>> setting warmup_operations 4
+>>> setting iterations 1
+>>> setting repetitions 2048
+>>> setting max_samples 4096
+>>> setting batch_size 20000
+>>> setting sampling_budget_ms 3000
+>>> setting relative_sample_error 0.02
+>>> version 1

@@ -1,0 +1,19 @@
+# Reactive polyline worker tick latency
+
+Measure wake through preparation on a mirrored XYZ bus at a logical 1 ms.
+X travels 0.04037 and Y then travels towards 0.2 with a reversal requested
+at tick 95. Both axes have V/A/J bounds of 1/100/10000. Compare a held Z
+with an independent reactive Z moving at 0.5. Capture worker ticks 2 to
+130 and classify four specific preparations by untimed preflight. Adaptive
+sampling uses whole fresh trials, including startup and teardown. Timing
+excludes scheduler waits and may include operating system preemption.
+Separate fixed allocator windows exclude setup and shutdown.
+
+>>> setting modes latency,allocations
+>>> setting warmup_operations 1
+>>> setting iterations 1
+>>> setting repetitions 256
+>>> setting max_samples 512
+>>> setting sampling_budget_ms 5000
+>>> setting relative_sample_error 0.02
+>>> version 1

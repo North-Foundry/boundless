@@ -127,6 +127,26 @@ scalar tracker and output buffers. One tracker advances on each tick.
 The public scalar coordinate and original element index span all blocks.
 See [mixed travel](motion.md#mixed-reactive-travel).
 
+## Reactive CNC geometry
+
+The [mapped path generator](../../crates/boundless-cnc/src/cycle/reactive/path.rs)
+selects a line, polyline, circular arc or mixed path at setup. The SDK and
+runtime re-export the core trackers and `PathElement`. All four use the same `Reactive` implementation of
+`MotionSource` and `MotionExecution`. Only the core resolves segment
+boundaries. The CNC validates the initial machine references and maps
+the resulting axis samples into fixed machine slots. See
+[coordinated path preparation](platform.md#coordinated-reactive-path-preparation).
+
+### Cyclic velocity authority
+
+The internal [authority](../../crates/boundless-cnc/src/cycle/reactive/control.rs)
+selects the start payload and velocity calculation for `Reactive<G, I>`.
+The default keeps the existing command, stream and direct process modes.
+An optional statically bound closure uses the current exchange during
+`evaluate`. A unit start has no target field. Only the generator can write
+references. The worker, HAL, composite coordinator and mathematical trackers
+retain their existing contracts. See [cyclic control](platform.md#cyclic-reactive-control).
+
 ### Controller replies at actor exit
 
 The actor owns the sole sender of a lifetime channel. Synchronous request

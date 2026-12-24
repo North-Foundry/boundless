@@ -330,6 +330,87 @@ zero allocations, reallocations and deallocations.
 Dirty runs return exit 5 and produce excluded `.invalid` reports.
 Use `--head-only` on a clean committed version for an official checkpoint.
 
+## Reactive path tick latency
+
+Run `cargo run --release --locked -p boundless-benchmark -- run --crate boundless-cnc --benchmark reactive_path --worktree`.
+A dirty checkout yields excluded `.invalid` reports and exit 5. The
+[reactive path workload](../../crates/boundless-cnc/benches/performance/reactive_path/reactive_path.blb)
+measures individually prepared 1 ms ticks during cruise and at the tick
+that switches to endpoint braking. Construction, priming and feedback
+exchange are excluded. The adaptive latency report includes median, P95,
+P99 and observed maximum. Timer overhead and preemption can affect it.
+A separate fixed 20,000-tick allocation pass asserts zero allocations,
+reallocations and deallocations. The benchmark requires one iteration per
+latency observation.
+
+The CNC preflight clones the primed line tracker for each diagnostic tick,
+records search invocations and the midpoint-probe histogram, and compares
+both axes against the ordinary CNC tick. See the metric parameters
+`diagnostic_ticks`, `search_invocations` and `probe_histogram`. Counting is
+compiled out of the timed evaluation. The 40.5 ms switch lies halfway
+through the measured millisecond, so one midpoint can suffice. This case
+does not measure worst-case search cost.
+
+The additional `bisection_diagnostic` keeps the same direction and bounds
+with a 0.04037 line. The switch falls 0.37 ms into the measured tick.
+Preflight requires multiple probes and checks the velocity after 0.63 ms
+of braking. The original 0.0405 line remains a midpoint control.
+
+## CNC reactive polyline worker
+
+Run `cargo run --release --locked -p boundless-benchmark -- run --crate boundless-cnc --benchmark reactive_polyline --worktree`.
+The [workload](../../crates/boundless-cnc/benches/performance/reactive_polyline/reactive_polyline.blb)
+uses the real worker and an unpaced mirror bus. The same XY path runs
+alone and alongside independent reactive Z. Each timing spans wake through
+feedback, publication and preparation. The worker distribution pools ticks
+2 through 130. Untimed preparation identifies cruise, first braking,
+departure from the first corner and the first negative velocity after
+the reversal request. Each phase contributes one tick per recorded trial.
+The adaptive trial duration includes setup and shutdown. Allocator checks
+use a separate fixed window. Maximum elapsed times include preemption and
+cannot certify deadlines. Dirty measurements are diagnostic only.
+
+## CNC cyclic reactive control
+
+Run `cargo run --release --locked -p boundless-benchmark -- run --crate boundless-cnc --benchmark cyclic_control --worktree`.
+The [workload](../../crates/boundless-cnc/benches/performance/cyclic_control/cyclic_control.blb)
+compares the same exchange images and signed requests on an axis, mixed
+XY and mixed XY with independent Z. External commands update at the two
+sign changes. Cyclic control receives only the activation and scales
+channel zero every running tick. Worker distributions span wake through
+preparation on ticks 2 to 520. The adaptive error criterion applies to
+whole trials including setup and teardown. Measure isolated mathematical
+ticks at cruise after 25 priming ticks. Isolated control statistics are
+per-call averages over batches and include measurement barriers.
+Allocation passes are deterministic and separate. Dirty reports are
+diagnostic only. Timing distributions cannot certify WCET.
+
+## CNC mixed geometric worker
+
+Run `cargo run --release --locked -p boundless-benchmark -- run --crate boundless-cnc --benchmark reactive_geometric_path --worktree`.
+The [mixed workload](../../crates/boundless-cnc/benches/performance/reactive_geometric_path/reactive_geometric_path.blb)
+varies the first line subdivision from 10 to 10,000 total elements with
+fixed travel, limits and requests. Preflight checks both stationary arrivals
+and the immediately following departures. Compare wake through preparation
+for individual phases and all ticks 2 through 520 with and without a Z peer.
+The adaptive target applies to entire trials including setup and teardown.
+Individual tick distributions have no independent convergence guarantee.
+Heap counts use one deterministic window. Dirty worktree reports remain
+diagnostic and timing observations cannot certify WCET.
+
+## CNC reactive circular worker
+
+Run `cargo run --release --locked -p boundless-benchmark -- run --crate boundless-cnc --benchmark reactive_circular_path --worktree`.
+The [worker comparison](../../crates/boundless-cnc/benches/performance/reactive_circular_path/reactive_circular_path.blb)
+uses a full turn, an axis-aligned line and two equal collinear legs.
+Each travels 0.2 mm with the same circular scalar caps. The mirrored bus
+runs at a logical 1 ms with Z held or independently commanded. Preflight
+identifies the preparation ticks for acceleration, cruise, first braking,
+endpoint arrival, hold and moving reversal. The worker distribution spans
+wake through preparation for ticks 2 through 520. Separate fixed allocation
+checks cover that interval. Trial durations include setup and shutdown.
+A dirty worktree yields diagnostic data only. No timing certifies WCET.
+
 ## Reactive mixed geometric path
 
 Run `cargo run --release --locked -p boundless-benchmark -- run --crate boundless-core --benchmark reactive_geometric_path --worktree`.

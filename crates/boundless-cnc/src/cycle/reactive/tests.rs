@@ -1,8 +1,19 @@
 //! Run the real cyclic owner with a synchronous, bounded simulated bus.
 
+mod arc;
+mod arc_mapping;
+mod arc_stress;
 mod composite;
+mod cyclic;
+mod cyclic_geometry;
 mod faults;
+mod geometric;
+mod geometric_mapping;
+mod geometric_stress;
 mod motion;
+mod path;
+mod polyline;
+mod polyline_stress;
 
 use super::Reactive;
 use crate::{
@@ -91,8 +102,9 @@ struct Run {
     commands: Vec<[Setpoint; 3]>,
 }
 
-struct SimulatedBus<I, F> {
+struct SimulatedBus<I, F, P> {
     control: F,
+    inputs: P,
     disconnect: usize,
     actions: Option<Sender<Action<I>>>,
     commands: Vec<[Setpoint; 3]>,
@@ -100,8 +112,9 @@ struct SimulatedBus<I, F> {
     tracker: Option<AllocationTracker>,
 }
 
-impl<I: Send + 'static, F> Bus for SimulatedBus<I, F>
+impl<I: Send + 'static, F, P> Bus for SimulatedBus<I, F, P>
 where
+    P: FnMut(u64) -> crate::ProcessInputs + Send + 'static,
     F: FnMut(usize, &[Setpoint], &mut [Feedback]) -> Result<Option<Action<I>>, DriveFault>
         + Send
         + 'static,
@@ -152,6 +165,19 @@ where
             self.tracker = Some(AllocationTracker::start());
         }
         Ok(())
+    }
+
+    /**
+     * Sample the simulated process together with the echoed axis commands.
+     */
+    fn cycle_with_inputs(
+        &mut self,
+        commands: &[Setpoint],
+        feedback: &mut [Feedback],
+        exchange: u64,
+    ) -> Result<crate::ProcessInputs, DriveFault> {
+        self.cycle(commands, feedback)?;
+        Ok((self.inputs)(exchange))
     }
 
     /**
@@ -230,12 +256,35 @@ fn run_execution<E: crate::cycle::MotionExecution>(
 where
     E::Start: Send + 'static,
 {
+    run_with_inputs(limits, cycles, setup, control, crate::ProcessInputs::new)
+}
+
+/**
+ * Supply one deterministic process image per hardware exchange.
+ */
+fn run_with_inputs<E: crate::cycle::MotionExecution>(
+    limits: Limits,
+    cycles: usize,
+    setup: impl FnOnce(&crate::cycle::Sample) -> E,
+    control: impl FnMut(
+        usize,
+        &[Setpoint],
+        &mut [Feedback],
+    ) -> Result<Option<Action<E::Start>>, DriveFault>
+    + Send
+    + 'static,
+    inputs: impl FnMut(u64) -> crate::ProcessInputs + Send + 'static,
+) -> Run
+where
+    E::Start: Send + 'static,
+{
     let capacity = cycles + 3000;
     let (actions, incoming) = bounded(1);
     let (reports, received) = bounded(capacity + 1);
     let (finished, trace) = bounded(1);
     let mut bus = Owner(SimulatedBus {
         control,
+        inputs,
         disconnect: cycles,
         actions: Some(actions),
         commands: Vec::with_capacity(capacity),
