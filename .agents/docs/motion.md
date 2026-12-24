@@ -454,3 +454,34 @@ slope error. No exact-real or interval certificate is implied.
 
 MovementBuffer reserves geometry scratch, position and velocity storage. TimedMovement::sample_into evaluates one profile sample for the requested observations and returns its normalized derivatives.
 See [prepared execution](prepared-execution.md) for the full contract.
+
+## Temporary scalar retraction bound
+
+The four reactive paths expose the same inherent operations. Use a distance
+in the units of the original path, measured from its permanent origin.
+
+```rust
+path.try_set_lower_bound(6.0)?;
+let reference = path.tick(-2.0, period)?;
+path.clear_lower_bound();
+```
+
+For example, at 8 mm on a 10 mm line, 6 mm is a possible lower bound for
+a 2 mm retreat. The call checks feasibility without advancing time. Keep
+sending negative velocity requests to brake and hold at the bound. A
+positive request can depart. Clearing permits travel down to zero again.
+Neither call changes the path length or geometry. Both are allocation-free.
+
+* `InvalidLowerBound` rejects a non-finite, negative or future coordinate.
+* `InfeasibleLowerBound` rejects a stop outside the remaining braking reserve.
+* `Tracking(OnlineMotionError::NumericalFailure)` reports arithmetic or
+  representation failure. Every rejected update preserves the old domain.
+
+Lines and arcs update a single bounded tracker. A polyline stores one run
+index and its local lower distance. Mixed paths restrict one prepared block
+and clear the old block only after successful replacement. Signed travel
+follows the original order at crossings, full turns and protected joins.
+Setup of a floor costs O(1) on one line or arc and O(log N) on a path of
+N elements. Clearing takes O(1). Tick complexity and the number of visited
+runs per tick are unchanged. See [the stop proof](mathematics.md#temporary-lower-travel-bound).
+The core has no fallback, automatic completion or CNC policy for these calls.

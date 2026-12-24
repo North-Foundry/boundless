@@ -2,8 +2,8 @@
 
 use super::circular_path::is_linear_millimeter_space;
 use crate::{
-    AxisKinematicLimits, AxisUnit, CircularArc, CursorError, LinearPath, OnlineMotionState, Path,
-    PathLength, ReactiveCircularPath, ReactivePathError, ReactivePolyline,
+    AxisKinematicLimits, AxisUnit, CircularArc, CursorError, LinearPath, OnlineMotionError,
+    OnlineMotionState, Path, PathLength, ReactiveCircularPath, ReactivePathError, ReactivePolyline,
 };
 use boundless_math::Scalar;
 use std::time::Duration;
@@ -89,6 +89,7 @@ pub struct ReactiveGeometricPath {
     blocks: Vec<Block>,
     moving_axes: Vec<usize>,
     active: usize,
+    lower_block: Option<usize>,
     length: PathLength,
 }
 
@@ -164,6 +165,7 @@ impl ReactiveGeometricPath {
             blocks,
             moving_axes,
             active: 0,
+            lower_block: None,
             length: PathLength::new(distance, AxisUnit::Millimeters)?,
         })
     }
@@ -219,6 +221,55 @@ impl ReactiveGeometricPath {
     }
 
     /**
+     * Bind one local tracker by global distance. Earlier blocks remain
+     * parked at their ends, so their backward entry starts from rest.
+     * Release any previous block only after the new tracker accepts.
+     */
+    pub fn try_set_lower_bound(&mut self, target: Scalar) -> Result<(), ReactivePathError> {
+        let current = self.state().position;
+        if !(0.0..=current).contains(&target) {
+            return Err(ReactivePathError::InvalidLowerBound);
+        }
+        let index = self.blocks[..=self.active].partition_point(|b| b.offset <= target) - 1;
+        let block = &mut self.blocks[index];
+        // The published coordinate can hide sub-ULP local travel. Binding
+        // the current distance must retain the actual local reference.
+        let here = index == self.active && target == current;
+        match &mut block.tracker {
+            Tracker::Lines(lines) if here => lines.try_set_lower_bound(lines.state().position)?,
+            Tracker::Lines(lines) => lines.set_bound_from(block.offset, target)?,
+            Tracker::Arc(arc) if here => arc.try_set_lower_bound(arc.state().position)?,
+            Tracker::Arc(arc) => {
+                let mut local = target - block.offset;
+                if block.offset + local < target {
+                    local = local.next_up();
+                }
+                if local >= arc.length().value() || block.offset + local < target {
+                    return Err(OnlineMotionError::NumericalFailure.into());
+                }
+                arc.try_set_lower_bound(local)?;
+            }
+        }
+        if self.lower_block != Some(index) {
+            self.clear_lower_bound();
+            self.lower_block = Some(index);
+        }
+        Ok(())
+    }
+
+    /**
+     * Restore access to all blocks without resetting any geometric tracker.
+     */
+    pub fn clear_lower_bound(&mut self) {
+        if let Some(index) = self.lower_block.take() {
+            match &mut self.blocks[index].tracker {
+                Tracker::Lines(lines) => lines.clear_lower_bound(),
+                Tracker::Arc(arc) => arc.clear_lower_bound(),
+            }
+        }
+    }
+
+    /**
      * Advance one positive duration with a signed request in mm/s.
      * Inactive blocks ahead are parked at their start and those behind at
      * their end. Only a successful step from rest can change that partition.
@@ -233,7 +284,11 @@ impl ReactiveGeometricPath {
         let current = &self.blocks[index];
         if request > 0. && index + 1 < self.blocks.len() && current.at_boundary(true) {
             index += 1;
-        } else if request < 0. && index > 0 && current.at_boundary(false) {
+        } else if request < 0.
+            && index > 0
+            && self.lower_block != Some(index)
+            && current.at_boundary(false)
+        {
             index -= 1;
         }
         let block = &mut self.blocks[index];

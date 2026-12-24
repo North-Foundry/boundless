@@ -460,3 +460,13 @@ noncontiguous two-axis line beside a held axis. They cover axis limits,
 alignment, reversals, endpoint holds and departure, pause, resume, stop,
 settling of the slowest drive, faults, shared velocity inputs and rejection
 of invalid mappings and changed origins.
+
+## Temporary scalar bounds
+
+Run `cargo test --release --locked -p boundless-core --test reactive_linear_stress --test reactive_bound_geometry --test reactive_bound_stress -- --include-ignored`.
+The line tests integrate an independent stopping envelope and compare the
+continuation of rejected updates with an untouched tracker. Geometry tests
+cover full turns, crossing branches, knots and local rounding at large offsets.
+The stress test covers 1,044,000 ticks across the four path families with
+the heap guard enabled. It independently evaluates axis frames, derivatives,
+jerk-based Taylor bounds, stationary holds and rejection atomicity.

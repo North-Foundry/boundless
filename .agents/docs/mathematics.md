@@ -92,3 +92,40 @@ overflow. Circular third derivatives scale the projected first derivative
 by the negative squared turn angle. An unrepresentable optional third
 derivative remains unavailable. Invalid required first or second derivatives
 still fail sampling. Neither change alters feasibility checks or tolerances.
+
+## Temporary lower travel bound
+
+For a candidate distance b, first require a finite 0 ≤ b ≤ s. Each bounded
+leg is monotone until rest. A forward leg can finish under its unchanged
+upper envelope before reversing. For a retreat, the signed displacement B
+of the existing zero-target transition is nonpositive. Evaluate it from
+zero on a copy of the compensated velocity tracker. Require
+
+    (s + residual) + B ≥ b
+
+using the existing clearance calculation, subtracting nearby coordinates
+before combining with B. A committed brake already has an anchor E. In
+that case use E ≥ b directly. Relaxing a bound retains the proof for the
+old domain. The test certifies the generator's own braking strategy.
+It does not search for an alternative control law. A rejected update never
+changes the anchor, compensation terms, references or previous bound.
+
+Subsequent negative requests use b as the braking endpoint. Prefix selection
+and integration retain the original tolerances and 160-probe maximum. A
+committed brake continues to rest even after removal of the bound, then
+unused tick time may serve another leg. The candidate must lie within the
+local domain before publication. No derivative or position is clipped.
+
+At a protected join, both derivatives vanish before the next tracker starts.
+Thus a limit on an earlier run needs no stopping distance from the active
+run. Resolve the containing block and line segment by ordered scalar knots,
+including the block offset in comparisons. Invert the segment's published
+affine fraction against its run-local endpoints. An arc uses local arc
+length directly. If inverse rounding would publish below the requested
+distance, test the next greater local binary64 value. Reject an unrepresentable
+interior instead of substituting an endpoint. Exact knots use their prepared
+local boundaries. Rebinding the current published distance retains the
+corresponding local reference, since multiple local values can share a global
+coordinate. Position accuracy remains limited by the spacing of the cumulative
+distance, local affine arithmetic and the original geometry. A matching
+rounded coordinate alone does not establish rest.

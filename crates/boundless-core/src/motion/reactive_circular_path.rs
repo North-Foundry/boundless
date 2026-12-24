@@ -100,6 +100,21 @@ impl ReactiveCircularPath {
     }
 
     /**
+     * Restrict reverse travel to a distance from the original start.
+     * Reject invalid or unreachable bounds without changing the prior one.
+     */
+    pub fn try_set_lower_bound(&mut self, target: Scalar) -> Result<(), ReactivePathError> {
+        self.tracker.try_set_lower_bound(target)
+    }
+
+    /**
+     * Reopen travel to the original start, preserving continuous braking.
+     */
+    pub fn clear_lower_bound(&mut self) {
+        self.tracker.clear_lower_bound();
+    }
+
+    /**
      * Advance one positive duration. Compute the moving pair on the stack
      * before committing either reference. Errors leave the last state intact.
      */
@@ -112,7 +127,7 @@ impl ReactiveCircularPath {
         next.advance::<false>(request, dt)?;
         let state = next.motion.state();
         let progress = state.position / self.length().value();
-        if !(0.0..=1.0).contains(&progress) {
+        if !next.contains_position() {
             return Err(OnlineMotionError::NumericalFailure.into());
         }
         let frame = self.arc.frame(progress);

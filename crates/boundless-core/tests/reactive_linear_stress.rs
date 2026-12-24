@@ -194,3 +194,150 @@ fn many_rotary_axes_follow_the_same_distance() {
     }
     assert_eq!(path.state().position, path.length().value());
 }
+
+/**
+ * Check the stop integral on every tick through an interior braking switch,
+ * including a request made while acceleration still points forward.
+ */
+#[test]
+fn lower_bound_preserves_the_analytical_stop_envelope() {
+    let mut path = line(10., 4., 8., 40.);
+    let period = Duration::from_millis(1);
+    let initial = path.tick(4., Duration::from_millis(150)).unwrap();
+    assert!(initial.acceleration > 0.);
+    path.try_set_lower_bound(initial.position).unwrap();
+    assert_eq!(path.state(), initial);
+    path.tick(4., Duration::from_secs(2)).unwrap();
+    let before = path.state();
+    assert!(before.position > 6.);
+    path.try_set_lower_bound(6.).unwrap();
+    assert_eq!(before, path.state());
+    let mut switched = false;
+    for _ in 0..4000 {
+        let old = path.state();
+        let (state, probes) = path.tick_with_bisections(-4., period).unwrap();
+        if let Some(count) = probes {
+            assert!(count <= 160);
+            switched = true;
+        }
+        let stop = stopping_position(state, 8., 40.);
+        assert!((6. - 1e-12..=10. + 1e-12).contains(&stop));
+        assert!((6.0..=10.).contains(&state.position));
+        assert!(state.velocity.abs() <= 4. && state.acceleration.abs() <= 8.);
+        assert!((state.acceleration - old.acceleration).abs() <= 0.04 + 1e-12);
+    }
+    assert!(switched);
+    let held = path.state();
+    assert_eq!(
+        (held.position, held.velocity, held.acceleration),
+        (6., 0., 0.)
+    );
+    path.try_set_lower_bound(6.).unwrap();
+    assert_eq!(path.tick(-4., period).unwrap(), held);
+    assert!(path.tick(4., period).unwrap().velocity > 0.);
+    path.clear_lower_bound();
+    assert_eq!(path.tick(-4., Duration::from_secs(5)).unwrap().position, 0.);
+    assert_eq!(path.length().value(), 10.);
+}
+
+/**
+ * Compare subsequent ticks with an untouched copy, including the original
+ * floor and the private compensation and committed braking state.
+ */
+#[test]
+fn rejected_limit_is_transactional_during_retreat_and_braking() {
+    use boundless_core::ReactivePathError::{InfeasibleLowerBound, InvalidLowerBound};
+    let mut path = line(10., 4., 8., 40.);
+    let step = Duration::from_millis(1);
+    path.tick(4., Duration::from_secs(5)).unwrap();
+    path.try_set_lower_bound(2.).unwrap();
+    let moving = path.tick(-4., Duration::from_millis(100)).unwrap();
+    assert!(moving.acceleration < 0.);
+    path.try_set_lower_bound(4.).unwrap();
+    let mut reference = path.clone();
+    let mut braking = false;
+    for _ in 0..3000 {
+        let state = path.state();
+        if state.velocity < 0. && state.position > 4. {
+            for invalid in [
+                f64::NAN,
+                f64::INFINITY,
+                f64::NEG_INFINITY,
+                -1.,
+                state.position.next_up(),
+            ] {
+                assert_eq!(path.try_set_lower_bound(invalid), Err(InvalidLowerBound));
+            }
+            assert_eq!(
+                path.try_set_lower_bound(state.position),
+                Err(InfeasibleLowerBound)
+            );
+            let stop = stopping_position(state, 8., 40.);
+            if state.position - stop > 1e-8 {
+                assert_eq!(
+                    path.try_set_lower_bound(stop.midpoint(state.position)),
+                    Err(InfeasibleLowerBound)
+                );
+            }
+            assert_eq!(path.state(), state);
+            assert_eq!(path.axes(), reference.axes());
+        }
+        let actual = path.tick_with_bisections(-4., step).unwrap();
+        braking |= actual.1.is_some();
+        assert_eq!(actual, reference.tick_with_bisections(-4., step).unwrap());
+    }
+    assert!(braking);
+    assert_eq!(path.state().position, 4.);
+}
+
+/**
+ * A committed brake runs continuously to its anchor even after clearing.
+ * Subsequent travel can pass the previous minimum on the same long tick.
+ */
+#[test]
+fn releasing_a_committed_lower_bound_preserves_derivatives() {
+    let mut path = line(10., 4., 8., 40.);
+    let long = Duration::from_secs(5);
+    path.tick(4., long).unwrap();
+    path.try_set_lower_bound(6.).unwrap();
+    let step = Duration::from_millis(1);
+    assert!((0..2000).any(|_| path.tick_with_bisections(-4., step).unwrap().1.is_some()));
+    let state = path.state();
+    assert!(state.velocity < 0.);
+    path.try_set_lower_bound(5.).unwrap();
+    path.clear_lower_bound();
+    assert_eq!(path.state(), state);
+    assert_eq!(path.tick(-4., long).unwrap().position, 0.);
+    path.try_set_lower_bound(0.).unwrap();
+    assert_eq!(path.tick(4., long).unwrap().position, 10.);
+    path.try_set_lower_bound(10.).unwrap();
+    assert_eq!(path.tick(-4., long).unwrap().position, 10.);
+}
+
+/**
+ * A triangular or saturated analytic stop distinguishes a nearby valid
+ * boundary from a request leaving too little distance at cruise.
+ */
+#[test]
+fn cruise_rejects_an_unsafe_tightening() {
+    use boundless_core::ReactivePathError::InfeasibleLowerBound;
+    for velocity in [0.25, 4.] {
+        let mut path = line(10., 4., 8., 40.);
+        path.tick(4., Duration::from_secs(5)).unwrap();
+        let state = path.tick(-velocity, Duration::from_secs(1)).unwrap();
+        assert_eq!(state.velocity, -velocity);
+        assert_eq!(state.acceleration, 0.);
+        let stop = stopping_position(state, 8., 40.);
+        assert_eq!(
+            path.try_set_lower_bound(stop + 1e-9),
+            Err(InfeasibleLowerBound)
+        );
+        let target = stop - 1e-9;
+        path.try_set_lower_bound(target).unwrap();
+        let held = path.tick(-velocity, Duration::from_secs(3)).unwrap();
+        assert_eq!(
+            (held.position, held.velocity, held.acceleration),
+            (target, 0., 0.)
+        );
+    }
+}

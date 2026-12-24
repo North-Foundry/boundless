@@ -59,6 +59,7 @@ pub struct ReactivePolyline {
     local_ends: Vec<Scalar>,
     runs: Vec<Run>,
     active_run: usize,
+    lower: Option<(usize, Scalar)>,
     tracker: BoundedMotion,
     positions: Vec<Scalar>,
     axes: Vec<OnlineMotionState>,
@@ -132,6 +133,7 @@ impl ReactivePolyline {
             local_ends,
             runs,
             active_run: 0,
+            lower: None,
             tracker,
             positions,
             axes,
@@ -200,6 +202,82 @@ impl ReactivePolyline {
     }
 
     /**
+     * Restrict reverse travel by cumulative distance. Protected junctions
+     * guarantee a stationary entry to any earlier run.
+     */
+    pub fn try_set_lower_bound(&mut self, target: Scalar) -> Result<(), ReactivePathError> {
+        self.set_bound_from(0., target)
+    }
+
+    /**
+     * Resolve knots in the caller's coordinate system before subtracting
+     * a potentially large mixed-path offset. Invert the same segment map
+     * used to publish distance, keeping the run's local length authoritative.
+     */
+    pub(in crate::motion) fn set_bound_from(
+        &mut self,
+        offset: Scalar,
+        target: Scalar,
+    ) -> Result<(), ReactivePathError> {
+        let current = offset + self.state().position;
+        if !(offset..=current).contains(&target) {
+            return Err(ReactivePathError::InvalidLowerBound);
+        }
+        let (run, local) = if target == offset {
+            (0, 0.)
+        } else if target == current {
+            (self.active_run, self.tracker.motion.state().position)
+        } else {
+            let segments = self.trajectory.segments();
+            let index = segments.partition_point(|s| offset + s.cumulative_start() <= target) - 1;
+            let run = self.runs.partition_point(|r| r.first <= index) - 1;
+            let segment = &segments[index];
+            let start = if index == self.runs[run].first {
+                0.
+            } else {
+                self.local_ends[index - 1]
+            };
+            let end = self.local_ends[index];
+            let knot = segment.cumulative_start();
+            let local = if target == offset + knot {
+                start
+            } else {
+                let delta = (target - offset) - knot;
+                let span = segment.cumulative_end() - knot;
+                let mut value = if span == end - start {
+                    start + delta
+                } else {
+                    (delta / span).mul_add(end - start, start)
+                };
+                let publish = |v| offset + self.distance(index, (v - start) / (end - start));
+                if publish(value) < target {
+                    value = value.next_up();
+                }
+                if !(start < value && value < end && publish(value) >= target) {
+                    return Err(OnlineMotionError::NumericalFailure.into());
+                }
+                value
+            };
+            (run, local)
+        };
+        if run == self.active_run {
+            self.tracker.try_set_lower_bound(local)?;
+        } else {
+            self.tracker.clear_lower_bound();
+        }
+        self.lower = Some((run, local));
+        Ok(())
+    }
+
+    /**
+     * Remove the run restriction without moving the active reference.
+     */
+    pub fn clear_lower_bound(&mut self) {
+        self.lower = None;
+        self.tracker.clear_lower_bound();
+    }
+
+    /**
      * Evaluate one tick. Reversal brings derivatives to rest before changing
      * sign. Non-collinear junctions require an anchored rest and are entered
      * on a following tick. Requests beyond either overall endpoint hold. Errors
@@ -215,13 +293,22 @@ impl ReactivePolyline {
         if next.at_end() && run + 1 < self.runs.len() && request > 0. {
             run += 1;
             next = self.enter(run, false)?;
-        } else if next.at_start() && run > 0 && request < 0. {
+        } else if next.at_start()
+            && run > 0
+            && request < 0.
+            && self.lower.is_none_or(|(index, _)| run > index)
+        {
             run -= 1;
             next = self.enter(run, true)?;
+            if let Some((index, lower)) = self.lower
+                && index == run
+            {
+                next.try_set_lower_bound(lower)?;
+            }
         }
         next.advance::<false>(request, dt)?;
         let mut state = next.motion.state();
-        if !(0.0..=self.runs[run].length).contains(&state.position) {
+        if !next.contains_position() {
             return Err(OnlineMotionError::NumericalFailure.into());
         }
         let (segment, progress) = self.locate(run, state);

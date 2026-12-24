@@ -1,6 +1,7 @@
 //! Finite travel for the existing jerk-limited velocity tracker.
 
 use super::{OnlineMotion, OnlineMotionError, Scalar};
+use crate::ReactivePathError;
 use std::time::Duration;
 
 /**
@@ -12,6 +13,7 @@ use std::time::Duration;
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct BoundedMotion {
     pub(crate) motion: OnlineMotion,
+    lower: Scalar,
     end: Scalar,
     braking_to: Option<Scalar>,
 }
@@ -58,9 +60,49 @@ impl BoundedMotion {
     pub(crate) fn new(motion: OnlineMotion, end: Scalar) -> Self {
         Self {
             motion,
+            lower: 0.,
             end,
             braking_to: None,
         }
+    }
+
+    /**
+     * A leg cannot reverse before coming to rest. A committed brake has
+     * an exact destination even when the remaining integral rounds off.
+     * Otherwise certify a retreat with the same integral as advance.
+     */
+    pub(crate) fn try_set_lower_bound(&mut self, lower: Scalar) -> Result<(), ReactivePathError> {
+        if !(0.0..=self.motion.position).contains(&lower) {
+            return Err(ReactivePathError::InvalidLowerBound);
+        }
+        if lower > self.lower {
+            let unsafe_stop = if let Some(destination) = self.braking_to {
+                destination < lower
+            } else if self.motion.state().velocity < 0. {
+                self.motion.clearance(lower, -1.)? < 0.
+            } else {
+                false
+            };
+            if unsafe_stop {
+                return Err(ReactivePathError::InfeasibleLowerBound);
+            }
+        }
+        self.lower = lower;
+        Ok(())
+    }
+
+    /**
+     * Restore the original domain without interrupting an anchored brake.
+     */
+    pub(crate) fn clear_lower_bound(&mut self) {
+        self.lower = 0.;
+    }
+
+    /**
+     * Check the complete local domain before publishing a candidate step.
+     */
+    pub(crate) fn contains_position(&self) -> bool {
+        (self.lower..=self.end).contains(&self.motion.position)
     }
 
     /** Report whether the current reference is exactly at rest on its upper bound. */
@@ -70,7 +112,7 @@ impl BoundedMotion {
             && self.motion.acceleration == 0.
     }
 
-    /** Report whether the current reference is exactly at rest on its lower bound. */
+    /** Report whether the current reference is at rest at the permanent start of the run. */
     pub(crate) fn at_start(&self) -> bool {
         self.motion.position == 0.
             && self.motion.release_velocity == 0.
@@ -123,7 +165,7 @@ impl BoundedMotion {
             }
         }
         let direction = target.signum();
-        let end = if target > 0. { self.end } else { 0. };
+        let end = if target > 0. { self.end } else { self.lower };
         if self.motion.position == end
             && self.motion.acceleration == 0.
             && self.motion.release_velocity == 0.

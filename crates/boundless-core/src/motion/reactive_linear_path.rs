@@ -15,6 +15,12 @@ pub use polyline::ReactivePolyline;
 /// A rejected line, set of derivative limits or velocity evaluation.
 #[derive(Clone, Debug, Error, PartialEq)]
 pub enum ReactivePathError {
+    /// A temporary floor must be finite and between zero and current travel.
+    #[error("lower bound outside the traversed distance")]
+    InvalidLowerBound,
+    /// The present retreat cannot brake to rest within the new domain.
+    #[error("insufficient stopping distance for the lower bound")]
+    InfeasibleLowerBound,
     #[error(transparent)]
     Metric(#[from] MetricError),
     #[error(transparent)]
@@ -124,6 +130,21 @@ impl ReactiveLinearPath {
     }
 
     /**
+     * Restrict reverse travel to a distance from the original start.
+     * Reject invalid or unreachable bounds without changing the prior one.
+     */
+    pub fn try_set_lower_bound(&mut self, target: Scalar) -> Result<(), ReactivePathError> {
+        self.tracker.try_set_lower_bound(target)
+    }
+
+    /**
+     * Reopen travel to the original start, preserving continuous braking.
+     */
+    pub fn clear_lower_bound(&mut self) {
+        self.tracker.clear_lower_bound();
+    }
+
+    /**
      * Hold one finite request for a positive duration. Reversal first
      * brings both derivatives to zero. At an endpoint, outward requests
      * hold and an inward request can depart. Errors preserve all public
@@ -160,7 +181,7 @@ impl ReactiveLinearPath {
         let mut next = self.tracker;
         let work = next.advance::<OBSERVE>(request, dt)?;
         let state = next.motion.state();
-        if !(0.0..=self.length.value()).contains(&state.position) {
+        if !next.contains_position() {
             return Err(OnlineMotionError::NumericalFailure.into());
         }
         self.path
