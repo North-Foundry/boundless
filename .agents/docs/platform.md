@@ -435,11 +435,33 @@ budget. Values are illustrative and use the same path units as the tracker.
 
 ```rust
 periodic: Some(PeriodicRetractionConfig {
+    destination: RetractionDestination::Distance(2.0),
+    infeasible: InfeasibleRetractionPolicy::Fault,
     interval: Duration::from_secs(2),
     dwell: Duration::from_millis(100),
     return_velocity: 2.0,
 }),
 ```
+
+Choose `RetractionDestination::Origin` for the original full periodic return.
+`Distance(d)` requires a finite, strictly positive scalar distance in path units.
+At expiry, capture the generated scalar position s once. The nominal floor is
+max(0, s − d). The trigger precedes further forward braking travel, so the
+retreat from the peak can be longer than d. Reaching zero because d covers
+the current progress is an ordinary geometric return.
+
+The same mapped tracker checks the [stopping reserve](mathematics.md#temporary-lower-travel-bound).
+Only `InfeasibleLowerBound` consults the configured policy. `Fault` enters
+controlled stopping with `RETRACTION_INFEASIBLE`. `ReturnToOrigin` retains
+the unrestricted domain and selects zero. Invalid geometry and numerical
+failure always fault. A displacement lost to rounding cannot complete a
+retreat. No failure discards the valid reference generated on the trigger tick.
+
+`TraversalStatus.retraction` retains the most recent accepted trigger, nominal
+target, effective target, fallback flag and dwell completion until replacement
+or attempt reset. The effective coordinate records the published stationary
+value on arrival, including conservative rounding. A rejected trigger has no
+new accepted destination. Read the execution fault separately.
 
 With `None`, both extra counters remain zero. A positive interval and finite
 positive speed are required. Setup rejects durations whose ceiling in whole
@@ -457,17 +479,20 @@ retains its saturating arithmetic.
    `PeriodicReturning` follows the same path in reverse with protected
    joins and bounded braking. The external channel must stay valid through
    return, settlement and dwell, even though its direction is ignored.
-3. At scalar zero with zero velocity and acceleration, `Settling` holds
+3. At the selected local lower bound with zero velocity and acceleration,
+   `Settling` holds
    zero demand. If evaluation H prepares this reference, H+1 is the first
    exchange that can confirm it. The usual drive tolerances, ownership
    mask in composites and two-second timeout apply. A delayed response
    consumes neither reactive time nor dwell.
 4. Confirmation at exchange C permits the first dwell evaluation at C.
    For D whole dwell ticks, C through C+D−1 prepare stationary references.
-   At C+D, fresh input resumes control from home and the resulting command
+   At C+D, after validating fresh input, remove the bound and resume from
+   the held reference. Either direction is available. The resulting command
    is sent at C+D+1. With zero dwell this evaluation occurs at C. The first
    successful resumed step clears the temporary timers and charges one new
-   reactive period. Total reactive time is preserved.
+   reactive period. Total reactive time is preserved. The final programmed
+   return always reaches the permanent origin before completing an attempt.
 
 Pause freezes all three counters, including during braking. Manual resume
 continues the interrupted phase. Stop and fault inhibit further progression.

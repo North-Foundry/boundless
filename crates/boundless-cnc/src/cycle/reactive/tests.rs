@@ -12,6 +12,8 @@ mod geometric;
 mod geometric_mapping;
 mod geometric_stress;
 mod motion;
+mod partial;
+mod partial_lifecycle;
 mod path;
 mod periodic;
 mod periodic_lifecycle;

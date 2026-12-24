@@ -1,16 +1,39 @@
 //! Single-use timed traversal of an already mapped, reversible path.
 
 use super::{
-    Reactive, ReactivePath,
+    Generator, Reactive, ReactivePath,
     control::{Authority, Scale, required_input},
     path::MappedPath,
 };
 use crate::{CycleContext, Error};
-use boundless_runtime::OnlineMotionState;
+use boundless_runtime::ReactivePathError;
 use std::time::Duration;
 
 #[derive(Clone, Copy, Debug)]
+pub(crate) enum RetractionDestination {
+    Origin,
+    Distance(f64),
+}
+
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum InfeasibleRetractionPolicy {
+    Fault,
+    ReturnToOrigin,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct RetractionStatus {
+    pub trigger: f64,
+    pub nominal: f64,
+    pub effective: f64,
+    pub fallback: bool,
+    pub dwell_complete: bool,
+}
+
+#[derive(Clone, Copy, Debug)]
 pub(crate) struct PeriodicRetractionConfig {
+    pub destination: RetractionDestination,
+    pub infeasible: InfeasibleRetractionPolicy,
     pub interval: Duration,
     pub dwell: Duration,
     pub return_velocity: f64,
@@ -49,8 +72,9 @@ pub(crate) enum TraversalOutcome {
  * Phase describes the generated reference. CNC state separately confirms
  * feedback settlement and reports interruptions or faults.
  */
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub(crate) struct TraversalStatus {
+    pub retraction: Option<RetractionStatus>,
     pub phase: TraversalPhase,
     pub outcome: Option<TraversalOutcome>,
     pub elapsed: Duration,
@@ -70,6 +94,57 @@ pub(crate) struct TimedTraversal<'a> {
 
 impl PeriodicRetractionConfig {
     /**
+     * Measure once from the last reactive reference, before any braking.
+     * Reject a positive displacement lost to rounding at this scale.
+     */
+    pub(crate) fn target(&self, trigger: f64) -> Result<f64, &'static str> {
+        match self.destination {
+            RetractionDestination::Origin => Ok(0.),
+            RetractionDestination::Distance(distance) if distance >= trigger => Ok(0.),
+            RetractionDestination::Distance(distance) => {
+                let target = trigger - distance;
+                if target > 0. && target < trigger {
+                    Ok(target)
+                } else {
+                    Err("RETRACTION_NUMERICAL")
+                }
+            }
+        }
+    }
+
+    /**
+     * Only an infeasible stop can opt into a full return. The tracker
+     * remains unrestricted on rejection, including in the fault branch.
+     */
+    fn start(
+        &self,
+        motion: &mut MappedPath,
+        trigger: f64,
+    ) -> Result<RetractionStatus, &'static str> {
+        let nominal = self.target(trigger)?;
+        let fallback = if nominal == 0. {
+            false
+        } else {
+            match motion.try_set_lower_bound(nominal) {
+                Ok(()) => false,
+                Err(ReactivePathError::InfeasibleLowerBound) => match self.infeasible {
+                    InfeasibleRetractionPolicy::Fault => return Err("RETRACTION_INFEASIBLE"),
+                    InfeasibleRetractionPolicy::ReturnToOrigin => true,
+                },
+                Err(ReactivePathError::InvalidLowerBound) => return Err("RETRACTION_INVALID"),
+                Err(_) => return Err("RETRACTION_NUMERICAL"),
+            }
+        };
+        Ok(RetractionStatus {
+            trigger,
+            nominal,
+            effective: if fallback { 0. } else { nominal },
+            fallback,
+            dwell_complete: false,
+        })
+    }
+
+    /**
      * Charge one successful reactive step and test the temporary deadline.
      */
     pub(crate) fn due(&self, elapsed: &mut Duration, period: Duration) -> bool {
@@ -83,7 +158,8 @@ impl PeriodicRetractionConfig {
      */
     fn validate(self, period: Duration) -> Result<(), Error> {
         let tick = period.as_nanos();
-        if tick == 0
+        if matches!(self.destination, RetractionDestination::Distance(d) if !d.is_finite() || d <= 0.)
+            || tick == 0
             || self.interval.is_zero()
             || !self.return_velocity.is_finite()
             || self.return_velocity <= 0.
@@ -156,7 +232,7 @@ pub(crate) fn charge(elapsed: Duration, period: Duration) -> Duration {
     elapsed.saturating_add(period)
 }
 
-impl Authority for TimedTraversal<'_> {
+impl Authority<MappedPath> for TimedTraversal<'_> {
     type Start = ();
     const SINGLE_RUN: bool = true;
 
@@ -180,7 +256,12 @@ impl Authority for TimedTraversal<'_> {
      * Even during programmed return the channel must remain healthy.
      * No demand can redirect a returning tracker.
      */
-    fn request(&mut self, context: CycleContext<'_>, _: f64) -> Result<f64, &'static str> {
+    fn request(
+        &mut self,
+        motion: &mut MappedPath,
+        context: CycleContext<'_>,
+        _: f64,
+    ) -> Result<f64, &'static str> {
         let external = self.external(context.inputs)?;
         match self.status.phase {
             TraversalPhase::Reactive => Ok(external),
@@ -192,6 +273,11 @@ impl Authority for TimedTraversal<'_> {
                 if self.status.dwell_elapsed < self.periodic.ok_or("TRAVERSAL_STATE")?.dwell {
                     return Ok(0.);
                 }
+                let retraction = self.status.retraction.as_mut().ok_or("TRAVERSAL_STATE")?;
+                if retraction.effective > 0. {
+                    motion.clear_lower_bound();
+                }
+                retraction.dwell_complete = true;
                 self.status.periodic_elapsed = Duration::ZERO;
                 self.status.dwell_elapsed = Duration::ZERO;
                 self.status.phase = TraversalPhase::Reactive;
@@ -207,12 +293,13 @@ impl Authority for TimedTraversal<'_> {
      * reference before expiry, even on the last permitted period. The last
      * command must still be exchanged before execution can settle.
      */
-    fn advanced(&mut self, state: OnlineMotionState, period: Duration) {
+    fn advanced(&mut self, motion: &mut MappedPath, period: Duration) -> Result<(), &'static str> {
+        let state = motion.state();
         let at_rest = state.velocity == 0. && state.acceleration == 0.;
         let status = &mut self.status;
         if status.phase == TraversalPhase::Dwell {
             status.dwell_elapsed = charge(status.dwell_elapsed, period);
-            return;
+            return Ok(());
         }
         if status.phase == TraversalPhase::Reactive {
             status.elapsed = charge(status.elapsed, period);
@@ -225,36 +312,47 @@ impl Authority for TimedTraversal<'_> {
             } else if status.elapsed >= self.limit {
                 status.outcome = Some(TraversalOutcome::TimedOut);
             } else if !due {
-                return;
+                return Ok(());
             }
             status.phase = if status.outcome.is_some() {
                 TraversalPhase::Returning
             } else {
+                let policy = self.periodic.ok_or("TRAVERSAL_STATE")?;
+                status.retraction = Some(policy.start(motion, state.position)?);
                 TraversalPhase::PeriodicReturning
             };
         }
         // A resume probe has no new validated input or exchanged reference.
-        if !period.is_zero() && at_rest && state.position == 0. {
+        if !period.is_zero() && at_rest && motion.at_lower_bound() {
             status.phase = match status.phase {
                 TraversalPhase::Returning => TraversalPhase::Completed,
-                TraversalPhase::PeriodicReturning => TraversalPhase::Settling,
+                TraversalPhase::PeriodicReturning => {
+                    let retraction = status.retraction.as_mut().ok_or("TRAVERSAL_STATE")?;
+                    // A local floor can round up when projected onto the global path.
+                    if retraction.effective > 0. && state.position >= retraction.trigger {
+                        return Err("RETRACTION_NUMERICAL");
+                    }
+                    retraction.effective = state.position;
+                    TraversalPhase::Settling
+                }
                 other => other,
             };
         }
+        Ok(())
     }
 
     /**
-     * Wait for the worker to exchange and confirm the stationary origin.
+     * Wait for the worker to exchange and confirm the stationary reference.
      */
-    fn awaiting_origin(&self) -> bool {
+    fn awaiting_reference(&self) -> bool {
         self.status.phase == TraversalPhase::Settling
     }
 
     /**
-     * Start holding at the confirmed origin. The next valid request can
+     * Start holding at the confirmed reference. The next valid request can
      * immediately resume for zero dwell, using that exchange's input.
      */
-    fn confirm_origin(&mut self) {
+    fn confirm_reference(&mut self) {
         self.status.phase = TraversalPhase::Dwell;
     }
 
@@ -289,7 +387,6 @@ impl Reactive<MappedPath, TimedTraversal<'_>> {
      * Keep the tracker and its command batch intact.
      */
     pub(super) fn begin_sequence_attempt(&mut self, composed: bool) -> bool {
-        use super::Generator;
         use crate::Execution;
         let state = self.motion.state();
         let fresh =

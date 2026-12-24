@@ -164,7 +164,7 @@ impl<G> Reactive<G> {
      * A suspended stream cannot supply a retained resume target.
      */
     pub(crate) fn close_stream(&mut self) {
-        self.input.suspend(&mut self.target);
+        <VelocityInput as Authority<G>>::suspend(&mut self.input, &mut self.target);
     }
 
     /**
@@ -258,7 +258,7 @@ impl<G: Generator, I> Reactive<G, I> {
     }
 }
 
-impl<G: Generator, I: Authority> MotionSource for Reactive<G, I> {
+impl<G: Generator, I: Authority<G>> MotionSource for Reactive<G, I> {
     /**
      * The generator retains its selected machine slots, even at rest.
      */
@@ -286,7 +286,7 @@ impl<G: Generator, I: Authority> MotionSource for Reactive<G, I> {
         }
         let target = match context.state {
             Execution::Running => {
-                match self.input.request(context, self.target) {
+                match self.input.request(&mut self.motion, context, self.target) {
                     Ok(value) => self.target = value,
                     Err(code) => {
                         self.fault = Some(code);
@@ -305,14 +305,22 @@ impl<G: Generator, I: Authority> MotionSource for Reactive<G, I> {
         {
             return MotionOutput::Fault(code);
         }
-        if I::SINGLE_RUN && context.state == Execution::Running && self.fault.is_none() {
-            self.input.advanced(self.motion.state(), context.period);
+        if I::SINGLE_RUN
+            && context.state == Execution::Running
+            && self.fault.is_none()
+            && let Err(code) = self.input.advanced(&mut self.motion, context.period)
+        {
+            // The trigger tick already produced a valid reference. Exchange it
+            // once, then brake through the usual controlled-stop lifecycle.
+            self.fault = Some(code);
+            self.state = Execution::Stopping;
+            self.target = 0.;
         }
         MotionOutput::Command(&self.commands[..count])
     }
 }
 
-impl<G: Generator, I: Authority> MotionExecution for Reactive<G, I> {
+impl<G: Generator, I: Authority<G>> MotionExecution for Reactive<G, I> {
     type Start = I::Start;
 
     /**
@@ -373,8 +381,12 @@ impl<G: Generator, I: Authority> MotionExecution for Reactive<G, I> {
             }
             Action::Pause if self.state == Execution::Running => self.state = Execution::Pausing,
             Action::Resume if self.state == Execution::Paused => {
-                if I::SINGLE_RUN {
-                    self.input.advanced(self.motion.state(), Duration::ZERO);
+                if I::SINGLE_RUN
+                    && let Err(code) = self.input.advanced(&mut self.motion, Duration::ZERO)
+                {
+                    self.fault = Some(code);
+                    self.state = Execution::Stopping;
+                    return;
                 }
                 self.state = Execution::Running;
             }
@@ -405,7 +417,7 @@ impl<G: Generator, I: Authority> MotionExecution for Reactive<G, I> {
      */
     fn settle(&mut self, sample: &Sample, count: usize, seconds: f64) {
         let completing = self.state == Execution::Running && self.input.complete();
-        let temporary = self.state == Execution::Running && self.input.awaiting_origin();
+        let temporary = self.state == Execution::Running && self.input.awaiting_reference();
         if !temporary
             && !completing
             && !matches!(self.state, Execution::Pausing | Execution::Stopping)
@@ -432,7 +444,7 @@ impl<G: Generator, I: Authority> MotionExecution for Reactive<G, I> {
         self.state = if self.fault.is_some() {
             Execution::Faulted
         } else if temporary {
-            self.input.confirm_origin();
+            self.input.confirm_reference();
             Execution::Running
         } else if completing {
             Execution::Completed

@@ -5,8 +5,8 @@ use crate::{
     cycle::{
         Action, MotionExecution,
         reactive::traversal::{
-            PeriodicRetractionConfig, TimedTraversalConfig, TraversalOutcome, TraversalPhase,
-            TraversalStatus,
+            InfeasibleRetractionPolicy, PeriodicRetractionConfig, RetractionDestination,
+            TimedTraversalConfig, TraversalOutcome, TraversalPhase, TraversalStatus,
         },
     },
     external_control_workload::{initial, run, signal},
@@ -35,6 +35,8 @@ fn config() -> TimedTraversalConfig {
         max_retract_velocity: 0.75,
         return_velocity: 1.,
         periodic: Some(PeriodicRetractionConfig {
+            destination: RetractionDestination::Origin,
+            infeasible: InfeasibleRetractionPolicy::Fault,
             interval: Duration::from_millis(60),
             dwell: Duration::from_millis(20),
             return_velocity: 1.,

@@ -1,7 +1,7 @@
 //! Statically selected velocity authority for a reactive source.
 
 use crate::{CycleContext, Error};
-use boundless_runtime::OnlineMotionState;
+
 use std::time::Duration;
 
 /**
@@ -62,7 +62,7 @@ pub(crate) enum VelocityInput {
 /**
  * Start payload and per-tick velocity belong to the same authority.
  */
-pub(crate) trait Authority {
+pub(crate) trait Authority<G> {
     type Start;
 
     /**
@@ -74,7 +74,9 @@ pub(crate) trait Authority {
      * Observe the generated reference after an authorized step. Zero elapsed
      * time reconciles an endpoint reached while braking for Pause.
      */
-    fn advanced(&mut self, _state: OnlineMotionState, _elapsed: Duration) {}
+    fn advanced(&mut self, _motion: &mut G, _elapsed: Duration) -> Result<(), &'static str> {
+        Ok(())
+    }
 
     /**
      * Signal that the final command is ready for feedback settlement.
@@ -86,14 +88,14 @@ pub(crate) trait Authority {
     /**
      * A nonterminal reference can also need confirmation from the drives.
      */
-    fn awaiting_origin(&self) -> bool {
+    fn awaiting_reference(&self) -> bool {
         false
     }
 
     /**
-     * Acknowledge the exchanged origin without ending the active run.
+     * Acknowledge the exchanged reference without ending the active run.
      */
-    fn confirm_origin(&mut self) {}
+    fn confirm_reference(&mut self) {}
 
     /**
      * Supply the initial command before the first running evaluation.
@@ -102,7 +104,12 @@ pub(crate) trait Authority {
     /**
      * Return a finite velocity or a fault requiring controlled braking.
      */
-    fn request(&mut self, context: CycleContext<'_>, previous: f64) -> Result<f64, &'static str>;
+    fn request(
+        &mut self,
+        _motion: &mut G,
+        context: CycleContext<'_>,
+        previous: f64,
+    ) -> Result<f64, &'static str>;
     /**
      * Open any external stream on activation and resume.
      */
@@ -113,7 +120,7 @@ pub(crate) trait Authority {
     fn suspend(&mut self, target: &mut f64);
 }
 
-impl Authority for VelocityInput {
+impl<G> Authority<G> for VelocityInput {
     type Start = f64;
     /**
      * Ordinary commands supply their own signed target.
@@ -127,6 +134,7 @@ impl Authority for VelocityInput {
      */
     fn request(
         &mut self,
+        _motion: &mut G,
         context: CycleContext<'_>,
         mut previous: f64,
     ) -> Result<f64, &'static str> {
@@ -171,7 +179,7 @@ pub(crate) struct Cyclic<F> {
     pub(super) update: F,
 }
 
-impl<F: FnMut(f64, CycleContext<'_>) -> Result<f64, &'static str>> Authority for Cyclic<F> {
+impl<G, F: FnMut(f64, CycleContext<'_>) -> Result<f64, &'static str>> Authority<G> for Cyclic<F> {
     type Start = ();
     /**
      * Activation carries no velocity. The first evaluation reads fresh input.
@@ -183,7 +191,12 @@ impl<F: FnMut(f64, CycleContext<'_>) -> Result<f64, &'static str>> Authority for
     /**
      * The bus owner already clears stale snapshots before evaluation.
      */
-    fn request(&mut self, context: CycleContext<'_>, _: f64) -> Result<f64, &'static str> {
+    fn request(
+        &mut self,
+        _motion: &mut G,
+        context: CycleContext<'_>,
+        _: f64,
+    ) -> Result<f64, &'static str> {
         let value = required_input(context.inputs, self.channel)?;
         let target = (self.update)(value, context)?;
         if !target.is_finite() {

@@ -9,8 +9,8 @@ use crate::{
             Reactive,
             sequence::{ReactiveTraversalSequence, SequenceStatus},
             traversal::{
-                PeriodicRetractionConfig, TimedTraversalConfig, TraversalOutcome, TraversalPhase,
-                TraversalStatus,
+                InfeasibleRetractionPolicy, PeriodicRetractionConfig, RetractionDestination,
+                TimedTraversalConfig, TraversalOutcome, TraversalPhase, TraversalStatus,
             },
         },
     },
@@ -35,6 +35,8 @@ fn config(interval_micros: u64, duration_millis: u64) -> TimedTraversalConfig {
         max_retract_velocity: 1.8,
         return_velocity: 1.7,
         periodic: Some(PeriodicRetractionConfig {
+            destination: RetractionDestination::Origin,
+            infeasible: InfeasibleRetractionPolicy::Fault,
             interval: Duration::from_micros(interval_micros),
             dwell: Duration::from_micros(43_500),
             return_velocity: 1.6,

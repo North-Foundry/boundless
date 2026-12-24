@@ -181,7 +181,13 @@ checks. See [timing and lifecycle](platform.md#timed-reactive-traversal).
 
 An optional policy on each timed traversal borrows the same tracker, axis
 ownership and result slot throughout a temporary return. The authority
-selects a negative request, then zero while waiting at the origin. The
+captures the scalar trigger once and selects either home or an internal
+distance on the same path. The typed authority receives the mapped generator
+at request and post-step time. It installs the lower bound on expiry and
+removes it after dwell, before applying fresh external demand. The core
+owns dynamic feasibility and local stop detection. Only an explicitly
+configured infeasible-stop fallback selects home. The authority commands
+negative speed during return and zero while awaiting confirmation. The
 existing reactive settlement gate acknowledges that reference after the
 hardware exchange. Its temporary acknowledgement leaves execution Running.
 Only the final return can complete the child and rotate the sequence.

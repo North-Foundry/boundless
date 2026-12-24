@@ -13,8 +13,8 @@ use crate::{
         reactive::{
             sequence::{ReactiveTraversalSequence, SequenceStatus},
             traversal::{
-                PeriodicRetractionConfig, TimedTraversalConfig, TraversalOutcome, TraversalPhase,
-                TraversalStatus,
+                InfeasibleRetractionPolicy, PeriodicRetractionConfig, RetractionDestination,
+                TimedTraversalConfig, TraversalOutcome, TraversalPhase, TraversalStatus,
             },
         },
     },
@@ -34,6 +34,8 @@ fn config(interval: Duration, dwell: Duration, budget: Duration) -> TimedTravers
         max_retract_velocity: 1.5,
         return_velocity: 2.5,
         periodic: Some(PeriodicRetractionConfig {
+            destination: RetractionDestination::Origin,
+            infeasible: InfeasibleRetractionPolicy::Fault,
             interval,
             dwell,
             return_velocity: 2.,
@@ -207,23 +209,30 @@ fn periodic_deadline_loses_to_end_and_timeout() {
         (end, end + 1, TraversalOutcome::ReachedEnd),
         (75, 75, TraversalOutcome::TimedOut),
     ] {
-        let settings = config(period * tick, Duration::from_secs(60), period * budget);
-        let mut status = TraversalStatus::default();
-        let run = run_with_inputs(
-            configuration(),
-            5000,
-            |sample| {
-                super::geometric::source(sample)
-                    .with_timed_traversal(settings, &mut status)
-                    .unwrap()
-            },
-            |tick, _, _| Ok((tick == 1).then_some(Action::Start(()))),
-            |tick| signal(tick, 1.),
-        );
-        assert_eq!(run.outcome, Ok(()));
-        assert_eq!(status.phase, TraversalPhase::Completed);
-        assert_eq!(status.elapsed, period * tick);
-        assert_eq!(status.outcome, Some(outcome));
+        for destination in [
+            RetractionDestination::Origin,
+            RetractionDestination::Distance(f64::MIN_POSITIVE),
+        ] {
+            let mut settings = config(period * tick, Duration::from_secs(60), period * budget);
+            settings.periodic.as_mut().unwrap().destination = destination;
+            let mut status = TraversalStatus::default();
+            let run = run_with_inputs(
+                configuration(),
+                5000,
+                |sample| {
+                    super::geometric::source(sample)
+                        .with_timed_traversal(settings, &mut status)
+                        .unwrap()
+                },
+                |tick, _, _| Ok((tick == 1).then_some(Action::Start(()))),
+                |tick| signal(tick, 1.),
+            );
+            assert_eq!(run.outcome, Ok(()));
+            assert_eq!(status.phase, TraversalPhase::Completed);
+            assert_eq!(status.elapsed, period * tick);
+            assert_eq!(status.outcome, Some(outcome));
+            assert!(status.retraction.is_none());
+        }
     }
 }
 

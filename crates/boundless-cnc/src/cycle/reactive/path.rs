@@ -6,7 +6,8 @@ use crate::{
 };
 use boundless_runtime::{
     AxisKinematicLimits, CircularArc, LinearPath, OnlineMotionState, PathElement,
-    ReactiveCircularPath, ReactiveGeometricPath, ReactiveLinearPath, ReactivePolyline,
+    ReactiveCircularPath, ReactiveGeometricPath, ReactiveLinearPath, ReactivePathError,
+    ReactivePolyline,
 };
 use std::time::Duration;
 
@@ -226,6 +227,38 @@ impl ReactivePath {
             _ if reference.position == 0. => PathStatus::Initial,
             _ if reference.position == self.motion.length => PathStatus::Final,
             _ => PathStatus::Interior,
+        }
+    }
+}
+
+impl MappedPath {
+    /** Restrict travel on the original prepared geometry. */
+    pub(super) fn try_set_lower_bound(&mut self, target: f64) -> Result<(), ReactivePathError> {
+        match &mut self.tracker {
+            Tracker::Line(path) => path.try_set_lower_bound(target),
+            Tracker::Polyline(path) => path.try_set_lower_bound(target),
+            Tracker::Arc(path) => path.try_set_lower_bound(target),
+            Tracker::Mixed(path) => path.try_set_lower_bound(target),
+        }
+    }
+
+    /** Restore unrestricted reverse travel without resetting the tracker. */
+    pub(super) fn clear_lower_bound(&mut self) {
+        match &mut self.tracker {
+            Tracker::Line(path) => path.clear_lower_bound(),
+            Tracker::Polyline(path) => path.clear_lower_bound(),
+            Tracker::Arc(path) => path.clear_lower_bound(),
+            Tracker::Mixed(path) => path.clear_lower_bound(),
+        }
+    }
+
+    /** Require the correct local run and a stationary scalar reference. */
+    pub(super) fn at_lower_bound(&self) -> bool {
+        match &self.tracker {
+            Tracker::Line(path) => path.at_lower_bound(),
+            Tracker::Polyline(path) => path.at_lower_bound(),
+            Tracker::Arc(path) => path.at_lower_bound(),
+            Tracker::Mixed(path) => path.at_lower_bound(),
         }
     }
 }

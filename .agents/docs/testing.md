@@ -381,6 +381,15 @@ counts at least one million simulated worker exchanges, verifies geometric
 and dynamic bounds and uses the existing cyclic allocation guard. Run the
 timed and sequence suites as regressions with the policy disabled.
 
+Run `cargo test --release --locked -p boundless-cnc --lib partial -- --include-ignored`
+for partial returns. The simulated owner exercises all mapped geometries,
+protected joins, active reverse demand, unreachable and unrepresentable
+targets, delayed and missing confirmation, dwell, interruption, re-entry,
+sequence counters and composition. The million-exchange case includes
+reversal, fallback, fault, pause and stop with the same allocation guard.
+In the core, check local arrival across offset rounding and block changes
+with `cargo test --locked -p boundless-core --test reactive_bound_geometry`.
+
 ## Timed traversal
 
 Run `cargo test --locked -p boundless-cnc --lib timed` and
