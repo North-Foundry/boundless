@@ -1,5 +1,6 @@
 //! Compare cyclic feedback control with externally requested geometric motion.
 
+mod external;
 
 use super::{INITIAL, limits, run_execution, run_with_inputs};
 use crate::{
@@ -16,6 +17,7 @@ pub(super) enum Geometry {
     Line,
     Polyline,
     Arc,
+    Circle,
     Mixed,
 }
 
@@ -75,6 +77,14 @@ pub(super) fn source(sample: &Sample, geometry: Geometry) -> ReactivePath {
         Geometry::Arc => ReactivePath::on_arc(
             &axes,
             CircularArc::new(point(-23., 11.), [0, 1], 3., 0., 2. * FRAC_PI_2).unwrap(),
+            &bounds,
+            period,
+            sample,
+            approve,
+        ),
+        Geometry::Circle => ReactivePath::on_arc(
+            &axes,
+            CircularArc::new(point(-23., 11.), [0, 1], 3., 0., std::f64::consts::TAU).unwrap(),
             &bounds,
             period,
             sample,

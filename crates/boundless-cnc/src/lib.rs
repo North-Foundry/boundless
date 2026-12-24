@@ -86,3 +86,7 @@ pub mod reactive_geometric_path_workload;
 #[doc(hidden)]
 #[path = "../benches/performance/cyclic_control/workload.rs"]
 pub mod cyclic_control_workload;
+
+#[doc(hidden)]
+#[path = "../benches/performance/external_control/workload.rs"]
+pub mod external_control_workload;

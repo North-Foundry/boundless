@@ -147,6 +147,16 @@ An optional statically bound closure uses the current exchange during
 references. The worker, HAL, composite coordinator and mathematical trackers
 retain their existing contracts. See [cyclic control](platform.md#cyclic-reactive-control).
 
+### Simulated external motion requests
+
+The external device owns the decision to advance, hold or retract. The
+[simulation fixture](../../crates/boundless-cnc/benches/performance/external_control/workload.rs)
+supplies a signed fraction on numeric channel zero during each exchange.
+The shared `control::Scale` maps that fraction to a velocity via the existing cyclic
+authority. The simulator lives in CNC tests and benchmark support.
+The HAL retains its generic input image and the kernel retains all
+geometric and dynamic decisions. See [normalized input](platform.md#normalized-external-demand).
+
 ### Controller replies at actor exit
 
 The actor owns the sole sender of a lifetime channel. Synchronous request

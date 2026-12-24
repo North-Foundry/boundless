@@ -323,6 +323,35 @@ mathematical failure instead terminates the worker before another batch
 is sent. The direct process binding retains its separate zero-on-loss
 behavior. Simulated checks do not certify physical machine safety.
 
+## Normalized external demand
+
+The simulated device supplies a dimensionless demand in the closed interval
+[-1, 1]. Set up two finite nonnegative full-scale magnitudes in path units
+per second. The fixture uses the existing internal cyclic interface.
+
+```rust
+let scale = Scale::new(2., 1.5)?;
+let controlled = path.with_control(0, move |value, _| scale.velocity(value))?;
+```
+
+Send `Action::Start(())` once to authorize execution. A half-scale positive
+request here gives +1 mm/s. A half-scale negative request gives -0.75 mm/s.
+Zero requests controlled braking. A zero scale disables its direction.
+Out-of-range demands, nonfinite values, absent channels and stale images
+latch `INVALID_INPUT` and initiate controlled braking without reusing the
+last demand. Subsequent samples cannot clear the fault. The ordinary
+velocity stream and direct physical velocity input retain their existing
+contracts. A normalized request has no lifecycle or ownership authority.
+
+The mirror bus returns commanded positions and velocities as feedback
+for that exchange. Acquisition and application occur on N. The generator
+prepares the command transmitted on N + 1. If two targets initially require
+the same jerk, the first visibly different command may come later. This
+is distinct from the first opposite velocity and from the time to settle
+at the new speed. Physical sampling, network delays, drive response,
+following error and mechanical inertia are outside this model. A reversal
+or a controlled stop is not a certified emergency function.
+
 ## Streaming velocity input
 
 After an acknowledged start or resume, call

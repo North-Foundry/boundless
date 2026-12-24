@@ -49,3 +49,8 @@ harness = false
 name = "cyclic_control"
 path = "benches/performance/cyclic_control/cyclic_control.rs"
 harness = false
+
+[[bench]]
+name = "external_control"
+path = "benches/performance/external_control/external_control.rs"
+harness = false

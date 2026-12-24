@@ -370,6 +370,41 @@ The adaptive trial duration includes setup and shutdown. Allocator checks
 use a separate fixed window. Maximum elapsed times include preemption and
 cannot certify deadlines. Dirty measurements are diagnostic only.
 
+## External control and reversal
+
+Run `cargo run --release --locked -p boundless-benchmark -- run --crate boundless-cnc --benchmark external_control --worktree`.
+The [workload](../../crates/boundless-cnc/benches/performance/external_control/external_control.blb)
+separates three modes.
+
+- Latency measures isolated image handling and scaling in batches,
+  plus the worker from wake through preparation on ticks 2 to 520.
+  A separate preflight identifies the sign request inside the arc,
+  a braking tick and the first strictly opposite velocity. Repeat with
+  independent Z. Adaptive error on whole trials includes setup and
+  teardown. It does not certify individual phase distributions or WCET.
+- Allocations use fixed independent passes over the same worker window
+  and the isolated operations. Diagnostic traces are excluded from timing.
+- Workload records deterministic reference motion with a preallocated
+  untimed trace. The law records the exchange, velocity request and ideal
+  drive feedback. Offline replay verifies every outgoing axis reference
+  against the core and uses global scalar state for all distances.
+  A second replay holds the previous demand to find the first distinct
+  preparation. The corresponding transmission is one exchange later.
+
+The twelve cases include rest, cruise, both acceleration signs, immediate
+return, a protected join, an endpoint, a circular interior and different
+sampling periods and limits. Linear tracking uses the smaller acceleration
+and deceleration magnitude. Times start at acquisition. Exact sampled zero
+has equal lower and upper times. Otherwise consecutive samples bracket
+the crossing. Strict sign uses the floating-point velocity without a dead
+band. Residual is the greatest sampled displacement in the old direction
+through the first opposite sample. Travel sums absolute scalar increments
+through that sample. These exclude unobserved between-sample extrema.
+Acquisition and application share the same starting position. A missing
+target time is reported by an attainment flag and checked against a
+stationary return endpoint. No case defines a universal machine limit.
+Dirty worktree reports remain diagnostic only.
+
 ## CNC cyclic reactive control
 
 Run `cargo run --release --locked -p boundless-benchmark -- run --crate boundless-cnc --benchmark cyclic_control --worktree`.

@@ -354,6 +354,21 @@ turns, endpoint holds, coordinated pause and resume, stop, and the shared
 allocator counters. Setup, trace reclamation and disconnecting the caller
 are excluded. Invalid targets on either child have a separate fault test.
 
+## Normalized external demand and reversal
+
+Run `cargo test --locked -p boundless-cnc --lib external` and
+`cargo test --release --locked -p boundless-cnc --lib million_external_geometric_worker_exchanges -- --ignored`.
+Check both scales and adjacent invalid floats, step and noisy signals,
+invalid images and controlled fault braking. Compare each next exchange
+with independent scalar integration. Test axis motion, a diagonal line,
+polyline corners, arcs, full circles and mixed paths in both directions.
+The geometry suite projects exchanged points onto the original elements.
+Stress uses 64 runs of at least 16,000 exchanges on two machine planes,
+compares the independent peer against its own worker trace and uses the
+same heap guard as the mixed tests. Separate fault runs inject missing,
+stale, nonfinite and out-of-range demands. The reversal tests verify
+initial states and timing against the [workload](benchmarking.md#external-control-and-reversal).
+
 ## Cyclic reactive control
 
 Run `cargo test --locked -p boundless-cnc --lib cyclic` and

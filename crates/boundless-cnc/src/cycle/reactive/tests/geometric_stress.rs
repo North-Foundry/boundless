@@ -1,6 +1,7 @@
 //! Exercise mixed paths through the real worker with the shared heap guard.
 
 mod cyclic;
+mod external;
 
 use super::{INITIAL, limits, run_execution};
 use crate::{

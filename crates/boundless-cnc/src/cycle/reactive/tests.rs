@@ -6,6 +6,7 @@ mod arc_stress;
 mod composite;
 mod cyclic;
 mod cyclic_geometry;
+mod external;
 mod faults;
 mod geometric;
 mod geometric_mapping;

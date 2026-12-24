@@ -1,6 +1,49 @@
 //! Statically selected velocity authority for a reactive source.
 
-use crate::CycleContext;
+use crate::{CycleContext, Error};
+
+/**
+ * Nonnegative directional speeds in path units per second.
+ */
+#[derive(Clone, Copy, Debug)]
+pub struct Scale {
+    max_advance_velocity: f64,
+    max_retract_velocity: f64,
+}
+
+impl Scale {
+    /**
+     * Validate the two independent full-scale magnitudes at setup.
+     */
+    pub fn new(max_advance_velocity: f64, max_retract_velocity: f64) -> Result<Self, Error> {
+        if ![max_advance_velocity, max_retract_velocity]
+            .into_iter()
+            .all(|v| v.is_finite() && v >= 0.)
+        {
+            return Err(Error::Configuration);
+        }
+        Ok(Self {
+            max_advance_velocity,
+            max_retract_velocity,
+        })
+    }
+
+    /**
+     * Reject a corrupt demand before multiplication. A zero scale disables
+     * only its direction and never changes the sign of a valid request.
+     */
+    pub fn velocity(self, demand: f64) -> Result<f64, &'static str> {
+        if !(-1.0..=1.0).contains(&demand) {
+            return Err("INVALID_INPUT");
+        }
+        Ok(demand
+            * if demand >= 0. {
+                self.max_advance_velocity
+            } else {
+                self.max_retract_velocity
+            })
+    }
+}
 
 /**
  * Only one input authority is selected during startup. Direct worker

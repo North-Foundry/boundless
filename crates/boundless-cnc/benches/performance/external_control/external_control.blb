@@ -1,0 +1,22 @@
+# External reactive control
+
+Measure wake to preparation for a mixed XY path with ten elements and
+optionally an independent Z axis at 0.5 mm/s. Logical period is 1 ms;
+velocity, acceleration and jerk limits are 1, 100 and 10000. Demand flips
+from +1 to -1 at tick 85 and back to +1 at tick 220. Advance and retract
+scales are 1 and 0.75. Measure worker ticks 2 through 520 and the reversal
+request, braking and first opposite velocity phases. Isolated signal and
+conversion timings are batch averages per operation. Whole trial sampling
+includes construction and teardown; worker observations exclude those.
+Heap checks use separate fixed passes. Kinematic metrics describe simulated
+logical response. Observed timings do not certify WCET.
+
+>>> setting modes latency,allocations,workload
+>>> setting warmup_operations 1
+>>> setting iterations 1
+>>> setting batch_size 256
+>>> setting repetitions 128
+>>> setting max_samples 256
+>>> setting sampling_budget_ms 15000
+>>> setting relative_sample_error 0.02
+>>> version 1
