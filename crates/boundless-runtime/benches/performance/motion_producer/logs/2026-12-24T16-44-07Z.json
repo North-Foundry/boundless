@@ -1,0 +1,1821 @@
+{
+  "schema_version": 2,
+  "report_id": "20261224T164422Z-boundless-runtime-motion_producer-64c667170d05",
+  "created_at": "2026-12-24T16:44:07Z",
+  "benchmark": {
+    "crate_name": "boundless-runtime",
+    "benchmark_name": "motion_producer",
+    "benchmark_id": "boundless-runtime:motion_producer",
+    "benchmark_version": 1,
+    "implementation_version": 1,
+    "implementation_path": "crates/boundless-runtime/benches/performance/motion_producer/motion_producer.rs",
+    "target_name": "motion_producer",
+    "title": "Runtime motion producer",
+    "description": "Run a precompiled three-axis program with a 1 ms logical cycle. The short\nfixture fits in one planner window and the long fixture crosses window\nrefills. Every measured run includes producer setup, linked VM execution,\nstreaming planning, command sampling, and cleanup. The report shows full-run\nlatency, amortized time per emitted command, and fixed-loop allocation metrics.\nA separate instrumented pass records time to first command and callback interval\npercentiles, reported as medians across repetitions."
+  },
+  "validity": {
+    "valid": true,
+    "reasons": []
+  },
+  "source": {
+    "repository_root": "/private/tmp/boundless-reactive.iOEsqePD/repo",
+    "implementation_commit": "8c531509156d981ece57ab4f8a0970c0742441334278a1fa124306bf4ac17233",
+    "implementation_ref": "main",
+    "implementation_dirty": false,
+    "implementation_dirty_paths": [],
+    "definition_fingerprint": "f94605a57f049c53",
+    "implementation_fingerprint": "64c667170d05ed9b",
+    "definition_path": "crates/boundless-runtime/benches/performance/motion_producer/motion_producer.blb",
+    "workload_fingerprint": "18936ec172c340f7",
+    "benchmark_version": 1,
+    "implementation_version": 1,
+    "methodology_version": 2
+  },
+  "toolkit": {
+    "name": "boundless-benchmark",
+    "version": "0.1.0",
+    "repository_root": "/private/tmp/boundless-reactive.iOEsqePD/repo",
+    "commit": "8c531509156d981ece57ab4f8a0970c0742441334278a1fa124306bf4ac17233",
+    "dirty": false,
+    "fingerprint": "4aed7b033affd62e",
+    "methodology_version": 2,
+    "methodology_fingerprint": "ad10fceaa542e438"
+  },
+  "build": {
+    "toolkit_version": "0.1.0",
+    "methodology_version": 2,
+    "rustc_version": "1.99.0",
+    "rustc_host": "aarch64-apple-darwin",
+    "cargo_version": "cargo 1.99.0 (5f94df478 2026-08-27)",
+    "target_triple": "aarch64-apple-darwin",
+    "target_architecture": "aarch64",
+    "cargo_profile": "release",
+    "optimization_level": "3",
+    "debug_info": "0",
+    "debug_assertions": false,
+    "lto": "false",
+    "codegen_units": 16,
+    "panic_strategy": "unwind",
+    "features": [],
+    "rustflags": null,
+    "rustflags_source": "default (no RUSTFLAGS)",
+    "target_cpu": null,
+    "rustup_toolchain": "stable-aarch64-apple-darwin",
+    "target_features": "aes,crc,dit,dotprod,dpb,dpb2,fcma,fhm,flagm,fp16,frintts,jsconv,lor,lse,neon,paca,pacg,pan,pmuv3,ras,rcpc,rcpc2,rdm,sb,sha2,sha3,ssbs,vh",
+    "cargo_config_fingerprint": null,
+    "lockfile_fingerprint": "a7678271d2a8f75d",
+    "dependency_fingerprint": "0af1ee417c59fb36",
+    "build_command": [
+      "cargo",
+      "build",
+      "--release",
+      "--offline",
+      "--message-format=json-render-diagnostics"
+    ]
+  },
+  "execution": {
+    "started_at": "2026-12-24T16:44:07Z",
+    "finished_at": "2026-12-24T16:44:22Z",
+    "environment_id": "local-development",
+    "environment": {
+      "id": "local-development",
+      "os": "macos",
+      "os_version": "27.3.1",
+      "kernel_version": "27.3.0",
+      "architecture": "aarch64",
+      "cpu_model": null,
+      "cpu_vendor": null,
+      "logical_processors": 12,
+      "physical_cores": null,
+      "available_memory_bytes": null,
+      "rustc_version": "1.99.0",
+      "rustc_host": "aarch64-apple-darwin",
+      "rustc_target": "aarch64-apple-darwin",
+      "target_features": "aes,crc,dit,dotprod,dpb,dpb2,fcma,fhm,flagm,fp16,frintts,jsconv,lor,lse,neon,paca,pacg,pan,pmuv3,ras,rcpc,rcpc2,rdm,sb,sha2,sha3,ssbs,vh",
+      "build_profile": "release",
+      "optimization": "release profile (optimization level 3)",
+      "cargo_features": [],
+      "compiler_flags": null,
+      "cpu_governor": null,
+      "cpu_affinity": null,
+      "cpu_extensions": null,
+      "cpu_frequency_mhz": null,
+      "cpu_max_frequency_mhz": null,
+      "system_load_average": null
+    },
+    "profile": "standard",
+    "settings": {
+      "logical_tick_ns": 1000000,
+      "execution_budget_ns": 1000000,
+      "warmup_operations": 4,
+      "iterations": 8,
+      "repetitions": 7,
+      "batch_size": 1000,
+      "seed": 6840227782638526189,
+      "max_workload_duration_ns": 3600000000000,
+      "max_samples": 21,
+      "sampling_budget_ns": 15000000000,
+      "relative_sample_error": 0.05
+    },
+    "parameters": {
+      "long_moves": 96,
+      "short_moves": 3
+    },
+    "modes": [
+      "latency",
+      "allocations"
+    ],
+    "sequential": true,
+    "runner_processes": 1,
+    "checkpoint_order": [
+      "HEAD"
+    ],
+    "order_balanced": false
+  },
+  "methodology": {
+    "toolkit_version": "0.1.0",
+    "protocol_version": 2,
+    "methodology_version": 2,
+    "timer": "std::time::Instant monotonic clock; preallocated sample storage; calibration values are metadata and are never subtracted from samples",
+    "sample_policy": "warm-up runs outside timing; per-repetition summaries preserve the declared aggregation and sample count",
+    "percentile_policy": "nearest-rank percentiles gated at P90=10, P95=20, P99=100, P99.9=1000 observations",
+    "allocation_policy": "thread-local counting allocator installed only by benchmark executables; counting disabled during latency/throughput loops",
+    "comparability_policy": "deltas require matching units, directions, tolerances, parameters, methodology, instrumentation, build settings, and compatible environments",
+    "calibration": {
+      "iterations": 2000,
+      "now_overhead_ns": 41.75,
+      "instant_resolution_ns": 41,
+      "black_box_overhead_ns": 0.4375
+    },
+    "adaptive_sampling_policy": "timing starts at the configured minimum samples and adds samples until the relative standard error target, the maximum sample count, or the elapsed-time budget is reached; deterministic allocation and memory metrics are not adaptively resampled; timing changes require at least 3 observations and at most 10% relative standard error on both sides; otherwise the comparison is inconclusive regardless of tolerance"
+  },
+  "checkpoints": [
+    {
+      "name": "HEAD",
+      "git_reference": "HEAD",
+      "resolved_commit": "8c531509156d981ece57ab4f8a0970c0742441334278a1fa124306bf4ac17233",
+      "description": "current committed revision",
+      "status": "measured",
+      "benchmark_status": "passed",
+      "source_clean": true,
+      "source_dirty_paths": [],
+      "build": {
+        "toolkit_version": "0.1.0",
+        "methodology_version": 2,
+        "rustc_version": "1.99.0",
+        "rustc_host": "aarch64-apple-darwin",
+        "cargo_version": "cargo 1.99.0 (5f94df478 2026-08-27)",
+        "target_triple": "aarch64-apple-darwin",
+        "target_architecture": "aarch64",
+        "cargo_profile": "release",
+        "optimization_level": "3",
+        "debug_info": "0",
+        "debug_assertions": false,
+        "lto": "false",
+        "codegen_units": 16,
+        "panic_strategy": "unwind",
+        "features": [],
+        "rustflags": null,
+        "rustflags_source": "default (no RUSTFLAGS)",
+        "target_cpu": null,
+        "rustup_toolchain": "stable-aarch64-apple-darwin",
+        "target_features": "aes,crc,dit,dotprod,dpb,dpb2,fcma,fhm,flagm,fp16,frintts,jsconv,lor,lse,neon,paca,pacg,pan,pmuv3,ras,rcpc,rcpc2,rdm,sb,sha2,sha3,ssbs,vh",
+        "cargo_config_fingerprint": null,
+        "lockfile_fingerprint": "a7678271d2a8f75d",
+        "dependency_fingerprint": "0af1ee417c59fb36",
+        "build_command": [
+          "cargo",
+          "build",
+          "--release",
+          "--offline",
+          "--message-format=json-render-diagnostics"
+        ]
+      },
+      "calibration": {
+        "iterations": 2000,
+        "now_overhead_ns": 41.75,
+        "instant_resolution_ns": 41,
+        "black_box_overhead_ns": 0.4375
+      },
+      "runner_duration_ns": 446379959,
+      "build_duration_ns": 13702146833,
+      "process_exit_code": 0,
+      "metrics": [
+        {
+          "definition": {
+            "id": "short_run_ns",
+            "name": "short complete producer run time",
+            "description": null,
+            "unit": "nanoseconds",
+            "direction": "lower_is_better",
+            "tolerance": {
+              "relative": 0.1,
+              "absolute": 0.0,
+              "confidence_multiplier": 1.96
+            },
+            "comparability": {
+              "workload_id": "boundless-runtime:motion_producer",
+              "workload_version": 1,
+              "implementation_version": 1,
+              "methodology_version": 2,
+              "mode": "latency",
+              "aggregation": "median",
+              "reliability": "statistical",
+              "parameters": {
+                "acceleration": "200",
+                "axes": "3",
+                "commands": "324",
+                "cycle_ns": "1000000",
+                "feed_mm_per_minute": "1200",
+                "geometry": "incremental_collinear_xy",
+                "iterations": "8",
+                "jerk": "4000",
+                "max_samples": "21",
+                "moves": "3",
+                "relative_sample_error_target": "0.05",
+                "repetitions": "7",
+                "sampling_budget_ns": "15000000000",
+                "velocity": "50",
+                "warmup": "4"
+              }
+            }
+          },
+          "summary": {
+            "value": 89296.875,
+            "sample_count": 21,
+            "minimum": 75687.5,
+            "maximum": 170395.875,
+            "mean": 96355.89880952382,
+            "stddev": 21912.161935757,
+            "median": 89296.875,
+            "p90": 125718.75,
+            "p95": 128807.25,
+            "p99": null,
+            "p999": null
+          },
+          "sampling": {
+            "min_samples": 7,
+            "max_samples": 21,
+            "samples_taken": 21,
+            "relative_standard_error": 0.049624629184172944,
+            "target_relative_standard_error": 0.05,
+            "budget_ns": 15000000000,
+            "elapsed_ns": 24486917,
+            "stop_reason": "max_samples"
+          },
+          "observations": [
+            110036.5,
+            170395.875,
+            125718.75,
+            128807.25,
+            102156.25,
+            100046.875,
+            89296.875,
+            91885.375,
+            94442.75,
+            88937.5,
+            98458.25,
+            88296.875,
+            88390.625,
+            89885.375,
+            88593.75,
+            85437.5,
+            76093.75,
+            76359.375,
+            76078.125,
+            78468.75,
+            75687.5
+          ]
+        },
+        {
+          "definition": {
+            "id": "short_amortized_command_ns",
+            "name": "short amortized time per command",
+            "description": null,
+            "unit": "nanoseconds",
+            "direction": "lower_is_better",
+            "tolerance": {
+              "relative": 0.1,
+              "absolute": 0.0,
+              "confidence_multiplier": 1.96
+            },
+            "comparability": {
+              "workload_id": "boundless-runtime:motion_producer",
+              "workload_version": 1,
+              "implementation_version": 1,
+              "methodology_version": 2,
+              "mode": "latency",
+              "aggregation": "median",
+              "reliability": "statistical",
+              "parameters": {
+                "acceleration": "200",
+                "axes": "3",
+                "commands": "324",
+                "cycle_ns": "1000000",
+                "feed_mm_per_minute": "1200",
+                "geometry": "incremental_collinear_xy",
+                "iterations": "8",
+                "jerk": "4000",
+                "max_samples": "21",
+                "moves": "3",
+                "relative_sample_error_target": "0.05",
+                "repetitions": "7",
+                "sampling_budget_ns": "15000000000",
+                "velocity": "50",
+                "warmup": "4"
+              }
+            }
+          },
+          "summary": {
+            "value": 275.6076388888889,
+            "sample_count": 21,
+            "minimum": 233.6033950617284,
+            "maximum": 525.9131944444445,
+            "mean": 297.39474941211046,
+            "stddev": 67.63012943134875,
+            "median": 275.6076388888889,
+            "p90": 388.0208333333333,
+            "p95": 397.5532407407408,
+            "p99": null,
+            "p999": null
+          },
+          "sampling": {
+            "min_samples": 7,
+            "max_samples": 21,
+            "samples_taken": 21,
+            "relative_standard_error": 0.049624629184172944,
+            "target_relative_standard_error": 0.05,
+            "budget_ns": 15000000000,
+            "elapsed_ns": 24486917,
+            "stop_reason": "max_samples"
+          },
+          "observations": [
+            339.6188271604938,
+            525.9131944444445,
+            388.0208333333333,
+            397.5532407407408,
+            315.2970679012346,
+            308.7866512345679,
+            275.6076388888889,
+            283.59683641975306,
+            291.4899691358025,
+            274.49845679012344,
+            303.883487654321,
+            272.5212191358025,
+            272.81057098765433,
+            277.42399691358025,
+            273.4375,
+            263.695987654321,
+            234.85725308641975,
+            235.67708333333337,
+            234.80902777777777,
+            242.1875,
+            233.6033950617284
+          ]
+        },
+        {
+          "definition": {
+            "id": "short_first_command_ns",
+            "name": "short time to first command",
+            "description": null,
+            "unit": "nanoseconds",
+            "direction": "lower_is_better",
+            "tolerance": {
+              "relative": 0.1,
+              "absolute": 0.0,
+              "confidence_multiplier": 1.96
+            },
+            "comparability": {
+              "workload_id": "boundless-runtime:motion_producer",
+              "workload_version": 1,
+              "implementation_version": 1,
+              "methodology_version": 2,
+              "mode": "latency",
+              "aggregation": "median",
+              "reliability": "statistical",
+              "parameters": {
+                "acceleration": "200",
+                "axes": "3",
+                "commands": "324",
+                "cycle_ns": "1000000",
+                "feed_mm_per_minute": "1200",
+                "geometry": "incremental_collinear_xy",
+                "instrumentation": "callback_entry_monotonic_clock",
+                "iterations": "1",
+                "jerk": "4000",
+                "moves": "3",
+                "repetitions": "7",
+                "run_scale": "1/8",
+                "velocity": "50",
+                "warmup": "1"
+              }
+            }
+          },
+          "summary": {
+            "value": 19125.0,
+            "sample_count": 7,
+            "minimum": 18500.0,
+            "maximum": 60417.0,
+            "mean": 24994.0,
+            "stddev": 14466.955292271125,
+            "median": 19125.0,
+            "p90": null,
+            "p95": null,
+            "p99": null,
+            "p999": null
+          },
+          "observations": [
+            19583.0,
+            18500.0,
+            18833.0,
+            60417.0,
+            19708.0,
+            19125.0,
+            18792.0
+          ]
+        },
+        {
+          "definition": {
+            "id": "short_command_interval_p95_ns",
+            "name": "short p95 callback interval",
+            "description": null,
+            "unit": "nanoseconds",
+            "direction": "lower_is_better",
+            "tolerance": {
+              "relative": 0.1,
+              "absolute": 0.0,
+              "confidence_multiplier": 1.96
+            },
+            "comparability": {
+              "workload_id": "boundless-runtime:motion_producer",
+              "workload_version": 1,
+              "implementation_version": 1,
+              "methodology_version": 2,
+              "mode": "latency",
+              "aggregation": "median",
+              "reliability": "statistical",
+              "parameters": {
+                "acceleration": "200",
+                "axes": "3",
+                "commands": "324",
+                "cycle_ns": "1000000",
+                "feed_mm_per_minute": "1200",
+                "geometry": "incremental_collinear_xy",
+                "instrumentation": "callback_entry_monotonic_clock",
+                "iterations": "1",
+                "jerk": "4000",
+                "moves": "3",
+                "repetitions": "7",
+                "run_scale": "1/8",
+                "velocity": "50",
+                "warmup": "1"
+              }
+            }
+          },
+          "summary": {
+            "value": 292.0,
+            "sample_count": 7,
+            "minimum": 250.0,
+            "maximum": 416.0,
+            "mean": 315.57142857142856,
+            "stddev": 53.63862452390373,
+            "median": 292.0,
+            "p90": null,
+            "p95": null,
+            "p99": null,
+            "p999": null
+          },
+          "observations": [
+            292.0,
+            250.0,
+            416.0,
+            292.0,
+            292.0,
+            292.0,
+            375.0
+          ]
+        },
+        {
+          "definition": {
+            "id": "short_command_interval_p99_ns",
+            "name": "short p99 callback interval",
+            "description": null,
+            "unit": "nanoseconds",
+            "direction": "lower_is_better",
+            "tolerance": {
+              "relative": 0.1,
+              "absolute": 0.0,
+              "confidence_multiplier": 1.96
+            },
+            "comparability": {
+              "workload_id": "boundless-runtime:motion_producer",
+              "workload_version": 1,
+              "implementation_version": 1,
+              "methodology_version": 2,
+              "mode": "latency",
+              "aggregation": "median",
+              "reliability": "statistical",
+              "parameters": {
+                "acceleration": "200",
+                "axes": "3",
+                "commands": "324",
+                "cycle_ns": "1000000",
+                "feed_mm_per_minute": "1200",
+                "geometry": "incremental_collinear_xy",
+                "instrumentation": "callback_entry_monotonic_clock",
+                "iterations": "1",
+                "jerk": "4000",
+                "moves": "3",
+                "repetitions": "7",
+                "run_scale": "1/8",
+                "velocity": "50",
+                "warmup": "1"
+              }
+            }
+          },
+          "summary": {
+            "value": 459.0,
+            "sample_count": 7,
+            "minimum": 333.0,
+            "maximum": 500.0,
+            "mean": 434.8571428571428,
+            "stddev": 54.15962800945414,
+            "median": 459.0,
+            "p90": null,
+            "p95": null,
+            "p99": null,
+            "p999": null
+          },
+          "observations": [
+            375.0,
+            333.0,
+            500.0,
+            459.0,
+            459.0,
+            459.0,
+            459.0
+          ]
+        },
+        {
+          "definition": {
+            "id": "short_allocation_calls",
+            "name": "short allocation calls per run",
+            "description": null,
+            "unit": "count",
+            "direction": "lower_is_better",
+            "tolerance": {
+              "relative": 0.0,
+              "absolute": 0.0,
+              "confidence_multiplier": 0.0
+            },
+            "comparability": {
+              "workload_id": "boundless-runtime:motion_producer",
+              "workload_version": 1,
+              "implementation_version": 1,
+              "methodology_version": 2,
+              "mode": "allocations",
+              "aggregation": "single",
+              "reliability": "deterministic",
+              "parameters": {
+                "acceleration": "200",
+                "axes": "3",
+                "commands": "324",
+                "cycle_ns": "1000000",
+                "feed_mm_per_minute": "1200",
+                "geometry": "incremental_collinear_xy",
+                "iterations": "8",
+                "jerk": "4000",
+                "moves": "3",
+                "velocity": "50",
+                "warmup": "4"
+              }
+            }
+          },
+          "summary": {
+            "value": 99.0,
+            "sample_count": 1,
+            "minimum": 99.0,
+            "maximum": 99.0,
+            "mean": 99.0,
+            "stddev": 0.0,
+            "median": 99.0,
+            "p90": null,
+            "p95": null,
+            "p99": null,
+            "p999": null
+          },
+          "observations": [
+            99.0
+          ]
+        },
+        {
+          "definition": {
+            "id": "short_requested_bytes",
+            "name": "short requested bytes per run",
+            "description": null,
+            "unit": "bytes",
+            "direction": "lower_is_better",
+            "tolerance": {
+              "relative": 0.0,
+              "absolute": 0.0,
+              "confidence_multiplier": 0.0
+            },
+            "comparability": {
+              "workload_id": "boundless-runtime:motion_producer",
+              "workload_version": 1,
+              "implementation_version": 1,
+              "methodology_version": 2,
+              "mode": "allocations",
+              "aggregation": "single",
+              "reliability": "deterministic",
+              "parameters": {
+                "acceleration": "200",
+                "axes": "3",
+                "commands": "324",
+                "cycle_ns": "1000000",
+                "feed_mm_per_minute": "1200",
+                "geometry": "incremental_collinear_xy",
+                "iterations": "8",
+                "jerk": "4000",
+                "moves": "3",
+                "velocity": "50",
+                "warmup": "4"
+              }
+            }
+          },
+          "summary": {
+            "value": 17742.0,
+            "sample_count": 1,
+            "minimum": 17742.0,
+            "maximum": 17742.0,
+            "mean": 17742.0,
+            "stddev": 0.0,
+            "median": 17742.0,
+            "p90": null,
+            "p95": null,
+            "p99": null,
+            "p999": null
+          },
+          "observations": [
+            17742.0
+          ]
+        },
+        {
+          "definition": {
+            "id": "long_run_ns",
+            "name": "long complete producer run time",
+            "description": null,
+            "unit": "nanoseconds",
+            "direction": "lower_is_better",
+            "tolerance": {
+              "relative": 0.1,
+              "absolute": 0.0,
+              "confidence_multiplier": 1.96
+            },
+            "comparability": {
+              "workload_id": "boundless-runtime:motion_producer",
+              "workload_version": 1,
+              "implementation_version": 1,
+              "methodology_version": 2,
+              "mode": "latency",
+              "aggregation": "median",
+              "reliability": "statistical",
+              "parameters": {
+                "acceleration": "200",
+                "axes": "3",
+                "commands": "5523",
+                "cycle_ns": "1000000",
+                "feed_mm_per_minute": "1200",
+                "geometry": "incremental_collinear_xy",
+                "iterations": "8",
+                "jerk": "4000",
+                "max_samples": "21",
+                "moves": "96",
+                "relative_sample_error_target": "0.05",
+                "repetitions": "7",
+                "sampling_budget_ns": "15000000000",
+                "velocity": "50",
+                "warmup": "4"
+              }
+            }
+          },
+          "summary": {
+            "value": 1581671.875,
+            "sample_count": 7,
+            "minimum": 1556359.375,
+            "maximum": 1601151.125,
+            "mean": 1580588.5714285714,
+            "stddev": 12247.339920704855,
+            "median": 1581671.875,
+            "p90": null,
+            "p95": null,
+            "p99": null,
+            "p999": null
+          },
+          "sampling": {
+            "min_samples": 7,
+            "max_samples": 21,
+            "samples_taken": 7,
+            "relative_standard_error": 0.002928693438995471,
+            "target_relative_standard_error": 0.05,
+            "budget_ns": 15000000000,
+            "elapsed_ns": 133409875,
+            "stop_reason": "target_reached"
+          },
+          "observations": [
+            1601151.125,
+            1556359.375,
+            1585526.125,
+            1582645.875,
+            1578927.125,
+            1581671.875,
+            1577838.5
+          ]
+        },
+        {
+          "definition": {
+            "id": "long_amortized_command_ns",
+            "name": "long amortized time per command",
+            "description": null,
+            "unit": "nanoseconds",
+            "direction": "lower_is_better",
+            "tolerance": {
+              "relative": 0.1,
+              "absolute": 0.0,
+              "confidence_multiplier": 1.96
+            },
+            "comparability": {
+              "workload_id": "boundless-runtime:motion_producer",
+              "workload_version": 1,
+              "implementation_version": 1,
+              "methodology_version": 2,
+              "mode": "latency",
+              "aggregation": "median",
+              "reliability": "statistical",
+              "parameters": {
+                "acceleration": "200",
+                "axes": "3",
+                "commands": "5523",
+                "cycle_ns": "1000000",
+                "feed_mm_per_minute": "1200",
+                "geometry": "incremental_collinear_xy",
+                "iterations": "8",
+                "jerk": "4000",
+                "max_samples": "21",
+                "moves": "96",
+                "relative_sample_error_target": "0.05",
+                "repetitions": "7",
+                "sampling_budget_ns": "15000000000",
+                "velocity": "50",
+                "warmup": "4"
+              }
+            }
+          },
+          "summary": {
+            "value": 286.3791191381496,
+            "sample_count": 7,
+            "minimum": 281.79601213108816,
+            "maximum": 289.906051964512,
+            "mean": 286.1829750911771,
+            "stddev": 2.217515828481777,
+            "median": 286.3791191381496,
+            "p90": null,
+            "p95": null,
+            "p99": null,
+            "p999": null
+          },
+          "sampling": {
+            "min_samples": 7,
+            "max_samples": 21,
+            "samples_taken": 7,
+            "relative_standard_error": 0.002928693438995471,
+            "target_relative_standard_error": 0.05,
+            "budget_ns": 15000000000,
+            "elapsed_ns": 133409875,
+            "stop_reason": "target_reached"
+          },
+          "observations": [
+            289.906051964512,
+            281.79601213108816,
+            287.07697356509146,
+            286.5554725692558,
+            285.8821519101937,
+            286.3791191381496,
+            285.6850443599493
+          ]
+        },
+        {
+          "definition": {
+            "id": "long_first_command_ns",
+            "name": "long time to first command",
+            "description": null,
+            "unit": "nanoseconds",
+            "direction": "lower_is_better",
+            "tolerance": {
+              "relative": 0.1,
+              "absolute": 0.0,
+              "confidence_multiplier": 1.96
+            },
+            "comparability": {
+              "workload_id": "boundless-runtime:motion_producer",
+              "workload_version": 1,
+              "implementation_version": 1,
+              "methodology_version": 2,
+              "mode": "latency",
+              "aggregation": "median",
+              "reliability": "statistical",
+              "parameters": {
+                "acceleration": "200",
+                "axes": "3",
+                "commands": "5523",
+                "cycle_ns": "1000000",
+                "feed_mm_per_minute": "1200",
+                "geometry": "incremental_collinear_xy",
+                "instrumentation": "callback_entry_monotonic_clock",
+                "iterations": "1",
+                "jerk": "4000",
+                "moves": "96",
+                "repetitions": "7",
+                "run_scale": "1/8",
+                "velocity": "50",
+                "warmup": "1"
+              }
+            }
+          },
+          "summary": {
+            "value": 143375.0,
+            "sample_count": 7,
+            "minimum": 142500.0,
+            "maximum": 149958.0,
+            "mean": 144434.42857142858,
+            "stddev": 2394.46784169217,
+            "median": 143375.0,
+            "p90": null,
+            "p95": null,
+            "p99": null,
+            "p999": null
+          },
+          "observations": [
+            143375.0,
+            144958.0,
+            142500.0,
+            144375.0,
+            149958.0,
+            142917.0,
+            142958.0
+          ]
+        },
+        {
+          "definition": {
+            "id": "long_command_interval_p95_ns",
+            "name": "long p95 callback interval",
+            "description": null,
+            "unit": "nanoseconds",
+            "direction": "lower_is_better",
+            "tolerance": {
+              "relative": 0.1,
+              "absolute": 0.0,
+              "confidence_multiplier": 1.96
+            },
+            "comparability": {
+              "workload_id": "boundless-runtime:motion_producer",
+              "workload_version": 1,
+              "implementation_version": 1,
+              "methodology_version": 2,
+              "mode": "latency",
+              "aggregation": "median",
+              "reliability": "statistical",
+              "parameters": {
+                "acceleration": "200",
+                "axes": "3",
+                "commands": "5523",
+                "cycle_ns": "1000000",
+                "feed_mm_per_minute": "1200",
+                "geometry": "incremental_collinear_xy",
+                "instrumentation": "callback_entry_monotonic_clock",
+                "iterations": "1",
+                "jerk": "4000",
+                "moves": "96",
+                "repetitions": "7",
+                "run_scale": "1/8",
+                "velocity": "50",
+                "warmup": "1"
+              }
+            }
+          },
+          "summary": {
+            "value": 250.0,
+            "sample_count": 7,
+            "minimum": 250.0,
+            "maximum": 250.0,
+            "mean": 250.0,
+            "stddev": 0.0,
+            "median": 250.0,
+            "p90": null,
+            "p95": null,
+            "p99": null,
+            "p999": null
+          },
+          "observations": [
+            250.0,
+            250.0,
+            250.0,
+            250.0,
+            250.0,
+            250.0,
+            250.0
+          ]
+        },
+        {
+          "definition": {
+            "id": "long_command_interval_p99_ns",
+            "name": "long p99 callback interval",
+            "description": null,
+            "unit": "nanoseconds",
+            "direction": "lower_is_better",
+            "tolerance": {
+              "relative": 0.1,
+              "absolute": 0.0,
+              "confidence_multiplier": 1.96
+            },
+            "comparability": {
+              "workload_id": "boundless-runtime:motion_producer",
+              "workload_version": 1,
+              "implementation_version": 1,
+              "methodology_version": 2,
+              "mode": "latency",
+              "aggregation": "median",
+              "reliability": "statistical",
+              "parameters": {
+                "acceleration": "200",
+                "axes": "3",
+                "commands": "5523",
+                "cycle_ns": "1000000",
+                "feed_mm_per_minute": "1200",
+                "geometry": "incremental_collinear_xy",
+                "instrumentation": "callback_entry_monotonic_clock",
+                "iterations": "1",
+                "jerk": "4000",
+                "moves": "96",
+                "repetitions": "7",
+                "run_scale": "1/8",
+                "velocity": "50",
+                "warmup": "1"
+              }
+            }
+          },
+          "summary": {
+            "value": 4250.0,
+            "sample_count": 7,
+            "minimum": 4208.0,
+            "maximum": 4291.0,
+            "mean": 4238.142857142857,
+            "stddev": 28.84157996181689,
+            "median": 4250.0,
+            "p90": null,
+            "p95": null,
+            "p99": null,
+            "p999": null
+          },
+          "observations": [
+            4208.0,
+            4291.0,
+            4250.0,
+            4250.0,
+            4250.0,
+            4209.0,
+            4209.0
+          ]
+        },
+        {
+          "definition": {
+            "id": "long_allocation_calls",
+            "name": "long allocation calls per run",
+            "description": null,
+            "unit": "count",
+            "direction": "lower_is_better",
+            "tolerance": {
+              "relative": 0.0,
+              "absolute": 0.0,
+              "confidence_multiplier": 0.0
+            },
+            "comparability": {
+              "workload_id": "boundless-runtime:motion_producer",
+              "workload_version": 1,
+              "implementation_version": 1,
+              "methodology_version": 2,
+              "mode": "allocations",
+              "aggregation": "single",
+              "reliability": "deterministic",
+              "parameters": {
+                "acceleration": "200",
+                "axes": "3",
+                "commands": "5523",
+                "cycle_ns": "1000000",
+                "feed_mm_per_minute": "1200",
+                "geometry": "incremental_collinear_xy",
+                "iterations": "8",
+                "jerk": "4000",
+                "moves": "96",
+                "velocity": "50",
+                "warmup": "4"
+              }
+            }
+          },
+          "summary": {
+            "value": 2043.0,
+            "sample_count": 1,
+            "minimum": 2043.0,
+            "maximum": 2043.0,
+            "mean": 2043.0,
+            "stddev": 0.0,
+            "median": 2043.0,
+            "p90": null,
+            "p95": null,
+            "p99": null,
+            "p999": null
+          },
+          "observations": [
+            2043.0
+          ]
+        },
+        {
+          "definition": {
+            "id": "long_requested_bytes",
+            "name": "long requested bytes per run",
+            "description": null,
+            "unit": "bytes",
+            "direction": "lower_is_better",
+            "tolerance": {
+              "relative": 0.0,
+              "absolute": 0.0,
+              "confidence_multiplier": 0.0
+            },
+            "comparability": {
+              "workload_id": "boundless-runtime:motion_producer",
+              "workload_version": 1,
+              "implementation_version": 1,
+              "methodology_version": 2,
+              "mode": "allocations",
+              "aggregation": "single",
+              "reliability": "deterministic",
+              "parameters": {
+                "acceleration": "200",
+                "axes": "3",
+                "commands": "5523",
+                "cycle_ns": "1000000",
+                "feed_mm_per_minute": "1200",
+                "geometry": "incremental_collinear_xy",
+                "iterations": "8",
+                "jerk": "4000",
+                "moves": "96",
+                "velocity": "50",
+                "warmup": "4"
+              }
+            }
+          },
+          "summary": {
+            "value": 150056.0,
+            "sample_count": 1,
+            "minimum": 150056.0,
+            "maximum": 150056.0,
+            "mean": 150056.0,
+            "stddev": 0.0,
+            "median": 150056.0,
+            "p90": null,
+            "p95": null,
+            "p99": null,
+            "p999": null
+          },
+          "observations": [
+            150056.0
+          ]
+        }
+      ],
+      "notes": [],
+      "details": {
+        "benchmark_implementation_fingerprint": "64c667170d05ed9b",
+        "harness_lockfile_fingerprint": "1ac236f91c44a882",
+        "response_methodology_fingerprint": "ad10fceaa542e438",
+        "response_methodology_version": "2",
+        "response_toolkit_commit": "8c531509156d981ece57ab4f8a0970c0742441334278a1fa124306bf4ac17233",
+        "response_toolkit_fingerprint": "4aed7b033affd62e",
+        "response_toolkit_version": "0.1.0",
+        "subject_lockfile_fingerprint": "a7678271d2a8f75d",
+        "toolkit_path": "/private/tmp/boundless-reactive.iOEsqePD/repo/crates/boundless-benchmark"
+      },
+      "error": null
+    }
+  ],
+  "metric_definitions": [
+    {
+      "id": "short_run_ns",
+      "name": "short complete producer run time",
+      "description": null,
+      "unit": "nanoseconds",
+      "direction": "lower_is_better",
+      "tolerance": {
+        "relative": 0.1,
+        "absolute": 0.0,
+        "confidence_multiplier": 1.96
+      },
+      "comparability": {
+        "workload_id": "boundless-runtime:motion_producer",
+        "workload_version": 1,
+        "implementation_version": 1,
+        "methodology_version": 2,
+        "mode": "latency",
+        "aggregation": "median",
+        "reliability": "statistical",
+        "parameters": {
+          "acceleration": "200",
+          "axes": "3",
+          "commands": "324",
+          "cycle_ns": "1000000",
+          "feed_mm_per_minute": "1200",
+          "geometry": "incremental_collinear_xy",
+          "iterations": "8",
+          "jerk": "4000",
+          "max_samples": "21",
+          "moves": "3",
+          "relative_sample_error_target": "0.05",
+          "repetitions": "7",
+          "sampling_budget_ns": "15000000000",
+          "velocity": "50",
+          "warmup": "4"
+        }
+      }
+    },
+    {
+      "id": "short_amortized_command_ns",
+      "name": "short amortized time per command",
+      "description": null,
+      "unit": "nanoseconds",
+      "direction": "lower_is_better",
+      "tolerance": {
+        "relative": 0.1,
+        "absolute": 0.0,
+        "confidence_multiplier": 1.96
+      },
+      "comparability": {
+        "workload_id": "boundless-runtime:motion_producer",
+        "workload_version": 1,
+        "implementation_version": 1,
+        "methodology_version": 2,
+        "mode": "latency",
+        "aggregation": "median",
+        "reliability": "statistical",
+        "parameters": {
+          "acceleration": "200",
+          "axes": "3",
+          "commands": "324",
+          "cycle_ns": "1000000",
+          "feed_mm_per_minute": "1200",
+          "geometry": "incremental_collinear_xy",
+          "iterations": "8",
+          "jerk": "4000",
+          "max_samples": "21",
+          "moves": "3",
+          "relative_sample_error_target": "0.05",
+          "repetitions": "7",
+          "sampling_budget_ns": "15000000000",
+          "velocity": "50",
+          "warmup": "4"
+        }
+      }
+    },
+    {
+      "id": "short_first_command_ns",
+      "name": "short time to first command",
+      "description": null,
+      "unit": "nanoseconds",
+      "direction": "lower_is_better",
+      "tolerance": {
+        "relative": 0.1,
+        "absolute": 0.0,
+        "confidence_multiplier": 1.96
+      },
+      "comparability": {
+        "workload_id": "boundless-runtime:motion_producer",
+        "workload_version": 1,
+        "implementation_version": 1,
+        "methodology_version": 2,
+        "mode": "latency",
+        "aggregation": "median",
+        "reliability": "statistical",
+        "parameters": {
+          "acceleration": "200",
+          "axes": "3",
+          "commands": "324",
+          "cycle_ns": "1000000",
+          "feed_mm_per_minute": "1200",
+          "geometry": "incremental_collinear_xy",
+          "instrumentation": "callback_entry_monotonic_clock",
+          "iterations": "1",
+          "jerk": "4000",
+          "moves": "3",
+          "repetitions": "7",
+          "run_scale": "1/8",
+          "velocity": "50",
+          "warmup": "1"
+        }
+      }
+    },
+    {
+      "id": "short_command_interval_p95_ns",
+      "name": "short p95 callback interval",
+      "description": null,
+      "unit": "nanoseconds",
+      "direction": "lower_is_better",
+      "tolerance": {
+        "relative": 0.1,
+        "absolute": 0.0,
+        "confidence_multiplier": 1.96
+      },
+      "comparability": {
+        "workload_id": "boundless-runtime:motion_producer",
+        "workload_version": 1,
+        "implementation_version": 1,
+        "methodology_version": 2,
+        "mode": "latency",
+        "aggregation": "median",
+        "reliability": "statistical",
+        "parameters": {
+          "acceleration": "200",
+          "axes": "3",
+          "commands": "324",
+          "cycle_ns": "1000000",
+          "feed_mm_per_minute": "1200",
+          "geometry": "incremental_collinear_xy",
+          "instrumentation": "callback_entry_monotonic_clock",
+          "iterations": "1",
+          "jerk": "4000",
+          "moves": "3",
+          "repetitions": "7",
+          "run_scale": "1/8",
+          "velocity": "50",
+          "warmup": "1"
+        }
+      }
+    },
+    {
+      "id": "short_command_interval_p99_ns",
+      "name": "short p99 callback interval",
+      "description": null,
+      "unit": "nanoseconds",
+      "direction": "lower_is_better",
+      "tolerance": {
+        "relative": 0.1,
+        "absolute": 0.0,
+        "confidence_multiplier": 1.96
+      },
+      "comparability": {
+        "workload_id": "boundless-runtime:motion_producer",
+        "workload_version": 1,
+        "implementation_version": 1,
+        "methodology_version": 2,
+        "mode": "latency",
+        "aggregation": "median",
+        "reliability": "statistical",
+        "parameters": {
+          "acceleration": "200",
+          "axes": "3",
+          "commands": "324",
+          "cycle_ns": "1000000",
+          "feed_mm_per_minute": "1200",
+          "geometry": "incremental_collinear_xy",
+          "instrumentation": "callback_entry_monotonic_clock",
+          "iterations": "1",
+          "jerk": "4000",
+          "moves": "3",
+          "repetitions": "7",
+          "run_scale": "1/8",
+          "velocity": "50",
+          "warmup": "1"
+        }
+      }
+    },
+    {
+      "id": "short_allocation_calls",
+      "name": "short allocation calls per run",
+      "description": null,
+      "unit": "count",
+      "direction": "lower_is_better",
+      "tolerance": {
+        "relative": 0.0,
+        "absolute": 0.0,
+        "confidence_multiplier": 0.0
+      },
+      "comparability": {
+        "workload_id": "boundless-runtime:motion_producer",
+        "workload_version": 1,
+        "implementation_version": 1,
+        "methodology_version": 2,
+        "mode": "allocations",
+        "aggregation": "single",
+        "reliability": "deterministic",
+        "parameters": {
+          "acceleration": "200",
+          "axes": "3",
+          "commands": "324",
+          "cycle_ns": "1000000",
+          "feed_mm_per_minute": "1200",
+          "geometry": "incremental_collinear_xy",
+          "iterations": "8",
+          "jerk": "4000",
+          "moves": "3",
+          "velocity": "50",
+          "warmup": "4"
+        }
+      }
+    },
+    {
+      "id": "short_requested_bytes",
+      "name": "short requested bytes per run",
+      "description": null,
+      "unit": "bytes",
+      "direction": "lower_is_better",
+      "tolerance": {
+        "relative": 0.0,
+        "absolute": 0.0,
+        "confidence_multiplier": 0.0
+      },
+      "comparability": {
+        "workload_id": "boundless-runtime:motion_producer",
+        "workload_version": 1,
+        "implementation_version": 1,
+        "methodology_version": 2,
+        "mode": "allocations",
+        "aggregation": "single",
+        "reliability": "deterministic",
+        "parameters": {
+          "acceleration": "200",
+          "axes": "3",
+          "commands": "324",
+          "cycle_ns": "1000000",
+          "feed_mm_per_minute": "1200",
+          "geometry": "incremental_collinear_xy",
+          "iterations": "8",
+          "jerk": "4000",
+          "moves": "3",
+          "velocity": "50",
+          "warmup": "4"
+        }
+      }
+    },
+    {
+      "id": "long_run_ns",
+      "name": "long complete producer run time",
+      "description": null,
+      "unit": "nanoseconds",
+      "direction": "lower_is_better",
+      "tolerance": {
+        "relative": 0.1,
+        "absolute": 0.0,
+        "confidence_multiplier": 1.96
+      },
+      "comparability": {
+        "workload_id": "boundless-runtime:motion_producer",
+        "workload_version": 1,
+        "implementation_version": 1,
+        "methodology_version": 2,
+        "mode": "latency",
+        "aggregation": "median",
+        "reliability": "statistical",
+        "parameters": {
+          "acceleration": "200",
+          "axes": "3",
+          "commands": "5523",
+          "cycle_ns": "1000000",
+          "feed_mm_per_minute": "1200",
+          "geometry": "incremental_collinear_xy",
+          "iterations": "8",
+          "jerk": "4000",
+          "max_samples": "21",
+          "moves": "96",
+          "relative_sample_error_target": "0.05",
+          "repetitions": "7",
+          "sampling_budget_ns": "15000000000",
+          "velocity": "50",
+          "warmup": "4"
+        }
+      }
+    },
+    {
+      "id": "long_amortized_command_ns",
+      "name": "long amortized time per command",
+      "description": null,
+      "unit": "nanoseconds",
+      "direction": "lower_is_better",
+      "tolerance": {
+        "relative": 0.1,
+        "absolute": 0.0,
+        "confidence_multiplier": 1.96
+      },
+      "comparability": {
+        "workload_id": "boundless-runtime:motion_producer",
+        "workload_version": 1,
+        "implementation_version": 1,
+        "methodology_version": 2,
+        "mode": "latency",
+        "aggregation": "median",
+        "reliability": "statistical",
+        "parameters": {
+          "acceleration": "200",
+          "axes": "3",
+          "commands": "5523",
+          "cycle_ns": "1000000",
+          "feed_mm_per_minute": "1200",
+          "geometry": "incremental_collinear_xy",
+          "iterations": "8",
+          "jerk": "4000",
+          "max_samples": "21",
+          "moves": "96",
+          "relative_sample_error_target": "0.05",
+          "repetitions": "7",
+          "sampling_budget_ns": "15000000000",
+          "velocity": "50",
+          "warmup": "4"
+        }
+      }
+    },
+    {
+      "id": "long_first_command_ns",
+      "name": "long time to first command",
+      "description": null,
+      "unit": "nanoseconds",
+      "direction": "lower_is_better",
+      "tolerance": {
+        "relative": 0.1,
+        "absolute": 0.0,
+        "confidence_multiplier": 1.96
+      },
+      "comparability": {
+        "workload_id": "boundless-runtime:motion_producer",
+        "workload_version": 1,
+        "implementation_version": 1,
+        "methodology_version": 2,
+        "mode": "latency",
+        "aggregation": "median",
+        "reliability": "statistical",
+        "parameters": {
+          "acceleration": "200",
+          "axes": "3",
+          "commands": "5523",
+          "cycle_ns": "1000000",
+          "feed_mm_per_minute": "1200",
+          "geometry": "incremental_collinear_xy",
+          "instrumentation": "callback_entry_monotonic_clock",
+          "iterations": "1",
+          "jerk": "4000",
+          "moves": "96",
+          "repetitions": "7",
+          "run_scale": "1/8",
+          "velocity": "50",
+          "warmup": "1"
+        }
+      }
+    },
+    {
+      "id": "long_command_interval_p95_ns",
+      "name": "long p95 callback interval",
+      "description": null,
+      "unit": "nanoseconds",
+      "direction": "lower_is_better",
+      "tolerance": {
+        "relative": 0.1,
+        "absolute": 0.0,
+        "confidence_multiplier": 1.96
+      },
+      "comparability": {
+        "workload_id": "boundless-runtime:motion_producer",
+        "workload_version": 1,
+        "implementation_version": 1,
+        "methodology_version": 2,
+        "mode": "latency",
+        "aggregation": "median",
+        "reliability": "statistical",
+        "parameters": {
+          "acceleration": "200",
+          "axes": "3",
+          "commands": "5523",
+          "cycle_ns": "1000000",
+          "feed_mm_per_minute": "1200",
+          "geometry": "incremental_collinear_xy",
+          "instrumentation": "callback_entry_monotonic_clock",
+          "iterations": "1",
+          "jerk": "4000",
+          "moves": "96",
+          "repetitions": "7",
+          "run_scale": "1/8",
+          "velocity": "50",
+          "warmup": "1"
+        }
+      }
+    },
+    {
+      "id": "long_command_interval_p99_ns",
+      "name": "long p99 callback interval",
+      "description": null,
+      "unit": "nanoseconds",
+      "direction": "lower_is_better",
+      "tolerance": {
+        "relative": 0.1,
+        "absolute": 0.0,
+        "confidence_multiplier": 1.96
+      },
+      "comparability": {
+        "workload_id": "boundless-runtime:motion_producer",
+        "workload_version": 1,
+        "implementation_version": 1,
+        "methodology_version": 2,
+        "mode": "latency",
+        "aggregation": "median",
+        "reliability": "statistical",
+        "parameters": {
+          "acceleration": "200",
+          "axes": "3",
+          "commands": "5523",
+          "cycle_ns": "1000000",
+          "feed_mm_per_minute": "1200",
+          "geometry": "incremental_collinear_xy",
+          "instrumentation": "callback_entry_monotonic_clock",
+          "iterations": "1",
+          "jerk": "4000",
+          "moves": "96",
+          "repetitions": "7",
+          "run_scale": "1/8",
+          "velocity": "50",
+          "warmup": "1"
+        }
+      }
+    },
+    {
+      "id": "long_allocation_calls",
+      "name": "long allocation calls per run",
+      "description": null,
+      "unit": "count",
+      "direction": "lower_is_better",
+      "tolerance": {
+        "relative": 0.0,
+        "absolute": 0.0,
+        "confidence_multiplier": 0.0
+      },
+      "comparability": {
+        "workload_id": "boundless-runtime:motion_producer",
+        "workload_version": 1,
+        "implementation_version": 1,
+        "methodology_version": 2,
+        "mode": "allocations",
+        "aggregation": "single",
+        "reliability": "deterministic",
+        "parameters": {
+          "acceleration": "200",
+          "axes": "3",
+          "commands": "5523",
+          "cycle_ns": "1000000",
+          "feed_mm_per_minute": "1200",
+          "geometry": "incremental_collinear_xy",
+          "iterations": "8",
+          "jerk": "4000",
+          "moves": "96",
+          "velocity": "50",
+          "warmup": "4"
+        }
+      }
+    },
+    {
+      "id": "long_requested_bytes",
+      "name": "long requested bytes per run",
+      "description": null,
+      "unit": "bytes",
+      "direction": "lower_is_better",
+      "tolerance": {
+        "relative": 0.0,
+        "absolute": 0.0,
+        "confidence_multiplier": 0.0
+      },
+      "comparability": {
+        "workload_id": "boundless-runtime:motion_producer",
+        "workload_version": 1,
+        "implementation_version": 1,
+        "methodology_version": 2,
+        "mode": "allocations",
+        "aggregation": "single",
+        "reliability": "deterministic",
+        "parameters": {
+          "acceleration": "200",
+          "axes": "3",
+          "commands": "5523",
+          "cycle_ns": "1000000",
+          "feed_mm_per_minute": "1200",
+          "geometry": "incremental_collinear_xy",
+          "iterations": "8",
+          "jerk": "4000",
+          "moves": "96",
+          "velocity": "50",
+          "warmup": "4"
+        }
+      }
+    }
+  ],
+  "comparisons": [],
+  "tolerances": [
+    {
+      "metric_id": "short_run_ns",
+      "unit": "nanoseconds",
+      "tolerance": {
+        "relative": 0.1,
+        "absolute": 0.0,
+        "confidence_multiplier": 1.96
+      }
+    },
+    {
+      "metric_id": "short_amortized_command_ns",
+      "unit": "nanoseconds",
+      "tolerance": {
+        "relative": 0.1,
+        "absolute": 0.0,
+        "confidence_multiplier": 1.96
+      }
+    },
+    {
+      "metric_id": "short_first_command_ns",
+      "unit": "nanoseconds",
+      "tolerance": {
+        "relative": 0.1,
+        "absolute": 0.0,
+        "confidence_multiplier": 1.96
+      }
+    },
+    {
+      "metric_id": "short_command_interval_p95_ns",
+      "unit": "nanoseconds",
+      "tolerance": {
+        "relative": 0.1,
+        "absolute": 0.0,
+        "confidence_multiplier": 1.96
+      }
+    },
+    {
+      "metric_id": "short_command_interval_p99_ns",
+      "unit": "nanoseconds",
+      "tolerance": {
+        "relative": 0.1,
+        "absolute": 0.0,
+        "confidence_multiplier": 1.96
+      }
+    },
+    {
+      "metric_id": "short_allocation_calls",
+      "unit": "count",
+      "tolerance": {
+        "relative": 0.0,
+        "absolute": 0.0,
+        "confidence_multiplier": 0.0
+      }
+    },
+    {
+      "metric_id": "short_requested_bytes",
+      "unit": "bytes",
+      "tolerance": {
+        "relative": 0.0,
+        "absolute": 0.0,
+        "confidence_multiplier": 0.0
+      }
+    },
+    {
+      "metric_id": "long_run_ns",
+      "unit": "nanoseconds",
+      "tolerance": {
+        "relative": 0.1,
+        "absolute": 0.0,
+        "confidence_multiplier": 1.96
+      }
+    },
+    {
+      "metric_id": "long_amortized_command_ns",
+      "unit": "nanoseconds",
+      "tolerance": {
+        "relative": 0.1,
+        "absolute": 0.0,
+        "confidence_multiplier": 1.96
+      }
+    },
+    {
+      "metric_id": "long_first_command_ns",
+      "unit": "nanoseconds",
+      "tolerance": {
+        "relative": 0.1,
+        "absolute": 0.0,
+        "confidence_multiplier": 1.96
+      }
+    },
+    {
+      "metric_id": "long_command_interval_p95_ns",
+      "unit": "nanoseconds",
+      "tolerance": {
+        "relative": 0.1,
+        "absolute": 0.0,
+        "confidence_multiplier": 1.96
+      }
+    },
+    {
+      "metric_id": "long_command_interval_p99_ns",
+      "unit": "nanoseconds",
+      "tolerance": {
+        "relative": 0.1,
+        "absolute": 0.0,
+        "confidence_multiplier": 1.96
+      }
+    },
+    {
+      "metric_id": "long_allocation_calls",
+      "unit": "count",
+      "tolerance": {
+        "relative": 0.0,
+        "absolute": 0.0,
+        "confidence_multiplier": 0.0
+      }
+    },
+    {
+      "metric_id": "long_requested_bytes",
+      "unit": "bytes",
+      "tolerance": {
+        "relative": 0.0,
+        "absolute": 0.0,
+        "confidence_multiplier": 0.0
+      }
+    }
+  ],
+  "errors": [],
+  "replay": {
+    "command": "boundless-benchmark replay <report-json-path> --crate boundless-runtime --benchmark motion_producer",
+    "benchmark": {
+      "crate_name": "boundless-runtime",
+      "benchmark_name": "motion_producer",
+      "benchmark_id": "boundless-runtime:motion_producer",
+      "benchmark_version": 1,
+      "implementation_version": 1,
+      "implementation_path": "crates/boundless-runtime/benches/performance/motion_producer/motion_producer.rs",
+      "target_name": "motion_producer",
+      "title": "Runtime motion producer",
+      "description": "Run a precompiled three-axis program with a 1 ms logical cycle. The short\nfixture fits in one planner window and the long fixture crosses window\nrefills. Every measured run includes producer setup, linked VM execution,\nstreaming planning, command sampling, and cleanup. The report shows full-run\nlatency, amortized time per emitted command, and fixed-loop allocation metrics.\nA separate instrumented pass records time to first command and callback interval\npercentiles, reported as medians across repetitions."
+    },
+    "checkpoints": [
+      {
+        "name": "HEAD",
+        "git_reference": "HEAD",
+        "resolved_commit": "8c531509156d981ece57ab4f8a0970c0742441334278a1fa124306bf4ac17233"
+      }
+    ],
+    "implementation_commit": "8c531509156d981ece57ab4f8a0970c0742441334278a1fa124306bf4ac17233",
+    "definition_path": "crates/boundless-runtime/benches/performance/motion_producer/motion_producer.blb",
+    "toolkit_commit": "8c531509156d981ece57ab4f8a0970c0742441334278a1fa124306bf4ac17233",
+    "toolkit_fingerprint": "4aed7b033affd62e",
+    "implementation_fingerprint": "64c667170d05ed9b",
+    "workload_fingerprint": "18936ec172c340f7",
+    "implementation_dirty": false,
+    "methodology_version": 2,
+    "parameters": {
+      "long_moves": 96,
+      "short_moves": 3
+    },
+    "settings": {
+      "logical_tick_ns": 1000000,
+      "execution_budget_ns": 1000000,
+      "warmup_operations": 4,
+      "iterations": 8,
+      "repetitions": 7,
+      "batch_size": 1000,
+      "seed": 6840227782638526189,
+      "max_workload_duration_ns": 3600000000000,
+      "max_samples": 21,
+      "sampling_budget_ns": 15000000000,
+      "relative_sample_error": 0.05
+    },
+    "timeout_ms": 60000,
+    "modes": [
+      "latency",
+      "allocations"
+    ],
+    "environment_id": "local-development",
+    "rustc_version": "1.99.0",
+    "rustc_host": "aarch64-apple-darwin",
+    "cargo_version": "cargo 1.99.0 (5f94df478 2026-08-27)",
+    "target_triple": "aarch64-apple-darwin",
+    "cargo_profile": "release",
+    "optimization_level": "3",
+    "debug_info": "0",
+    "debug_assertions": false,
+    "lto": "false",
+    "codegen_units": 16,
+    "panic_strategy": "unwind",
+    "target_features": "aes,crc,dit,dotprod,dpb,dpb2,fcma,fhm,flagm,fp16,frintts,jsconv,lor,lse,neon,paca,pacg,pan,pmuv3,ras,rcpc,rcpc2,rdm,sb,sha2,sha3,ssbs,vh",
+    "cargo_config_fingerprint": null,
+    "features": [],
+    "rustflags": null,
+    "replay_of_report": null,
+    "reproducibility": null
+  }
+}
