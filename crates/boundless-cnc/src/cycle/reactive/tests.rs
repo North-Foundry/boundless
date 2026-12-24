@@ -15,6 +15,8 @@ mod motion;
 mod path;
 mod polyline;
 mod polyline_stress;
+mod timed;
+mod timed_lifecycle;
 
 use super::Reactive;
 use crate::{

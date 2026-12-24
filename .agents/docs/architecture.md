@@ -147,6 +147,18 @@ An optional statically bound closure uses the current exchange during
 references. The worker, HAL, composite coordinator and mathematical trackers
 retain their existing contracts. See [cyclic control](platform.md#cyclic-reactive-control).
 
+### Timed reactive traversal
+
+[TimedTraversal](../../crates/boundless-cnc/src/cycle/reactive/traversal.rs)
+is a single-use velocity authority on `Reactive<MappedPath>`. It borrows
+a result slot and observes the existing scalar state after each successful
+running step. The same generator and static ownership survive reversals,
+protected joins and the transfer to programmed return. The mathematical
+tracker, HAL, worker and composite coordinator have no timer policy.
+The source emits its last command before reporting `MotionOutput::Completed`.
+Execution acknowledges settlement separately through the existing feedback
+checks. See [timing and lifecycle](platform.md#timed-reactive-traversal).
+
 ### Simulated external motion requests
 
 The external device owns the decision to advance, hold or retract. The

@@ -354,6 +354,21 @@ turns, endpoint holds, coordinated pause and resume, stop, and the shared
 allocator counters. Setup, trace reclamation and disconnecting the caller
 are excluded. Invalid targets on either child have a separate fault test.
 
+## Timed traversal
+
+Run `cargo test --locked -p boundless-cnc --lib timed` and
+`cargo test --release --locked -p boundless-cnc --lib million_timed_geometric_worker_exchanges -- --ignored`.
+The simulated bus compares exchanged batches with independently driven
+mixed geometry, covering acceleration, cruise, reversals, holds, joins,
+deadline ties, full circles, delayed settlement and terminal holds.
+Lifecycle tests exercise both phases and composite peers. The release
+stress budget counts at least one million exchanges through settlement
+across fresh runs, excluding post-completion holds. It varies geometry,
+duration and demand, checks pause and resume, and separately interrupts
+both phases with stop and invalid input. The geometric verifier checks
+reachable pieces and finite axis steps, speed, acceleration and jerk.
+The worker heap guard covers steady-state exchanges.
+
 ## Normalized external demand and reversal
 
 Run `cargo test --locked -p boundless-cnc --lib external` and

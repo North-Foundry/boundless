@@ -1,6 +1,8 @@
 //! Statically selected velocity authority for a reactive source.
 
 use crate::{CycleContext, Error};
+use boundless_runtime::OnlineMotionState;
+use std::time::Duration;
 
 /**
  * Nonnegative directional speeds in path units per second.
@@ -62,6 +64,24 @@ pub(crate) enum VelocityInput {
  */
 pub(crate) trait Authority {
     type Start;
+
+    /**
+     * Ordinary velocity sources can be restarted and never complete on their own.
+     */
+    const SINGLE_RUN: bool = false;
+
+    /**
+     * Observe the generated reference after an authorized step. Zero elapsed
+     * time reconciles an endpoint reached while braking for Pause.
+     */
+    fn advanced(&mut self, _state: OnlineMotionState, _elapsed: Duration) {}
+
+    /**
+     * Signal that the final command is ready for feedback settlement.
+     */
+    fn complete(&self) -> bool {
+        false
+    }
 
     /**
      * Supply the initial command before the first running evaluation.

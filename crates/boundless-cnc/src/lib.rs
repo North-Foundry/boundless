@@ -90,3 +90,7 @@ pub mod cyclic_control_workload;
 #[doc(hidden)]
 #[path = "../benches/performance/external_control/workload.rs"]
 pub mod external_control_workload;
+
+#[doc(hidden)]
+#[path = "../benches/performance/timed_traversal/workload.rs"]
+pub mod timed_traversal_workload;

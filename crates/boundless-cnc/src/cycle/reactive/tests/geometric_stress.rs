@@ -2,6 +2,7 @@
 
 mod cyclic;
 mod external;
+mod timed;
 
 use super::{INITIAL, limits, run_execution};
 use crate::{

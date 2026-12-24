@@ -54,3 +54,8 @@ harness = false
 name = "external_control"
 path = "benches/performance/external_control/external_control.rs"
 harness = false
+
+[[bench]]
+name = "timed_traversal"
+path = "benches/performance/timed_traversal/timed_traversal.rs"
+harness = false

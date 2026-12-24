@@ -1,0 +1,22 @@
+# Timed reactive traversal
+
+Measure the CNC worker on a mixed XY path of ten elements at a logical
+1 ms period. Limits for velocity, acceleration and jerk are 1, 100 and
+10000. Demand is constant +1; advance, retract and return velocities are
+1, 0.75 and 1. Compare a timeout at 85 ms with a 1000 ms limit that allows
+the endpoint to be reached. Measure worker ticks from 2 through reference
+completion, including representative reactive, transition and return ticks.
+Time the logical timer update separately in batches. Whole trial sampling
+includes setup and teardown; worker observations exclude them. Heap checks
+use fixed passes. Report logical processing and return durations separately.
+Observed maxima include scheduling effects and do not certify WCET.
+
+>>> setting modes latency,allocations,workload
+>>> setting warmup_operations 1
+>>> setting iterations 1
+>>> setting batch_size 256
+>>> setting repetitions 128
+>>> setting max_samples 256
+>>> setting sampling_budget_ms 15000
+>>> setting relative_sample_error 0.02
+>>> version 1

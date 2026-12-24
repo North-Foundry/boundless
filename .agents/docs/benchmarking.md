@@ -370,6 +370,21 @@ The adaptive trial duration includes setup and shutdown. Allocator checks
 use a separate fixed window. Maximum elapsed times include preemption and
 cannot certify deadlines. Dirty measurements are diagnostic only.
 
+## Timed traversal
+
+Run `cargo run --release --locked -p boundless-benchmark -- run --crate boundless-cnc --benchmark timed_traversal --worktree`.
+The unpaced worker uses ten mixed XY elements, a 1 ms logical period,
+constant positive demand and either an 85 ms timeout or a 1000 ms budget.
+Preflight locates preparation ticks for cruise, the outcome transition,
+return cruise and the last reference. Each phase sample measures the
+whole worker tick from wake to finish. Worker distribution and heap
+checks cover tick two through reference completion. Adaptive sampling
+targets the complete 520-exchange trial including setup and teardown.
+Separate batched measurements exercise the integer period update.
+Logical active and return durations count reference periods independently
+of sampling latency and feedback settlement. Dirty worktree reports remain
+diagnostic only. Observed maxima provide no WCET guarantee.
+
 ## External control and reversal
 
 Run `cargo run --release --locked -p boundless-benchmark -- run --crate boundless-cnc --benchmark external_control --worktree`.

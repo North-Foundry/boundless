@@ -8,6 +8,7 @@ use crate::{
 use boundless_runtime::{OnlineMotion, OnlineMotionState};
 
 pub(crate) mod control;
+pub(crate) mod traversal;
 use control::{Authority, Cyclic, VelocityInput};
 mod path;
 pub(crate) use path::{PathStatus, ReactivePath};
@@ -279,6 +280,9 @@ impl<G: Generator, I: Authority> MotionSource for Reactive<G, I> {
         if context.period != self.period {
             return MotionOutput::Fault("CYCLE_PERIOD");
         }
+        if self.input.complete() {
+            return MotionOutput::Completed;
+        }
         let target = match context.state {
             Execution::Running => {
                 match self.input.request(context, self.target) {
@@ -299,6 +303,9 @@ impl<G: Generator, I: Authority> MotionSource for Reactive<G, I> {
             .advance(target, context.period, &mut self.commands)
         {
             return MotionOutput::Fault(code);
+        }
+        if I::SINGLE_RUN && context.state == Execution::Running && self.fault.is_none() {
+            self.input.advanced(self.motion.state(), context.period);
         }
         MotionOutput::Command(&self.commands[..count])
     }
@@ -344,6 +351,7 @@ impl<G: Generator, I: Authority> MotionExecution for Reactive<G, I> {
      */
     fn apply(&mut self, action: Action<Self::Start>, sample: &Sample) {
         match action {
+            Action::Start(_) if I::SINGLE_RUN && self.state != Execution::Empty => return,
             Action::Start(target)
                 if matches!(
                     self.state,
@@ -364,6 +372,9 @@ impl<G: Generator, I: Authority> MotionExecution for Reactive<G, I> {
             }
             Action::Pause if self.state == Execution::Running => self.state = Execution::Pausing,
             Action::Resume if self.state == Execution::Paused => {
+                if I::SINGLE_RUN {
+                    self.input.advanced(self.motion.state(), Duration::ZERO);
+                }
                 self.state = Execution::Running;
             }
             Action::Stop if self.state.active() => self.state = Execution::Stopping,
@@ -392,7 +403,8 @@ impl<G: Generator, I: Authority> MotionExecution for Reactive<G, I> {
      * A zero crossing with nonzero acceleration is still moving.
      */
     fn settle(&mut self, sample: &Sample, count: usize, seconds: f64) {
-        if !matches!(self.state, Execution::Pausing | Execution::Stopping) {
+        let completing = self.state == Execution::Running && self.input.complete();
+        if !completing && !matches!(self.state, Execution::Pausing | Execution::Stopping) {
             return;
         }
         let reference = self.motion.state();
@@ -409,11 +421,13 @@ impl<G: Generator, I: Authority> MotionExecution for Reactive<G, I> {
             if self.settling as f64 * seconds < 2. {
                 return;
             }
-            self.fault = Some("SETTLE_TIMEOUT");
+            self.fault.get_or_insert("SETTLE_TIMEOUT");
         }
         self.settling = 0;
         self.state = if self.fault.is_some() {
             Execution::Faulted
+        } else if completing {
+            Execution::Completed
         } else if self.state == Execution::Pausing {
             Execution::Paused
         } else {

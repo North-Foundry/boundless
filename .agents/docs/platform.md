@@ -323,6 +323,59 @@ mathematical failure instead terminates the worker before another batch
 is sent. The direct process binding retains its separate zero-on-loss
 behavior. Simulated checks do not certify physical machine safety.
 
+## Timed reactive traversal
+
+Internal CNC setup for one previously mapped path, with illustrative values
+in path units per second and an integer duration:
+
+```rust
+let mut result = TraversalStatus::default();
+let source = path.with_timed_traversal(TimedTraversalConfig {
+    channel: 0,
+    max_duration: Duration::from_millis(500),
+    max_advance_velocity: 2.0,
+    max_retract_velocity: 1.5,
+    return_velocity: 2.5,
+}, &mut result)?;
+```
+
+Pass the source to the worker or a compatible composite and activate once
+with `Action::Start(())`. Use `source.traversal_status()` while holding the
+source or read `result` after the worker releases its borrow. No concurrent
+status publication or public controller command is added. Only an unused
+command source with a valid numerical channel can bind. The two external
+scales must be finite and nonnegative. Duration and finite return speed
+must be strictly positive.
+
+* `Idle` holds until activation. `Reactive` applies the normalized external
+  demand from exchange N while preparing the reference sent at N+1.
+* Each successful reactive Running evaluation charges one whole logical
+  period using saturating `Duration` addition, including zero, retreat and
+  stationary requests. Expiry is rounded up to the first whole tick at or
+  beyond the deadline. This measures operating time, independent of wall
+  time, physical braking and any process duty cycle.
+* After advancing, scalar `s = L, v = a = 0` wins even on the expiry tick
+  (`ReachedEnd`). Otherwise expiry latches `TimedOut`. Cartesian coincidence
+  cannot complete a full circle. The outcome remains fixed through return.
+* `Returning` requests `-return_velocity` on the next evaluation, without
+  waiting for a join. If N closes the reactive interval, N+1 sends its last
+  reference and prepares the first return request for transmission at N+2.
+  Forward travel can continue during jerk-limited braking. Every running
+  return evaluation still validates the current normalized channel. Missing,
+  stale, non-finite or out-of-range data trigger controlled fault braking.
+* `Completed` requires scalar `s = v = a = 0`, possibly already true at
+  timeout. The last reference is held. Execution waits for feedback settlement
+  on the subsequent exchanges with the existing two-second timeout. In a
+  composite only owned axes must settle. Ideal feedback does not certify
+  physical position. Further starts require a fresh source.
+
+Pause freezes phase and time starting with the evaluation accepting Pause,
+including deceleration and the paused hold. Resume reconciles a terminal
+endpoint reached while braking before applying the current input. A return
+that stopped at home during pause checks the channel on resume before
+finishing. Stop and fault inhibit progression and automatic return. Read the
+CNC lifecycle alongside the retained phase and outcome to detect interruptions.
+
 ## Normalized external demand
 
 The simulated device supplies a dimensionless demand in the closed interval
