@@ -1,0 +1,15 @@
+# Reactive circular path tick and geometry cost
+
+Measure reactive arc ticks across motion phases, compare each phase with an
+axis aligned line using the arc's effective scalar limits, isolate normalized
+geometry sampling, and check heap activity through one million varying ticks.
+
+>>> setting modes latency,allocations
+>>> setting warmup_operations 4
+>>> setting iterations 1
+>>> setting repetitions 2048
+>>> setting max_samples 4096
+>>> setting batch_size 1000000
+>>> setting sampling_budget_ms 3000
+>>> setting relative_sample_error 0.02
+>>> version 1

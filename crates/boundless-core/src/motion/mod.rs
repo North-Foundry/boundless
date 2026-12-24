@@ -1,3 +1,4 @@
+mod circular_arc;
 mod circular_path;
 mod commanded_velocity;
 mod cursor;
@@ -15,6 +16,7 @@ mod planning;
 mod primitive;
 mod profile;
 mod progress;
+mod reactive_circular_path;
 mod reactive_linear_path;
 mod timed_movement;
 mod timed_movement_sample;
@@ -22,6 +24,7 @@ mod timing;
 mod trajectory;
 mod validation;
 
+pub use circular_arc::CircularArc;
 pub use circular_path::CircularPath;
 pub use commanded_velocity::{CommandedVelocity, CommandedVelocityError, PathVelocity};
 pub use cursor::{CursorBoundary, CursorError, CursorStep, PathCursor};
@@ -57,6 +60,7 @@ pub use profile::{
     MotionProfile, MotionProfileGenerator, ProfileDerivative, ProfileError, ProfileSample,
     validate_profile_sample,
 };
+pub use reactive_circular_path::ReactiveCircularPath;
 pub use reactive_linear_path::{ReactiveLinearPath, ReactivePathError, ReactivePolyline};
 pub use timed_movement::TimedMovement;
 pub use timed_movement_sample::TimedMovementSample;

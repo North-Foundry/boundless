@@ -1,4 +1,7 @@
 //! Axis geometry, interpolation, and deterministic externally clocked motion execution.
+//!
+//! Use [`CircularArc`] for a programmed sweep and [`CircularPath`] for a fillet.
+//! [`ReactiveCircularPath`] adds signed, bounded velocity tracking to a sweep.
 #![forbid(unsafe_code)]
 
 mod axes;
@@ -14,25 +17,25 @@ mod motion;
 
 pub use motion::{
     ArcLengthPath, AxisKinematicLimit, AxisKinematicLimits, AxisKinematicLimitsBuilder,
-    BlendFallback, BoundaryDiagnostic, BoundarySelection, CircularPath, CommandedVelocity,
-    CommandedVelocityError, CornerAction, CornerDiagnostic, CursorBoundary, CursorError,
-    CursorStep, DerivativeBounds, ExecutionCapacities, ExecutionContext, ExecutionError,
-    ExecutionEvent, ExecutionSnapshot, ExecutionState, ExecutionStep, FaultCode, FaultDetails,
-    FaultSource, FeedRate, FeedRateError, FeedUnit, GeometricPlan, Geometry, IncrementalLookAhead,
-    JunctionCondition, KinematicError, LinearPath, LookAheadStrategy, LookAheadWindow, MetricError,
-    MotionBlock, MotionBoundary, MotionDiagnostics, MotionError, MotionExecutor,
-    MotionExecutorBuilder, MotionFault, MotionFragment, MotionLaw, MotionPlan, MotionPlanner,
-    MotionPrimitive, MotionProfile, MotionProfileGenerator, MotionSegmentRef, MotionTiming,
-    MotionValidator, MovementBuffer, OnlineMotion, OnlineMotionError, OnlineMotionState, Path,
-    PathControl, PathCursor, PathDerivatives, PathLength, PathMetric, PathPlanner, PathStrategy,
-    PathTolerance, PathVelocity, PlanningDiagnostics, PlanningError, PlanningSegment,
-    PreparationError, PreparedEvent, PreparedOutcome, PreparedStep, PrimitiveError, PrimitiveId,
-    PrimitiveResult, PrimitiveStatus, ProfileDerivative, ProfileError, ProfileSample,
-    ProgressConstraints, ProposedMotion, ReactiveLinearPath, ReactivePathError, ReactivePolyline,
-    SegmentDiagnostic, SegmentSource, StreamInput, StreamingConfig, StreamingError,
-    StreamingPlanner, StreamingPolicy, StreamingStats, TimedMovement, TimedMovementSample,
-    Trajectory, TrajectoryBuilder, TrajectoryCursor, TrajectorySegment, ValidationContext,
-    ValidationError, ValidationPipeline, VelocityReduction, WindowStatus, euclidean_linear_length,
-    project_linear_constraints, project_nonlinear_constraints, validate_path_sample,
-    validate_profile_sample,
+    BlendFallback, BoundaryDiagnostic, BoundarySelection, CircularArc, CircularPath,
+    CommandedVelocity, CommandedVelocityError, CornerAction, CornerDiagnostic, CursorBoundary,
+    CursorError, CursorStep, DerivativeBounds, ExecutionCapacities, ExecutionContext,
+    ExecutionError, ExecutionEvent, ExecutionSnapshot, ExecutionState, ExecutionStep, FaultCode,
+    FaultDetails, FaultSource, FeedRate, FeedRateError, FeedUnit, GeometricPlan, Geometry,
+    IncrementalLookAhead, JunctionCondition, KinematicError, LinearPath, LookAheadStrategy,
+    LookAheadWindow, MetricError, MotionBlock, MotionBoundary, MotionDiagnostics, MotionError,
+    MotionExecutor, MotionExecutorBuilder, MotionFault, MotionFragment, MotionLaw, MotionPlan,
+    MotionPlanner, MotionPrimitive, MotionProfile, MotionProfileGenerator, MotionSegmentRef,
+    MotionTiming, MotionValidator, MovementBuffer, OnlineMotion, OnlineMotionError,
+    OnlineMotionState, Path, PathControl, PathCursor, PathDerivatives, PathLength, PathMetric,
+    PathPlanner, PathStrategy, PathTolerance, PathVelocity, PlanningDiagnostics, PlanningError,
+    PlanningSegment, PreparationError, PreparedEvent, PreparedOutcome, PreparedStep,
+    PrimitiveError, PrimitiveId, PrimitiveResult, PrimitiveStatus, ProfileDerivative, ProfileError,
+    ProfileSample, ProgressConstraints, ProposedMotion, ReactiveCircularPath, ReactiveLinearPath,
+    ReactivePathError, ReactivePolyline, SegmentDiagnostic, SegmentSource, StreamInput,
+    StreamingConfig, StreamingError, StreamingPlanner, StreamingPolicy, StreamingStats,
+    TimedMovement, TimedMovementSample, Trajectory, TrajectoryBuilder, TrajectoryCursor,
+    TrajectorySegment, ValidationContext, ValidationError, ValidationPipeline, VelocityReduction,
+    WindowStatus, euclidean_linear_length, project_linear_constraints,
+    project_nonlinear_constraints, validate_path_sample, validate_profile_sample,
 };

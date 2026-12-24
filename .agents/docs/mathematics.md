@@ -37,6 +37,33 @@ exact ratio of binary64 distance and speed and round upward to integer
 nanoseconds. Interior interpolation and cursor positions still use binary64
 arithmetic and therefore retain normal rounding limitations.
 
+## Programmed circular arcs
+
+Keep the starting direction separate from the signed phase so a short
+sweep survives a large starting angle. Reduce the phase to the nearest
+quarter turn using a fused residual. The remaining angle t has magnitude
+at most π/4. Use the standard `sin_cos` and the identity
+cos(t) − 1 = −sin(t)²/(1 + cos(t)) for local displacement. Near a translated
+extremum this preserves a small sag even when cosine rounds to one.
+Cardinal rotations permute and negate the stored initial radius, so both
+signs of a full turn return exactly to the initial Cartesian coordinates.
+
+The [reactive circle envelope](motion.md#continuous-derivative-bounds)
+factors the speed roots and evaluates remaining capacity as
+B sqrt(1 − (used/B)²). Round estimated consumption upwards and residual
+budgets downwards, rejecting unrepresentable or exhausted budgets. Scalar
+limits are sufficient in exact arithmetic. Binary64 state integration,
+phase reduction and trigonometric functions remain subject to roundoff.
+Spatial detail below the coordinate spacing can disappear. A distinguishable
+scalar endpoint therefore remains essential even for a short arc.
+
+The [CNC arc mapping](platform.md#finite-cnc-arcs) permutes the two plane
+components by exact axis ID. This preserves the per-component bounds when
+the supplied caps correspond to those physical drives in millimeters.
+A scale factor or coupled Jacobian would require separate certification.
+The worker uses scalar rest and distance to classify endpoints, including
+the two identical Cartesian references of a full turn.
+
 ## Interpolation at extreme scale
 
 Affine acceleration uses the same overflow-aware product as signed velocity

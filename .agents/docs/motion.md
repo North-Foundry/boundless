@@ -133,6 +133,75 @@ derivatives as well as coordinates to identify rest. An interior sample
 that rounds up to the final knot reports the preceding representable
 distance. Axis samples and dynamic state still use local travel.
 
+## Reactive circular motion
+
+[CircularArc](../../crates/boundless-core/src/motion/circular_arc.rs) is a
+programmed `Path` in an ordered pair of distinct Cartesian axes in a linear
+millimeter space. `CircularPath::fillet` needs adjacent lines and represents a
+tangent transition. A programmed arc instead takes a center, plane indices,
+positive radius, starting angle and signed sweep in radians. A positive
+sweep turns from the first axis towards the second. A negative sweep turns
+clockwise in that ordered plane. Other axes retain their center coordinates.
+One turn is the maximum. Construction rejects nonfinite geometry, a zero
+length, indistinguishable partial endpoints and an unrepresentable circle.
+
+[ReactiveCircularPath](../../crates/boundless-core/src/motion/reactive_circular_path.rs)
+owns the arc and the same bounded scalar generator as a reactive line.
+Distance s ranges from zero to L = r |sweep|. Positive requests advance,
+negative requests retrace the same arc, and zero brakes in place. At an
+endpoint an outward request holds indefinitely. Even at one complete turn,
+s = 0 and s = L remain distinct, with identical Cartesian references.
+The controller determines when to end a run. There is no automatic wrapping.
+
+### Continuous derivative bounds
+
+Let U be the outward unit radius, T the signed unit tangent along increasing
+distance, and v, a, j the signed scalar derivatives. Then dU/ds = T/r and
+dT/ds = −U/r. The physical derivatives are
+
+```text
+velocity     = T v
+acceleration = T a − U v²/r
+jerk         = T (j − v³/r²) − U 3va/r
+```
+
+Take V, A, J as the separate minima of both moving axes' velocity,
+acceleration and jerk limits. Include the optional deceleration in A.
+The inactive coordinates have zero derivatives. For scalar caps u, b, k
+the two orthogonal directions bound every component throughout every
+constant-jerk phase, including both one-sided values at a switch:
+
+```text
+|velocity_i|     ≤ u
+|acceleration_i| ≤ hypot(b, u²/r)
+|jerk_i|         ≤ hypot(k + u³/r², 3ub/r)
+```
+
+The setup uses a fixed envelope. With w = u/r choose
+
+```text
+u = min(V, sqrt(A r/2), cbrt(J r²/4))
+b = min(sqrt(A² − (u w)²), J/(6w))
+k = sqrt(J² − (3 b w)²) − u w²
+```
+
+The speed choice reserves at most half the acceleration for curvature and
+one quarter of jerk for rotation at cruise. The acceleration choice reserves
+at most half the jerk for the radial cross term. The remaining Euclidean
+budgets determine positive tangential caps. Inserting these inequalities
+gives bounds V, A and J for all travel directions, including braking.
+These sufficient bounds assume the scalar tracker's continuous phase
+contract. They can underuse strongly asymmetric drives or very short sweeps
+because the projection covers every orientation and all scalar extrema
+simultaneously. The generic planned nonlinear projector does not accept a
+jerk constraint, so this projection is specific to the circle.
+
+Storage and setup are O(D) in the number of axes. A tick performs one
+bounded solve with at most 160 midpoint probes, one standard sine/cosine
+pair and two moving-axis updates. It leaves stationary references untouched.
+Rejected requests and numerical failures preserve the last committed sample.
+See [numerical details](mathematics.md#programmed-circular-arcs).
+
 ## Temporal profiles
 
 A `MotionProfile` answers how normalized progress evolves over time. It owns a positive finite `Duration` and samples an explicit elapsed time in [zero, duration]:

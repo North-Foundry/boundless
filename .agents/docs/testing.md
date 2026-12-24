@@ -163,6 +163,25 @@ for signed retargeting with variable periods and independent stopping
 distance, derivative and jerk checks over one million ticks. The
 `reactive_polyline` benchmark checks cyclic allocator activity separately.
 
+## Reactive circular coverage
+
+Run `cargo test --locked -p boundless-core --test reactive_circular_path --test reactive_circular_dynamics`.
+The functional cases check ordered Cartesian planes, signed sweeps through
+a full turn, endpoint identity, invalid inputs and asymmetric limits.
+The analytical tests check the continuous acceleration and jerk norm
+inequalities over 181 radius scales, independent angular projections,
+both extrema of scalar jerk and exact cruise acceleration secants.
+They include a translated short arc and a phase crossing 0/2π.
+
+Run `cargo test --release --locked -p boundless-core --test reactive_circular_stress -- --include-ignored`.
+Six fixed scenarios total 1,000,002 one-millisecond ticks. Each includes
+two complete round trips and fixed-seed signed updates. Radius and angular
+reference checks use a scale-relative allowance of 32 binary64 epsilons
+for the two different trigonometric evaluation orders and translations.
+Finite-difference jerk includes the roundoff of both acceleration samples
+divided by the period. The independent `reactive_circular_path` benchmark
+counts allocator calls over a fixed batch with the shared toolkit.
+
 ## Deterministic CAM coverage
 
 Run both sizes of the connected contour suite with

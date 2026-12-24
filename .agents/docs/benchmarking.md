@@ -330,6 +330,24 @@ zero allocations, reallocations and deallocations.
 Dirty runs return exit 5 and produce excluded `.invalid` reports.
 Use `--head-only` on a clean committed version for an official checkpoint.
 
+## Reactive circular path
+
+Run `cargo run --release --locked -p boundless-benchmark -- run --crate boundless-core --benchmark reactive_circular_path --worktree`.
+The [workload](../../crates/boundless-core/benches/performance/reactive_circular_path/reactive_circular_path.blb)
+compares a 1 mm radius, 0.04037 radian arc with an axis-aligned line of
+equal length. Both trackers use identical effective scalar limits. Preflight
+checks both scalar states before and after each measured operation.
+With 1 ms ticks, observations include the first acceleration tick, cruise,
+braking onset, the first negative velocity, braking on a zero request and
+the tick reaching exact endpoint rest. Fixture construction is excluded.
+Separate `Path::sample` observations isolate normalized position evaluation.
+The timer's resolution limits comparisons of very short calls.
+
+The fixed allocator batch interleaves four prepared arcs with 512-request
+patterns containing full trips, stops and rapid changes. The default counts
+one million ticks. Dirty reports are diagnostic and excluded from history.
+Maximum observations do not certify worst-case execution time.
+
 ## Reactive polyline tick latency
 
 Run `cargo run --release --locked -p boundless-benchmark -- run --crate boundless-core --benchmark reactive_polyline --worktree`.

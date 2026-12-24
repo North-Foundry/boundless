@@ -365,7 +365,7 @@ impl ArcLengthPath for CircularPath {
 /**
  * Require every axis to be linear and measured in millimeters.
  */
-fn is_linear_millimeter_space(position: &Position) -> bool {
+pub(super) fn is_linear_millimeter_space(position: &Position) -> bool {
     position
         .axis_space()
         .axes()
