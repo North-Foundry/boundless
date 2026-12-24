@@ -102,3 +102,7 @@ pub mod reactive_sequence_workload;
 #[doc(hidden)]
 #[path = "../benches/performance/periodic_retraction/workload.rs"]
 pub mod periodic_retraction_workload;
+
+#[doc(hidden)]
+#[path = "../benches/performance/partial_retraction/workload.rs"]
+pub mod partial_retraction_workload;

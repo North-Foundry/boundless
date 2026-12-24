@@ -69,3 +69,8 @@ harness = false
 name = "periodic_retraction"
 path = "benches/performance/periodic_retraction/periodic_retraction.rs"
 harness = false
+
+[[bench]]
+name = "partial_retraction"
+path = "benches/performance/partial_retraction/partial_retraction.rs"
+harness = false

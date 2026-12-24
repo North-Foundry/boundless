@@ -1,0 +1,27 @@
+# Partial periodic retraction
+
+Measure matched origin and partial retractions on ten mixed XY elements
+through the mirrored CNC worker. Use 1 ms ticks, a 180 ms reactive budget,
+60 ms intervals, 20 ms dwell, and a 0.015 mm partial distance. Both cases
+use velocity, acceleration and jerk limits of 1, 100 and 10000.
+A separate reversal requests an infeasible 0.000001 mm return and exercises
+the configured origin fallback. Measure worker phases, pooled exchanges,
+whole trials, and isolated destination and bound operations. Preparation
+and teardown are excluded from individual operation timings. Fixed heap
+passes cover the same worker windows and bound operations. Observed maxima
+do not certify WCET.
+
+The origin control uses the periodic_retraction fixture. Compare the
+corresponding timed_traversal, reactive_sequence, periodic_retraction and
+reactive_bound reports for context. Their workloads and metric boundaries
+differ, so their values are not interchangeable with these measurements.
+
+>>> setting modes latency,allocations
+>>> setting warmup_operations 1
+>>> setting iterations 1
+>>> setting batch_size 256
+>>> setting repetitions 128
+>>> setting max_samples 256
+>>> setting sampling_budget_ms 15000
+>>> setting relative_sample_error 0.02
+>>> version 1

@@ -398,6 +398,22 @@ check heap activity. Use the unchanged timed and sequence scenarios for
 historical comparisons with the policy disabled. The new workload has its
 own baseline. These measurements do not certify WCET.
 
+## Partial periodic retraction
+
+Run `cargo run --release --locked -p boundless-benchmark -- run --crate boundless-cnc --benchmark partial_retraction --head-only`
+on a clean commit. The matched origin and partial workloads share the
+periodic fixture, geometry, limits, demand and logical timers. The partial
+case selects an interior stop on the initial straight run. Preflight finds
+the trigger, reverse motion, braking, feedback confirmation, dwell and
+first resumed evaluation. A separate reversal exercises the explicit
+infeasible-stop fallback. Compare pooled worker exchanges separately
+from total trial time, since the distances and exchange counts differ.
+Prepared scalar operations isolate target calculation, installation,
+rejection, braking, removal and renewed reverse motion. Fixed heap passes
+cover the worker and prepared operations. Use the existing periodic, timed,
+sequence and core bound workloads for Git comparisons. Timing includes
+clock resolution and scheduling noise. Observed maxima are not WCET.
+
 ## Timed traversal
 
 Run `cargo run --release --locked -p boundless-benchmark -- run --crate boundless-cnc --benchmark timed_traversal --worktree`.
