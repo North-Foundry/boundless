@@ -258,6 +258,18 @@ impl ReactiveGeometricPath {
     }
 
     /**
+     * Test rest at the active lower limit, or the origin if unrestricted.
+     * Local state distinguishes coincident or rounded global references.
+     */
+    pub fn at_lower_bound(&self) -> bool {
+        self.active == self.lower_block.unwrap_or(0)
+            && match &self.blocks[self.active].tracker {
+                Tracker::Lines(lines) => lines.at_lower_bound(),
+                Tracker::Arc(arc) => arc.at_lower_bound(),
+            }
+    }
+
+    /**
      * Restore access to all blocks without resetting any geometric tracker.
      */
     pub fn clear_lower_bound(&mut self) {

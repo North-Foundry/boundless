@@ -112,6 +112,13 @@ impl BoundedMotion {
             && self.motion.acceleration == 0.
     }
 
+    /** Test the local stop directly, before publishing a rounded path distance. */
+    pub(crate) fn at_lower_bound(&self) -> bool {
+        self.motion.position == self.lower
+            && self.motion.release_velocity == 0.
+            && self.motion.acceleration == 0.
+    }
+
     /** Report whether the current reference is at rest at the permanent start of the run. */
     pub(crate) fn at_start(&self) -> bool {
         self.motion.position == 0.

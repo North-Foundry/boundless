@@ -12,7 +12,7 @@ mod bridge_tests;
 pub use boundless_sdk::{
     AxisKinematicLimit, AxisKinematicLimits, AxisSpace, CircularArc, LinearPath, OnlineMotion,
     OnlineMotionState, PathElement, ReactiveCircularPath, ReactiveGeometricPath,
-    ReactiveLinearPath, ReactivePolyline,
+    ReactiveLinearPath, ReactivePathError, ReactivePolyline,
 };
 pub use diagnostic::{Diagnostic, RuntimeError};
 pub use program::{Program, compile};

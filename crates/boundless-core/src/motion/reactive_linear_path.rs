@@ -138,6 +138,14 @@ impl ReactiveLinearPath {
     }
 
     /**
+     * Test rest at the active lower limit, or the origin if unrestricted.
+     * Local state distinguishes coincident or rounded global references.
+     */
+    pub fn at_lower_bound(&self) -> bool {
+        self.tracker.at_lower_bound()
+    }
+
+    /**
      * Reopen travel to the original start, preserving continuous braking.
      */
     pub fn clear_lower_bound(&mut self) {

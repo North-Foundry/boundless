@@ -129,3 +129,11 @@ corresponding local reference, since multiple local values can share a global
 coordinate. Position accuracy remains limited by the spacing of the cumulative
 distance, local affine arithmetic and the original geometry. A matching
 rounded coordinate alone does not establish rest.
+
+Use `at_lower_bound()` to recognize a stopped reference. This checks exact
+local position, zero velocity and zero acceleration on the bound run and
+block, or at the permanent start when unrestricted. A protected junction
+can be stationary on another run. A repeated Cartesian point can represent
+several different scalar distances. Neither is sufficient to confirm a stop.
+The published distance at an accepted bound may round upward. Compare it
+with the trigger when a programmed retreat requires a distinct position.

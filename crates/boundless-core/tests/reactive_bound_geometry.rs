@@ -98,10 +98,12 @@ fn polyline_bound_crosses_collinear_knots_and_releases() {
     assert!(visited.into_iter().all(|v| v));
     let stopped = path.state();
     assert_eq!(stopped.position, 1.25);
+    assert!(path.at_lower_bound());
     for _ in 0..10 {
         assert_eq!(path.tick(-4., DT).unwrap(), stopped);
     }
     path.clear_lower_bound();
+    assert!(!path.at_lower_bound());
     for _ in 0..15_000 {
         if path.tick(-4., DT).unwrap().position == 0. {
             break;
@@ -143,6 +145,7 @@ fn protected_join_and_bound_on_join() {
     assert_eq!(path.state().position, 3.);
     assert!(path.axes().iter().all(|s| rest(*s)));
     path.clear_lower_bound();
+    assert!(!path.at_lower_bound());
     for _ in 0..15_000 {
         if path.tick(-4., DT).unwrap().position == 0. {
             break;
@@ -236,6 +239,7 @@ fn mixed_bound_retracts_across_blocks_and_can_be_replaced() {
     let mut old = path.axes().to_vec();
     for _ in 0..30_000 {
         let s = path.tick(-4., DT).unwrap();
+        assert_eq!(path.at_lower_bound(), rest(s) && s.position == 1.);
         visited[path.active_element()] = true;
         dynamics(&old, path.axes());
         old.copy_from_slice(path.axes());
@@ -445,6 +449,7 @@ fn arc_floor_rounds_toward_the_permitted_side() {
     path.try_set_lower_bound(target).unwrap();
     let state = path.tick(-4., long).unwrap();
     assert!(rest(state));
+    assert!(path.at_lower_bound());
     assert!(
         (target..=target.next_up()).contains(&state.position),
         "{state:?}"
@@ -490,7 +495,9 @@ fn mixed_current_bound_retains_sub_ulp_local_travel() {
     assert!(rest(current));
     let axes = path.axes().to_vec();
     assert!(axes[1].position > end[1] && axes[1].position < end[1] + 1.);
+    assert!(!path.at_lower_bound());
     path.try_set_lower_bound(current.position).unwrap();
+    assert!(path.at_lower_bound());
     assert_eq!(path.tick(-2., long).unwrap(), current);
     assert_eq!(path.axes(), axes);
 }

@@ -270,6 +270,14 @@ impl ReactivePolyline {
     }
 
     /**
+     * Test rest at the active lower limit, or the origin if unrestricted.
+     * Local state distinguishes coincident or rounded global references.
+     */
+    pub fn at_lower_bound(&self) -> bool {
+        self.active_run == self.lower.map_or(0, |(run, _)| run) && self.tracker.at_lower_bound()
+    }
+
+    /**
      * Remove the run restriction without moving the active reference.
      */
     pub fn clear_lower_bound(&mut self) {
