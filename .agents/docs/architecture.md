@@ -117,6 +117,16 @@ workspace lifecycle, numerical limits and selection API are documented in
 The owned and prepared APIs share MotionExecutor::advance. The executor owns prepared storage and keeps queue and plan lifetimes separate from borrowed step observations.
 See [prepared execution](prepared-execution.md) for the full contract.
 
+## Mixed reactive geometry in core
+
+[ReactiveGeometricPath](../../crates/boundless-core/src/motion/reactive_geometric_path.rs)
+accepts an ordered sequence of `PathElement::Line` and `PathElement::Arc`.
+It owns a prepared `ReactivePolyline` for each maximal contiguous sequence
+of lines and a `ReactiveCircularPath` per arc. Both retain their own bounded
+scalar tracker and output buffers. One tracker advances on each tick.
+The public scalar coordinate and original element index span all blocks.
+See [mixed travel](motion.md#mixed-reactive-travel).
+
 ### Controller replies at actor exit
 
 The actor owns the sole sender of a lifetime channel. Synchronous request

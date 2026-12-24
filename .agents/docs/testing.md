@@ -163,6 +163,21 @@ for signed retargeting with variable periods and independent stopping
 distance, derivative and jerk checks over one million ticks. The
 `reactive_polyline` benchmark checks cyclic allocator activity separately.
 
+## Mixed reactive geometry
+
+Run `cargo test --locked -p boundless-core --test reactive_geometric_path --test reactive_geometric_dynamics`.
+Check both traversal directions, reversal around exact stops, coincident
+points, local projection limits, line-only equivalence, 10,000 elements
+and loss of global knot precision. Analytical checks include normal
+acceleration and the interval-average rotating geometric jerk at cruise.
+
+Run `cargo test --release --locked -p boundless-core --test reactive_geometric_stress -- --include-ignored`.
+One million logical 1 ms ticks compare independent replay, active index,
+position, velocity and acceleration with the programmed geometry and test
+sampled derivative bounds. These discrete checks complement the continuous
+[junction argument](mathematics.md#mixed-path-junctions). The separate
+official benchmark measures allocator activity.
+
 ## Reactive circular coverage
 
 Run `cargo test --locked -p boundless-core --test reactive_circular_path --test reactive_circular_dynamics`.

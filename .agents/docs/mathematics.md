@@ -64,6 +64,26 @@ A scale factor or coupled Jacobian would require separate certification.
 The worker uses scalar rest and distance to classify endpoints, including
 the two identical Cartesian references of a full turn.
 
+## Mixed path junctions
+
+For distance-parametrized q, the axis derivatives are q′v,
+q″v² + q′a and q‴v³ + 3q″va + q′j. Matching tangent alone leaves
+an acceleration jump (q″right − q″left)v². At a tangent line-to-arc
+join its magnitude would be v²/r. Reaching v = a = 0 makes velocity
+and acceleration continuous for either direction at every supported
+join. Jerk may change discontinuously between bounded one-sided values.
+The line projection and circular envelope apply on their respective sides.
+No nonzero state transfers to a different set of limits.
+
+Distances accumulate within a line block using its checked trajectory.
+Add its fixed preceding offset to each knot and to the public local
+distance. Check adjacent global knots for finite, strict ordering with
+at least one interior binary64 value. Local integration avoids subtracting
+large offsets. Rounding can still mask tiny increments in the published
+coordinate. An interior local distance that rounds onto a block boundary
+is reported at the nearest representable interior distance. Decisions to
+leave a block use local endpoint rest.
+
 ## Interpolation at extreme scale
 
 Affine acceleration uses the same overflow-aware product as signed velocity

@@ -330,6 +330,25 @@ zero allocations, reallocations and deallocations.
 Dirty runs return exit 5 and produce excluded `.invalid` reports.
 Use `--head-only` on a clean committed version for an official checkpoint.
 
+## Reactive mixed geometric path
+
+Run `cargo run --release --locked -p boundless-benchmark -- run --crate boundless-core --benchmark reactive_geometric_path --worktree`.
+The [workload](../../crates/boundless-core/benches/performance/reactive_geometric_path/reactive_geometric_path.blb)
+prepares a Z line, XY arc and Z line with 0.04037 mm travel each and
+identical effective scalar limits. Preflight checks both sides of each
+timed tick. Distinguish arrival at rest from departure on the next tick.
+The measured inversion crosses into negative velocity. Timings include
+reading axis references and the active index, excluding preparation.
+
+Selection alone uses a fixed interior reference near the end of one
+collinear run of 10, 100, 1,000 or 10,000 unit lines. Individual calls
+can approach timer resolution. A second distribution uses per-call
+averages over 256 repeated lookups on that reference. Its percentiles
+describe batch means. The independent fixed allocation check exercises
+one million ticks, including both directions of every junction, different
+radii, full circles, endpoint holds and rapid retargeting. Dirty worktree
+observations are diagnostic and observed maxima do not certify WCET.
+
 ## Reactive circular path
 
 Run `cargo run --release --locked -p boundless-benchmark -- run --crate boundless-core --benchmark reactive_circular_path --worktree`.

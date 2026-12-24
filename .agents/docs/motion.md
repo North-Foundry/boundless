@@ -202,6 +202,37 @@ pair and two moving-axis updates. It leaves stationary references untouched.
 Rejected requests and numerical failures preserve the last committed sample.
 See [numerical details](mathematics.md#programmed-circular-arcs).
 
+## Mixed reactive travel
+
+Construct `ReactiveGeometricPath::new(elements, &limits)` in a homogeneous
+linear millimeter space. All declared axes must match in order, kind and
+unit. Joins require exact equality of the represented coordinates. Sample
+a preceding arc at progress 1 to obtain the exact next line origin when
+roundoff matters. Preparation rejects empty or disconnected paths, invalid
+derivative limits and cumulative intervals without a representable interior.
+
+`tick(request, period)` advances signed travel in mm/s. Read `state()`,
+`axes()`, `active_element()` and `length()` without copying the path.
+`moving_axes()` borrows the ordered union of coordinates with nonzero
+line directions or membership in any arc plane. This list is prepared
+once and includes returning motion with zero net displacement.
+Inside a line block, [polyline rules](#reversible-polylines) apply.
+Each arc has its own [envelope](#continuous-derivative-bounds). All joins
+involving an arc require complete rest, including tangent and arc-to-arc
+joins. The arriving tracker owns the join through any leftover time.
+Zero holds there. A subsequent signed request may enter the adjacent
+block or return into the arriving one. Outward requests at the path ends
+hold indefinitely. Full turns and intersections never trigger wrapping.
+
+Trackers behind the active one are parked at their ends. Those ahead
+remain at their starts. This invariant follows from initially placing
+all trackers at zero and crossing only after rest. It permits retraction
+without reconstructing geometry. An unsuccessful tick preserves the active
+block and its references. The block index changes by at most one per tick.
+Selection is constant time across blocks and logarithmic within a
+collinear run. One bounded solve and O(D + log N) work suffice for D axes
+and N elements. Prepared geometry and per-block storage take O(ND) space.
+
 ## Temporal profiles
 
 A `MotionProfile` answers how normalized progress evolves over time. It owns a positive finite `Duration` and samples an explicit elapsed time in [zero, duration]:

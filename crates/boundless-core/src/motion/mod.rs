@@ -17,6 +17,7 @@ mod primitive;
 mod profile;
 mod progress;
 mod reactive_circular_path;
+mod reactive_geometric_path;
 mod reactive_linear_path;
 mod timed_movement;
 mod timed_movement_sample;
@@ -61,6 +62,7 @@ pub use profile::{
     validate_profile_sample,
 };
 pub use reactive_circular_path::ReactiveCircularPath;
+pub use reactive_geometric_path::{PathElement, ReactiveGeometricPath};
 pub use reactive_linear_path::{ReactiveLinearPath, ReactivePathError, ReactivePolyline};
 pub use timed_movement::TimedMovement;
 pub use timed_movement_sample::TimedMovementSample;

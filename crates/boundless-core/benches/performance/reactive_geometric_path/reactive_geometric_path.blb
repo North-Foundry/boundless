@@ -1,0 +1,21 @@
+# Reactive geometric path phases and selection
+
+Measure prepared line and arc cruise, join arrival and departure, anticipatory
+braking, inversion, and active element selection at 10 through 10,000 elements.
+The line and arc phases use matched scalar limits. Selection is measured on an
+interior element near the end of one collinear group. Report individual
+calls and per-call means of 256 repeated lookups. The inversion tick
+crosses into negative velocity after 30 forward and 20 reverse requests. The separate allocation
+check exercises a deterministic mixed path for at least one million ticks,
+checking geometry, axis dynamics, joins and both endpoints. Timing summaries
+include median, P99 and maximum observed latency. Timing does not certify WCET.
+
+>>> setting modes latency,allocations
+>>> setting warmup_operations 4
+>>> setting iterations 1
+>>> setting repetitions 2048
+>>> setting max_samples 4096
+>>> setting batch_size 1000000
+>>> setting sampling_budget_ms 3000
+>>> setting relative_sample_error 0.02
+>>> version 1

@@ -138,6 +138,35 @@ impl ReactivePolyline {
         })
     }
 
+    /**
+     * Test participation during setup using the same projected directions
+     * used for derivatives, including authoritative local displacements.
+     */
+    pub(in crate::motion) fn moves_axis(&self, index: usize) -> bool {
+        self.directions
+            .chunks_exact(self.axes.len())
+            .any(|direction| direction[index] != 0.)
+    }
+
+    /**
+     * Borrow checked knots when embedding lines in a longer path.
+     */
+    pub(in crate::motion) fn trajectory(&self) -> &Trajectory {
+        &self.trajectory
+    }
+
+    /**
+     * Test local rest before leaving the block. The published cumulative
+     * distance can round to a boundary while the last run is still interior.
+     */
+    pub(in crate::motion) fn at_boundary(&self, forward: bool) -> bool {
+        if forward {
+            self.active_run + 1 == self.runs.len() && self.tracker.at_end()
+        } else {
+            self.active_run == 0 && self.tracker.at_start()
+        }
+    }
+
     /** Return total finite Euclidean travel and its coordinate unit. */
     pub fn length(&self) -> &PathLength {
         self.trajectory.length()

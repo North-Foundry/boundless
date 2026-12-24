@@ -9,7 +9,11 @@ mod runner;
 #[cfg(test)]
 mod bridge_tests;
 
-pub use boundless_sdk::OnlineMotion;
+pub use boundless_sdk::{
+    AxisKinematicLimit, AxisKinematicLimits, AxisSpace, CircularArc, LinearPath, OnlineMotion,
+    OnlineMotionState, PathElement, ReactiveCircularPath, ReactiveGeometricPath,
+    ReactiveLinearPath, ReactivePolyline,
+};
 pub use diagnostic::{Diagnostic, RuntimeError};
 pub use program::{Program, compile};
 pub use runner::{Limits, run, run_controlled};

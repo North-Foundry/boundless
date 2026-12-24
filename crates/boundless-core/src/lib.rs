@@ -2,6 +2,7 @@
 //!
 //! Use [`CircularArc`] for a programmed sweep and [`CircularPath`] for a fillet.
 //! [`ReactiveCircularPath`] adds signed, bounded velocity tracking to a sweep.
+//! [`ReactiveGeometricPath`] combines reversible lines and finite arcs.
 #![forbid(unsafe_code)]
 
 mod axes;
@@ -27,15 +28,16 @@ pub use motion::{
     MotionExecutor, MotionExecutorBuilder, MotionFault, MotionFragment, MotionLaw, MotionPlan,
     MotionPlanner, MotionPrimitive, MotionProfile, MotionProfileGenerator, MotionSegmentRef,
     MotionTiming, MotionValidator, MovementBuffer, OnlineMotion, OnlineMotionError,
-    OnlineMotionState, Path, PathControl, PathCursor, PathDerivatives, PathLength, PathMetric,
-    PathPlanner, PathStrategy, PathTolerance, PathVelocity, PlanningDiagnostics, PlanningError,
-    PlanningSegment, PreparationError, PreparedEvent, PreparedOutcome, PreparedStep,
+    OnlineMotionState, Path, PathControl, PathCursor, PathDerivatives, PathElement, PathLength,
+    PathMetric, PathPlanner, PathStrategy, PathTolerance, PathVelocity, PlanningDiagnostics,
+    PlanningError, PlanningSegment, PreparationError, PreparedEvent, PreparedOutcome, PreparedStep,
     PrimitiveError, PrimitiveId, PrimitiveResult, PrimitiveStatus, ProfileDerivative, ProfileError,
-    ProfileSample, ProgressConstraints, ProposedMotion, ReactiveCircularPath, ReactiveLinearPath,
-    ReactivePathError, ReactivePolyline, SegmentDiagnostic, SegmentSource, StreamInput,
-    StreamingConfig, StreamingError, StreamingPlanner, StreamingPolicy, StreamingStats,
-    TimedMovement, TimedMovementSample, Trajectory, TrajectoryBuilder, TrajectoryCursor,
-    TrajectorySegment, ValidationContext, ValidationError, ValidationPipeline, VelocityReduction,
-    WindowStatus, euclidean_linear_length, project_linear_constraints,
-    project_nonlinear_constraints, validate_path_sample, validate_profile_sample,
+    ProfileSample, ProgressConstraints, ProposedMotion, ReactiveCircularPath,
+    ReactiveGeometricPath, ReactiveLinearPath, ReactivePathError, ReactivePolyline,
+    SegmentDiagnostic, SegmentSource, StreamInput, StreamingConfig, StreamingError,
+    StreamingPlanner, StreamingPolicy, StreamingStats, TimedMovement, TimedMovementSample,
+    Trajectory, TrajectoryBuilder, TrajectoryCursor, TrajectorySegment, ValidationContext,
+    ValidationError, ValidationPipeline, VelocityReduction, WindowStatus, euclidean_linear_length,
+    project_linear_constraints, project_nonlinear_constraints, validate_path_sample,
+    validate_profile_sample,
 };
