@@ -245,7 +245,8 @@ destruction and teardown are outside the measured interval.
 Run `cargo test --locked -p boundless-cnc --lib controller::composite_tests`
 with normal parallelism. The actor exit regression retains an unanswered
 request in the bounded queue after dropping its receiver. It checks both
-caller wakeup and precedence of a final acknowledgement. Keep the original
+caller wakeup and precedence of a final acknowledgement. A second test
+races eight waiting clones against the same exit. Keep the original
 second activation scenario enabled for end-to-end coverage.
 
 ## CNC axis ownership

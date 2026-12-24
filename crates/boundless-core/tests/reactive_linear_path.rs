@@ -316,7 +316,9 @@ fn unrepresentable_geometry_is_rejected() {
 fn tiny_line_reaches_its_endpoint_in_a_long_tick() {
     let length = 1e-150;
     let mut motion = line(0., length, limit(4., 8., 8., 40.));
-    let (state, probes) = motion.tick_with_bisections(4., Duration::from_secs(1)).unwrap();
+    let (state, probes) = motion
+        .tick_with_bisections(4., Duration::from_secs(1))
+        .unwrap();
     assert!((97..=160).contains(&probes.unwrap()));
     assert_eq!(state.position, length);
     assert_eq!((state.velocity, state.acceleration), (0., 0.));

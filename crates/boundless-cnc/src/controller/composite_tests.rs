@@ -349,3 +349,42 @@ fn actor_exit_releases_queued_requests_and_preserves_last_reply() {
         Ok((Err(Error::Unavailable), Err(Error::Fault)))
     ));
 }
+
+/**
+ * The lifetime channel must wake every clone, including callers entering
+ * select concurrently with the actor dropping its last sender.
+ */
+#[test]
+fn actor_exit_wakes_all_waiting_clones() {
+    const CALLERS: usize = 8;
+    let (sender, requests) = bounded(CALLERS);
+    let (lifetime, exit) = bounded(0);
+    let (done, results) = bounded(CALLERS);
+    let barrier = Arc::new(std::sync::Barrier::new(CALLERS + 1));
+    let mut callers = Vec::new();
+    for _ in 0..CALLERS {
+        let (reply, response) = bounded(1);
+        sender.try_send((Request::Play(None), reply)).unwrap();
+        let exit = exit.clone();
+        let ready = barrier.clone();
+        let done = done.clone();
+        callers.push(thread::spawn(move || {
+            ready.wait();
+            done.send(wait_for_reply(response, &exit)).unwrap();
+        }));
+    }
+    barrier.wait();
+    drop(requests);
+    drop(lifetime);
+    let released = (0..CALLERS).all(|_| {
+        matches!(
+            results.recv_timeout(Duration::from_secs(2)),
+            Ok(Err(Error::Unavailable))
+        )
+    });
+    drop(sender);
+    for caller in callers {
+        caller.join().unwrap();
+    }
+    assert!(released);
+}
