@@ -1,0 +1,22 @@
+# Reactive polyline tick latency and cyclic heap activity
+
+Measure individual prepared ticks of a contiguous L-shaped path with two
+nonuniformly constrained axes. The ordinary case follows the horizontal
+segment during cruise. The corner case starts at anchored rest on the first
+corner and measures the tick that enters the second run. Construction and
+priming are excluded from timing. The report includes median, tail and
+observed maximum latencies. A separate fixed 20,000-tick pass measures
+ordinary evaluation and a single prepared corner transfer for allocation
+activity. A further fixed batch follows the same path repeatedly in both
+directions, reversing at the overall endpoints and counting all heap calls.
+Timer overhead and preemption can affect timing observations.
+
+>>> setting modes latency,allocations
+>>> setting warmup_operations 4
+>>> setting iterations 1
+>>> setting repetitions 2048
+>>> setting max_samples 4096
+>>> setting batch_size 20000
+>>> setting sampling_budget_ms 3000
+>>> setting relative_sample_error 0.02
+>>> version 1

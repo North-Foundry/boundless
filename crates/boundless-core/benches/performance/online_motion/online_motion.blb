@@ -1,4 +1,4 @@
-# Single-axis online velocity tracking
+# Online velocity tracking and reactive line travel
 
 Measure individual OnlineMotion ticks from prepared snapshots with velocity,
 acceleration and jerk limits of 4, 8 and 40. Cruise, start, brake, cross zero
@@ -8,6 +8,14 @@ preemption. The maximum is an observation, never a hard real-time bound.
 Use one iteration per latency observation. The allocation pass counts all
 operations in one fixed batch per scenario, separately from latency.
 
+The reactive round trip follows a diagonal line with two moving axes and one
+stationary axis. Each operation requests 4 units/s to the far endpoint, then
+-4 units/s back to the start, reversing after velocity and acceleration reach
+zero. The controller brakes at each endpoint. Each leg is bounded to 4096
+ticks of 10 ms. Failure to reach rest fails the benchmark. Timing and heap
+counts cover the complete round trip, including tick calls and endpoint
+checks. Line construction and limit projection occur before measurement.
+
 >>> setting modes latency,allocations
 >>> setting warmup_operations 4
 >>> setting iterations 1
@@ -16,4 +24,4 @@ operations in one fixed batch per scenario, separately from latency.
 >>> setting batch_size 20000
 >>> setting sampling_budget_ms 3000
 >>> setting relative_sample_error 0.02
->>> version 1
+>>> version 2

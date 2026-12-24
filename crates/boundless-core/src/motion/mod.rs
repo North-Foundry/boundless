@@ -15,6 +15,7 @@ mod planning;
 mod primitive;
 mod profile;
 mod progress;
+mod reactive_linear_path;
 mod timed_movement;
 mod timed_movement_sample;
 mod timing;
@@ -56,6 +57,7 @@ pub use profile::{
     MotionProfile, MotionProfileGenerator, ProfileDerivative, ProfileError, ProfileSample,
     validate_profile_sample,
 };
+pub use reactive_linear_path::{ReactiveLinearPath, ReactivePathError, ReactivePolyline};
 pub use timed_movement::TimedMovement;
 pub use timed_movement_sample::TimedMovementSample;
 pub use timing::{FeedRate, FeedRateError, FeedUnit, MotionTiming};

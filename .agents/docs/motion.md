@@ -63,6 +63,70 @@ and unrepresentable states remain numerical limits. The bounds apply
 to the generated reference. They do not certify downstream interpolation
 or physical tracking. See the [validation commands](testing.md#online-motion).
 
+## Bounded reactive lines
+
+[`ReactiveLinearPath`](../../crates/boundless-core/src/motion/reactive_linear_path.rs)
+owns one `LinearPath` and starts at rest at distance zero. It accepts a
+positive Euclidean length L in a homogeneous linear or rotary space. Every
+moving axis needs velocity, acceleration and jerk limits. For direction
+u = displacement / L, project each derivative limit by dividing by |uᵢ|
+and taking the minimum over moving axes. The smaller of the projected
+acceleration and optional deceleration applies in both directions.
+Sample the line at s/L, and multiply scalar velocity and acceleration by u.
+Stationary axes keep their references. Construction prepares all storage.
+
+The [bounded tracker](../../crates/boundless-core/src/motion/online_motion/bounded.rs)
+uses the same continuous jerk phases as `OnlineMotion`. A velocity bound
+alone cannot reserve room to stop. For a state moving toward endpoint E
+in direction d, integrate a zero request to rest on a copy, obtaining
+the signed braking displacement B. Require d (E − s − B) ≥ 0. A reversal
+first ends the current leg at zero velocity and acceleration, then uses
+any time remaining for the opposite leg. Within a leg, velocity keeps
+its sign, so neither the leg nor its braking continuation can cross a
+boundary and return unseen between ticks.
+
+If a complete trial would exhaust the braking reserve, bisect the tick
+for the switch from tracking to braking. The zero-length prefix is feasible
+by induction. Each accepted prefix has a feasible continuation to rest.
+Use at most 160 probes and reject an unresolved switch outside roundoff.
+Once on the boundary, finish braking before serving an inward request.
+During this brake, evaluate s = E − B from the remaining integral to avoid
+drift. Both derivatives evolve through the original transition equations.
+At rest B is zero, so the endpoint is exact. Outward commands hold there.
+
+The solve uses binary64 arithmetic. Very small displacements can disappear
+in published coordinates. Unrepresentable projections, intermediate states
+or unresolved transitions return an error without changing the last sample.
+This is a finite line reference, independent of hardware and execution state.
+
+## Reversible polylines
+
+[ReactivePolyline](../../crates/boundless-core/src/motion/reactive_linear_path/polyline.rs)
+takes an ordered sequence of `LinearPath` values and one set of axis limits.
+The Euclidean trajectory builder checks exact continuity, axis order, length
+and cumulative ordering. Each interval must also contain a representable
+interior coordinate. Each line uses the same derivative projection as
+`ReactiveLinearPath`. Construction prepares every buffer and direction.
+
+The tracker integrates distance locally to preserve short moves following
+long runs. The public coordinate is cumulative distance. Binary search
+selects a segment by distance even at a self-intersection. Consecutive lines
+can share a run when their signed unit directions and projected bounds match
+exactly and addition retains the new length to within four relative machine
+epsilons. At an internal knot a negative velocity selects the preceding
+line and a nonnegative velocity selects the following one.
+
+Each run inherits the bounded line stopping invariant at both ends. At a
+turn, including a 180-degree turn, the arriving run holds the exact vertex
+at zero velocity and acceleration for any remainder of that tick. A later
+request can enter the neighbouring run, hold, or retrace the arriving run.
+At either overall endpoint outward requests hold indefinitely. There is no
+completion event. A tick performs one bounded solve (at most 160 midpoint
+probes), at most one run change, O(log N) segment selection and O(D) axis
+work for N segments and D axes, with no cyclic allocation. Coordinate
+rounding can hide motion smaller than one unit in the last place. Test
+derivatives as well as coordinates to identify rest.
+
 ## Temporal profiles
 
 A `MotionProfile` answers how normalized progress evolves over time. It owns a positive finite `Duration` and samples an explicit elapsed time in [zero, duration]:

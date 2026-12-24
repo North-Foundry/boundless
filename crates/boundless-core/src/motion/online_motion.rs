@@ -1,5 +1,8 @@
 //! Single-axis velocity tracking with continuous acceleration and bounded jerk.
 
+mod bounded;
+pub(super) use bounded::BoundedMotion;
+
 use crate::AxisKinematicLimit;
 use boundless_math::Scalar;
 use std::time::Duration;
@@ -124,19 +127,32 @@ impl OnlineMotion {
         let target = target_velocity.clamp(-self.max_velocity, self.max_velocity);
         let mut next = *self;
         let mut remaining = timestep.as_secs_f64();
-        let delta = target - next.release_velocity - next.release_residual;
-        if delta == 0.0 || delta.signum() != next.acceleration.signum() {
-            next.release(&mut remaining)?;
-        }
-        if remaining > 0.0 && delta != 0.0 {
-            next.approach(target, delta, &mut remaining)?;
-            next.release(&mut remaining)?;
-        }
+        next.transition(target, &mut remaining)?;
         if remaining > 0.0 {
             next.integrate(remaining, 0.0, target)?;
         }
         *self = next;
         Ok(self.state())
+    }
+
+    /**
+     * Spend the supplied seconds approaching a bounded target. Return
+     * unused time for coasting or a change of direction after a full stop.
+     */
+    fn transition(
+        &mut self,
+        target: Scalar,
+        remaining: &mut Scalar,
+    ) -> Result<(), OnlineMotionError> {
+        let delta = target - self.release_velocity - self.release_residual;
+        if delta == 0.0 || delta.signum() != self.acceleration.signum() {
+            self.release(remaining)?;
+        }
+        if *remaining > 0.0 && delta != 0.0 {
+            self.approach(target, delta, remaining)?;
+            self.release(remaining)?;
+        }
+        Ok(())
     }
 
     /**

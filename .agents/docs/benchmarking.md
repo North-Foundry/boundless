@@ -314,7 +314,7 @@ the core manifest free of benchmark dependencies. Run the current sources with
 cargo run --release --locked -p boundless-benchmark -- run --crate boundless-core --benchmark online_motion --worktree
 ```
 
-The default plan measures one public tick per timing observation. It takes
+For the six single-axis cases the default plan measures one public tick per timing observation. It takes
 2,048 to 4,096 observations per scenario subject to the time budget. The
 JSON summaries include the mean, median, P95, P99 and observed maximum.
 Timer resolution and preemption can dominate individual readings.
@@ -323,8 +323,21 @@ allocations, reallocations and deallocations over 20,000 calls per scenario.
 Snapshots keep the starting conditions fixed across repetitions. The rapid
 retargeting case cycles through consecutive states of an eight-request trace.
 Five cases use 1 ms, and one 2 s call traverses all five phases.
+The seventh case measures a complete forward and reverse traversal on a
+three-axis line with 10 ms ticks. It checks endpoint rest and excludes
+construction. Its fixed allocation pass checks 20,000 round trips for
+zero allocations, reallocations and deallocations.
 Dirty runs return exit 5 and produce excluded `.invalid` reports.
 Use `--head-only` on a clean committed version for an official checkpoint.
+
+## Reactive polyline tick latency
+
+Run `cargo run --release --locked -p boundless-benchmark -- run --crate boundless-core --benchmark reactive_polyline --worktree`.
+The [polyline benchmark](../../crates/boundless-core/benches/performance/reactive_polyline/reactive_polyline.blb)
+measures a prepared cruise tick and the first tick leaving a stationary
+corner. Fixed allocator checks also cover repeated forward and reverse
+travel including braking. A dirty checkout produces excluded diagnostic
+results with exit 5.
 
 ## Composite CNC execution
 

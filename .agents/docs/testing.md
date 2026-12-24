@@ -132,7 +132,14 @@ Run the fast cases and the two separate million-tick validations with
 ```bash
 cargo test --locked -p boundless-core --test online_motion --test online_motion_phases --test online_motion_precision --test online_motion_stress
 cargo test --release --locked -p boundless-core --test online_motion_stress -- --ignored
+cargo test --locked -p boundless-core --test reactive_linear_path --test reactive_linear_stress
+cargo test --release --locked -p boundless-core --test reactive_linear_stress -- --include-ignored
 ```
+
+The reactive stress test independently integrates a stop from every
+sample and checks both endpoints and Taylor bounds through variable steps.
+The [online motion benchmark](benchmarking.md#online-motion) asserts zero
+heap activity for complete reactive round trips.
 
 The [phase tests](../../crates/boundless-core/tests/online_motion_phases.rs)
 integrate prescribed jerk directly and sample both sides of switches,
@@ -145,6 +152,16 @@ The ignored runs reproduce the randomized sweep over 200 configurations
 and check 500 consecutive round trips at a large origin without resets.
 Use the [online motion benchmark](benchmarking.md#online-motion) for
 separate single-tick latency and heap measurements.
+
+## Reactive polyline coverage
+
+Run `cargo test --locked -p boundless-core --test reactive_polyline` for
+bidirectional traversal, exact turns, stationary reversals, self-crossings,
+short moves, invalid inputs and cumulative precision. Run
+`cargo test --release --locked -p boundless-core --test reactive_polyline_stress -- --include-ignored`
+for signed retargeting with variable periods and independent stopping
+distance, derivative and jerk checks over one million ticks. The
+`reactive_polyline` benchmark checks cyclic allocator activity separately.
 
 ## Deterministic CAM coverage
 
