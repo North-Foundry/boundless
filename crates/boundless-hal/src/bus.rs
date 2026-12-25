@@ -1,3 +1,4 @@
+use crate::{ProcessInputs, ProcessLayout, ProcessOutputs};
 use std::time::Duration;
 use thiserror::Error;
 
@@ -39,33 +40,6 @@ pub struct Feedback {
     pub state: DriveState,
 }
 
-/// Process inputs sampled during a cyclic exchange.
-///
-/// Missing channels are represented by `None`. The exchange tag identifies
-/// the exchange that produced the sample so callers can reject stale data.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct ProcessInputs {
-    /// Identifier of the exchange that produced these inputs.
-    pub exchange: u64,
-    /// Numeric channels in index order. A nonfinite value indicates invalid data.
-    pub numeric: [Option<f64>; Self::NUMERIC_COUNT],
-    /// Digital input channels in index order.
-    pub digital: [Option<bool>; 16],
-}
-
-impl ProcessInputs {
-    /// Number of numeric input channels.
-    pub const NUMERIC_COUNT: usize = 8;
-
-    /// Create an empty sample tagged with the given exchange identifier.
-    pub fn new(exchange: u64) -> Self {
-        Self {
-            exchange,
-            ..Self::default()
-        }
-    }
-}
-
 #[derive(Debug, Clone, Copy, Error, PartialEq, Eq)]
 pub enum DriveFault {
     /// The requested axis configuration or cycle period is invalid.
@@ -103,7 +77,11 @@ pub enum DriveFault {
 ///         .initialize(&axes, Duration::from_millis(1), &mut feedback)
 ///         .and_then(|()| {
 ///             let command = Setpoint { position: feedback[0].position, velocity: 0.0 };
-///             bus.cycle(&[command], &mut feedback)
+///             let layout = bus.layout();
+///             let mut inputs = boundless_hal::ProcessInputs::new(layout.inputs)?;
+///             let outputs = boundless_hal::ProcessOutputs::new(layout.outputs)?;
+///             inputs.begin(1);
+///             bus.exchange(&[command], &outputs, &mut feedback, &mut inputs)
 ///         });
 ///     bus.shutdown();
 ///     result.map(|()| feedback[0])
@@ -131,27 +109,22 @@ pub trait Bus: Send + 'static {
      * The owner must call shutdown before relinquishing the bus, including
      * after an exchange failure.
      */
-    fn cycle(&mut self, commands: &[Setpoint], feedback: &mut [Feedback])
-    -> Result<(), DriveFault>;
-
-    /// Exchange commands and feedback and return process inputs for this exchange.
-    ///
-    /// Use the same single, bounded exchange as [`Self::cycle`]. Return the
-    /// caller's tag only for current data. Leave unavailable channels empty.
-    /// A tag mismatch invalidates the entire input image. Repeating an old
-    /// value with a new tag makes it indistinguishable from a fresh reading.
-    ///
-    /// The default implementation calls [`Self::cycle`] once and returns an
-    /// empty sample tagged with `exchange` on success. A failure is propagated
-    /// without returning a sample.
-    fn cycle_with_inputs(
+    fn exchange(
         &mut self,
         commands: &[Setpoint],
+        outputs: &ProcessOutputs,
         feedback: &mut [Feedback],
-        exchange: u64,
-    ) -> Result<ProcessInputs, DriveFault> {
-        self.cycle(commands, feedback)?;
-        Ok(ProcessInputs::new(exchange))
+        inputs: &mut ProcessInputs,
+    ) -> Result<(), DriveFault>;
+
+    /**
+     * Describe both directions before initialization. The adapter must keep
+     * these dimensions fixed and reject mismatched batches. The owner calls
+     * ProcessInputs::begin before each exchange. Adapters mark cached values
+     * stale and never change the exchange tag or replace the supplied buffers.
+     */
+    fn layout(&self) -> ProcessLayout {
+        ProcessLayout::default()
     }
 
     /**
