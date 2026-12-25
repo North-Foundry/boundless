@@ -55,7 +55,9 @@ are unavailable in this mode.
 
 ## Observations
 
-`Controller::traversal_status()` returns `None` for other controller modes.
+`Controller::traversal_status()` also observes the latest traversal started
+in a [mixed program](mixed-operations.md). It returns `None` before the first
+such traversal and for modes without traversal support.
 For a sequence it returns an owned snapshot in declaration order. The
 active index is zero-based. The item outcome is provisional during return.
 Use the confirmed completion flags, count and last settled outcome together

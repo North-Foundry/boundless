@@ -19,6 +19,8 @@ This is the single project instruction entry point. Read the applicable document
 - [execution.md](.agents/docs/execution.md) — executor lifecycle, states, time accounting, and snapshots.
 - [prepared-execution.md](.agents/docs/prepared-execution.md) — prepared workspace, capacities, borrowed observations, event continuation, and verified allocation boundaries.
 - [strategy-interfaces.md](.agents/docs/strategy-interfaces.md) — SDK traversal contracts, public CNC activation and observations.
+- [mixed-operations.md](.agents/docs/mixed-operations.md) — finite CNC programs, settled transitions and observation.
+- [instruction-context.md](.agents/docs/instruction-context.md) — future instruction state, authority, linking and ordered process I/O.
 - [conical-orbit.md](.agents/docs/conical-orbit.md) — future standard conical strategy and G2001 decisions.
 - [primitives.md](.agents/docs/primitives.md) — execution contracts, lifecycle, and standard primitive crate boundary.
 - [cursors.md](.agents/docs/cursors.md) — reusable bidirectional path cursors and distance advancement.

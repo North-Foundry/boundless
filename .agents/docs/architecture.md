@@ -157,6 +157,14 @@ An optional statically bound closure uses the current exchange during
 references. The worker, HAL, composite coordinator and mathematical trackers
 retain their existing contracts. See [cyclic control](platform.md#cyclic-reactive-control).
 
+### Sequential motion operations
+
+The SDK defines the ordered operation descriptions. CNC binds their machine
+references and dispatches one active source on the existing worker. See
+[mixed programs](mixed-operations.md) for admission, handoff and observation.
+The [future instruction context](instruction-context.md) describes the
+separate runtime boundary for typed shared state and ordered process effects.
+
 ### Reactive traversal sequences
 
 [ReactiveTraversalSequence](../../crates/boundless-cnc/src/cycle/reactive/sequence.rs)

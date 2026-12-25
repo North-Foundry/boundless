@@ -2,7 +2,7 @@
 
 This document records the decisions for a future standard EDM strategy and
 Boundless G-code instruction. Neither `ConicalOrbit` nor `G2001` is implemented
-by Step 8D.4B. See [strategy interfaces](strategy-interfaces.md) for the public
+by Step 8D.4C.1. See [strategy interfaces](strategy-interfaces.md) for the public
 reactive traversal boundary and [platform](platform.md#reactive-traversal-sequences)
 for the existing sequence lifecycle.
 
@@ -64,7 +64,7 @@ been confirmed.
 
 ## Future G-code instruction
 
-Reserve the proprietary Boundless instruction `G2001` for the conical orbit.
+Reserve `G2001` in the official Boundless dialect for the conical orbit.
 The proposed parameters are:
 
 | Word | Meaning | Requirement or initial default |
@@ -101,4 +101,49 @@ putting EDM policy in core or CNC.
 These defaults are initial simulation settings, not validated technological
 parameters. This design does not add `G2001`, a complete conical strategy,
 new G-code modes, blending between independent traversals, or process regulation
-in Step 8D.4B.
+in Step 8D.4C.1.
+
+## EDM dialect and instruction selection
+
+In the official Boundless dialect, reserve G2000–G2999 and M2000–M2999
+for EDM features. This is a dialect convention; the parser and kernel do
+not impose these ranges. Proprietary dialects may choose other numbers.
+Other instruction families remain undecided. Use technical names for EDM
+strategies in the repository.
+
+The future standard implementation at `boundless_standard::gcode::G01`
+remains a planned linear move, usable on mills and other machines without
+EDM semantics. The implementation at
+`boundless_standard::edm::gcode::G01` supports both conventional and
+erosive linear motion and selects between them using the applicable modal
+state. Share coordinate handling, target resolution, feed handling,
+G90/G91 interpretation, line geometry and parameter validation. Factor
+the common logic rather than copying the complete handler. A dialect selects
+one implementation for G01; it must not register two incompatible handlers
+for the same selector.
+
+## Modal controls
+
+| Instruction | Value | Effect |
+| --- | --- | --- |
+| M2000 (EdmMode) | P1 | Enable erosive linear motion |
+| M2000 (EdmMode) | P0 | Disable erosive linear motion |
+| M2001 (EdmRetractionScope) | P1 | Allow retraction across consecutive erosive G01 blocks |
+| M2001 (EdmRetractionScope) | P0 | Limit retraction to the active reactive block's origin |
+
+EdmMode defaults to disabled and persists during program execution. It does
+not directly turn on a physical discharge generator. Apply effective state and
+any associated outputs in CNC execution order, never as a look-ahead side
+effect. EdmRetractionScope defaults to P1. A multi-block retraction cannot
+cross the boundary of the permitted reactive group. Restricting retraction
+to the active block does not necessarily require stopping between collinear
+segments. The certification of dynamic retraction limits is deferred.
+
+Before implementing these instructions, settle the precise modal feed
+semantics across conventional and EDM modes.
+
+The standard strategy should use the existing public traversal contracts
+and controller boundaries described in [strategy interfaces](strategy-interfaces.md).
+See [instruction context](instruction-context.md) for future state declarations,
+authority and ordered process effects. The declarations and execution effects
+must be resolved without granting standard code access to CNC internals.
