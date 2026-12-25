@@ -36,4 +36,8 @@
 mod registry;
 mod serializer;
 
-pub use registry::{Batch, Error, Handle, Observer, Registry, Transaction};
+pub use registry::{
+    Access, Authority, AuthorizedTransaction, Batch, Bindings, Component, ComponentId, Error,
+    ExternalView, Handle, LinkedState, Observer, Phase, ReadHandle, ReadWriteHandle, Registry,
+    StateDefinition, StateLifetime, StateSchema, Transaction, WriteHandle, WritePolicy,
+};

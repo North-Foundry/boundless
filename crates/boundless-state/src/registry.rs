@@ -1,3 +1,13 @@
+mod capabilities;
+mod definition;
+mod linking;
+mod view;
+
+pub use capabilities::{AuthorizedTransaction, ReadHandle, ReadWriteHandle, WriteHandle};
+pub use definition::{Access, Authority, Phase, StateDefinition, StateLifetime, WritePolicy};
+pub use linking::{Bindings, Component, ComponentId, LinkedState, StateSchema};
+pub use view::ExternalView;
+
 use serde::Serialize;
 use serde_json::Value;
 use std::any::Any;
@@ -8,9 +18,39 @@ use std::sync::{Arc, Mutex, RwLock};
 use thiserror::Error as ThisError;
 
 struct Entry {
+    access: Access,
+    policy: WritePolicy,
+    initialized: bool,
     publication: Arc<dyn Publication>,
     version: u64,
     path: Arc<str>,
+}
+
+impl Entry {
+    /**
+     * Filter before materializing snapshots, poll payloads or removal cursors.
+     */
+    fn visible(&self, external: bool) -> bool {
+        self.initialized
+            && (!external || matches!(self.access, Access::ReadOnly | Access::ReadWrite))
+    }
+}
+
+// This sentinel is never published. A real JSON null is an initialized value.
+struct Unavailable;
+impl Publication for Unavailable {
+    /**
+     * Provide a placeholder only for the transaction's preliminary comparison.
+     */
+    fn json(&self) -> &Value {
+        &Value::Null
+    }
+    /**
+     * Identify the absence of a typed value independently of serialization.
+     */
+    fn as_any(&self) -> &dyn Any {
+        self
+    }
 }
 
 trait Publication: Send + Sync {
@@ -36,6 +76,7 @@ impl<T: Send + Sync + 'static> Publication for ValueEntry<T> {
 
 #[derive(Default)]
 struct Store {
+    phase: Phase,
     entries: BTreeMap<Arc<str>, u64>,
     by_id: HashMap<u64, Entry>,
     // Exactly one latest revision per live leaf, independent of observer speed.
@@ -44,9 +85,46 @@ struct Store {
     generation: u64,
 }
 
+impl Store {
+    /**
+     * Install a prevalidated leaf in the current topology generation.
+     */
+    fn insert(
+        &mut self,
+        id: u64,
+        path: Arc<str>,
+        publication: Arc<dyn Publication>,
+        access: Access,
+        policy: WritePolicy,
+    ) {
+        let version = self.generation;
+        let initialized = !publication.as_any().is::<Unavailable>();
+        self.entries.insert(path.clone(), id);
+        self.revisions.insert((version, id));
+        self.by_id.insert(
+            id,
+            Entry {
+                publication,
+                path,
+                version,
+                access,
+                initialized,
+                policy,
+            },
+        );
+    }
+}
+
 struct Shared {
     id: u64,
     store: RwLock<Store>,
+}
+
+/**
+ * Issue distinct registry, registration, authority and component identities.
+ */
+fn next_id() -> u64 {
+    NEXT_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
 }
 
 static NEXT_ID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
@@ -113,6 +191,30 @@ pub enum Error {
     /// A state value could not be serialized when registered or staged.
     #[error("state serialization failed: {0}")]
     Serialization(#[from] serde_json::Error),
+    /// A required provider is absent from the schema.
+    #[error("missing state dependency at {0}")]
+    MissingDependency(String),
+    /// Shared declarations disagree on a typed default, constraint or policy.
+    #[error("incompatible shared state declarations at {0}")]
+    ConflictingDeclaration(String),
+    /// At least one duplicate declaration was exclusive.
+    #[error("duplicate exclusive state declaration at {0}")]
+    DuplicateExclusiveDeclaration(String),
+    /// The component lacks an applicable grant or did not ask for it.
+    #[error("access denied at {0}")]
+    AccessDenied(String),
+    /// A default, constraint or staged value failed validation.
+    #[error("invalid state value at {0}")]
+    InvalidValue(String),
+    /// A declaration exists but has no value yet.
+    #[error("uninitialized state at {0}")]
+    UninitializedValue(String),
+    /// The phase at commit time does not permit the write.
+    #[error("invalid write phase at {0}")]
+    InvalidWritePhase(String),
+    /// An earlier staging error invalidated this restricted transaction.
+    #[error("authorized transaction was aborted")]
+    TransactionAborted,
     /// The internal synchronization primitive was poisoned.
     #[error("state registry lock was poisoned")]
     Poisoned,
@@ -181,6 +283,9 @@ impl<T> Handle<T> {
             let Some(entry) = store.by_id.get(&self.registration_id) else {
                 return Err(stale_path(&self.path));
             };
+            if !entry.initialized {
+                return Err(Error::UninitializedValue(self.path.to_string()));
+            }
             Arc::clone(&entry.publication)
         };
         publication
@@ -222,7 +327,7 @@ impl Registry {
     pub fn new() -> Self {
         Self {
             shared: Arc::new(Shared {
-                id: NEXT_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
+                id: next_id(),
                 store: RwLock::new(Store::default()),
             }),
         }
@@ -257,20 +362,14 @@ impl Registry {
                 Err(Error::PathConflict(path.into()))
             } else {
                 store.generation += 1;
-                let version = store.generation;
-                let registration_id = NEXT_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                store.topology = version;
-                store
-                    .entries
-                    .insert(Arc::clone(&shared_path), registration_id);
-                store.revisions.insert((version, registration_id));
-                store.by_id.insert(
+                let registration_id = next_id();
+                store.topology = store.generation;
+                store.insert(
                     registration_id,
-                    Entry {
-                        publication,
-                        version,
-                        path: Arc::clone(&shared_path),
-                    },
+                    shared_path.clone(),
+                    publication,
+                    Access::Internal,
+                    WritePolicy::Anytime,
                 );
                 Ok(Handle {
                     registry_id: self.shared.id,
@@ -291,12 +390,26 @@ impl Registry {
         }
     }
 
+    /**
+     * Mint a restricted view. Registry clones themselves are administrative.
+     */
+    pub fn external(&self) -> ExternalView {
+        ExternalView(self.clone())
+    }
+
     /// Read a leaf, branch, or root as a JSON value.
     pub fn read(&self, path: &str) -> Result<Value, Error> {
+        self.read_visible(path, false)
+    }
+
+    /**
+     * Capture a single snapshot with the selected visibility.
+     */
+    fn read_visible(&self, path: &str, external: bool) -> Result<Value, Error> {
         validate_path(path, true)?;
         let material = {
             let store = self.shared.store.read().map_err(|_| Error::Poisoned)?;
-            capture_path(&store, path)
+            capture_path(&store, path, external)?
         };
         let Some(material) = material else {
             return Err(Error::MissingPath(path.into()));
@@ -307,6 +420,17 @@ impl Registry {
     /// Read multiple leaves, branches, or the root from one consistent
     /// registry snapshot. Duplicate input paths collapse to one map entry.
     pub fn read_many(&self, paths: &[String]) -> Result<BTreeMap<String, Value>, Error> {
+        self.read_many_visible(paths, false)
+    }
+
+    /**
+     * Apply the same visibility to every path under one read lock.
+     */
+    fn read_many_visible(
+        &self,
+        paths: &[String],
+        external: bool,
+    ) -> Result<BTreeMap<String, Value>, Error> {
         for path in paths {
             validate_path(path, true)?;
         }
@@ -314,8 +438,8 @@ impl Registry {
             let store = self.shared.store.read().map_err(|_| Error::Poisoned)?;
             paths
                 .iter()
-                .map(|path| (path.as_str(), capture_path(&store, path)))
-                .collect()
+                .map(|path| Ok((path.as_str(), capture_path(&store, path, external)?)))
+                .collect::<Result<_, Error>>()?
         };
         if let Some((path, _)) = materials.iter().find(|(_, material)| material.is_none()) {
             return Err(Error::MissingPath((*path).into()));
@@ -380,6 +504,7 @@ impl Registry {
     /// Create an independent observer with an empty subscription set.
     pub fn observer(&self) -> Observer {
         Observer {
+            external: false,
             shared: self.shared.clone(),
             state: Mutex::default(),
         }
@@ -614,6 +739,7 @@ fn refresh_staged(shared: &Shared, staged: &mut [Staged]) -> Result<(), Error> {
 
 /// An independent recursive subscription and change cursor.
 pub struct Observer {
+    external: bool,
     shared: Arc<Shared>,
     state: Mutex<ObserverState>,
 }
@@ -649,7 +775,7 @@ impl Observer {
             let effective = effective_roots(&state.roots);
             let mut materials = Vec::with_capacity(effective.len());
             for root in &effective {
-                let material = capture_path(&store, root);
+                let material = capture_visible(&store, root, self.external);
                 if rebuild_leaves
                     && matches!(&material, Some(SnapshotValue::Leaf(_)))
                     && let Some((key, _)) = store.entries.get_key_value(*root)
@@ -724,7 +850,7 @@ impl Observer {
                 .range((state.generation.saturating_add(1), 0)..)
             {
                 let entry = store.by_id.get(id).expect("revision entry");
-                if is_observed(entry.path.as_ref(), &state.roots) {
+                if entry.visible(self.external) && is_observed(entry.path.as_ref(), &state.roots) {
                     state
                         .scratch
                         .push((Arc::clone(&entry.path), Arc::clone(&entry.publication)));
@@ -732,7 +858,7 @@ impl Observer {
             }
             let next_leaves = if state.generation < store.topology {
                 let effective = effective_roots(&state.roots);
-                Some(active_leaves(&store, &effective))
+                Some(active_leaves(&store, &effective, self.external))
             } else {
                 None
             };
@@ -804,7 +930,7 @@ fn subtree_exists(entries: &BTreeMap<Arc<str>, u64>, path: &str) -> bool {
 /**
  * Check whether any registered leaf is a strict ancestor of the path.
  */
-fn ancestor_leaf_exists(entries: &BTreeMap<Arc<str>, u64>, path: &str) -> bool {
+fn ancestor_leaf_exists<T>(entries: &BTreeMap<Arc<str>, T>, path: &str) -> bool {
     let mut slash = path.rfind('/');
     while let Some(index) = slash {
         if index == 0 {
@@ -821,22 +947,34 @@ fn ancestor_leaf_exists(entries: &BTreeMap<Arc<str>, u64>, path: &str) -> bool {
 /**
  * Capture a leaf or subtree snapshot material while holding a registry lock.
  */
-fn capture_path(store: &Store, path: &str) -> Option<SnapshotValue> {
+fn capture_path(store: &Store, path: &str, external: bool) -> Result<Option<SnapshotValue>, Error> {
+    let value = capture_visible(store, path, external);
+    if value.is_none() && !external && store.entries.contains_key(path) {
+        return Err(Error::UninitializedValue(path.into()));
+    }
+    Ok(value)
+}
+
+/**
+ * Omit unavailable and inaccessible leaves before rendering JSON.
+ */
+fn capture_visible(store: &Store, path: &str, external: bool) -> Option<SnapshotValue> {
     if let Some(id) = store.entries.get(path) {
-        return Some(SnapshotValue::Leaf(Arc::clone(
-            &store.by_id.get(id).expect("registered id").publication,
-        )));
+        let entry = &store.by_id[id];
+        return entry
+            .visible(external)
+            .then(|| SnapshotValue::Leaf(Arc::clone(&entry.publication)));
     }
     let prefix = descendant_prefix(path);
     let entries = store
         .entries
         .range::<str, _>((Bound::Included(prefix.as_str()), Bound::Unbounded))
         .take_while(|(candidate, _)| candidate.starts_with(prefix.as_str()))
-        .map(|(candidate, id)| {
-            (
-                Arc::clone(candidate),
-                Arc::clone(&store.by_id.get(id).expect("registered id").publication),
-            )
+        .filter_map(|(candidate, id)| {
+            let entry = &store.by_id[id];
+            entry
+                .visible(external)
+                .then(|| (Arc::clone(candidate), Arc::clone(&entry.publication)))
         })
         .collect::<Vec<_>>();
     if entries.is_empty() && path != "/" {
@@ -915,20 +1053,24 @@ fn close_groups(
  * Collect each currently registered leaf selected by effective roots with
  * BTreeMap range queries.
  */
-fn active_leaves(store: &Store, roots: &[&str]) -> Box<[Arc<str>]> {
+fn active_leaves(store: &Store, roots: &[&str], external: bool) -> Box<[Arc<str>]> {
     let mut leaves = Vec::new();
     for root in roots {
-        if let Some((key, _)) = store.entries.get_key_value(*root) {
-            leaves.push(Arc::clone(key));
+        if let Some((key, id)) = store.entries.get_key_value(*root) {
+            if store.by_id[id].visible(external) {
+                leaves.push(Arc::clone(key));
+            }
             continue;
         }
         let prefix = descendant_prefix(root);
-        for (candidate, _) in store
+        for (candidate, id) in store
             .entries
             .range::<str, _>((Bound::Included(prefix.as_str()), Bound::Unbounded))
             .take_while(|(candidate, _)| candidate.starts_with(prefix.as_str()))
         {
-            leaves.push(Arc::clone(candidate));
+            if store.by_id[id].visible(external) {
+                leaves.push(Arc::clone(candidate));
+            }
         }
     }
     sort_leaf_paths(&mut leaves);
