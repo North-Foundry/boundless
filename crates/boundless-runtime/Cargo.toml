@@ -23,3 +23,8 @@ boundless-benchmark = { path = "../boundless-benchmark" }
 name = "motion_producer"
 path = "benches/performance/motion_producer/motion_producer.rs"
 harness = false
+
+[[bench]]
+name = "instruction_context"
+path = "benches/performance/instruction_context/instruction_context.rs"
+harness = false

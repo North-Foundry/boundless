@@ -1,0 +1,14 @@
+# Runtime instruction context
+
+Measure public dialect construction and linking, and execution of precompiled
+proprietary instructions without motion. Dispatch metrics are amortized per
+instruction and include run setup, state reset and cleanup. The update stages
+two writes in one transaction. Linking is measured separately per runtime.
+
+>>> parameter instructions 256
+>>> setting modes latency,allocations
+>>> setting warmup_operations 4
+>>> setting iterations 8
+>>> setting repetitions 7
+>>> setting timeout_ms 60000
+>>> version 1
