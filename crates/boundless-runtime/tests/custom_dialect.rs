@@ -88,7 +88,14 @@ impl Instruction<InstructionContext> for Handler {
                 component.require_read::<i32>(CONFIG);
                 component.require_write::<i32>(SEEN);
             }
-            Action::Increment => component.require_read_write::<i32>(VALUE),
+            Action::Increment => {
+                component.declare(
+                    StateDefinition::new(VALUE, 0_i32)
+                        .shared()
+                        .external_access(Access::ReadOnly),
+                );
+                component.require_read_write::<i32>(VALUE);
+            }
             Action::Undeclared => {}
             Action::ReadOnlyWrite => component.require_read::<i32>(VALUE),
             Action::AtomicInvalid | Action::AtomicFailure => {
@@ -258,7 +265,7 @@ fn linking_checks_all_handlers_and_requires_explicit_grants() {
     assert!(Runtime::new(&["X".to_owned()], |_| dialect()).is_err());
     let mut builder = Runtime::builder(&["X".to_owned()], |_| {
         Dialect::builder("missing")
-            .instruction(Handler::new("G7", Action::Increment))
+            .instruction(Handler::new("G7", Action::ReadStaged))
             .build()
     })
     .unwrap();
@@ -310,7 +317,14 @@ fn linking_rejects_missing_mistyped_and_ungranted_dependencies() {
         if matches!(action, Action::WrongType) {
             builder.allow_read("M2", VALUE).unwrap();
         }
-        assert!(builder.link().is_err());
+        use boundless_runtime::SetupError::State;
+        use boundless_sdk::state::Error;
+        assert!(matches!(
+            (action, builder.link()),
+            (Action::Missing, Err(State(Error::MissingDependency(_))))
+                | (Action::WrongType, Err(State(Error::TypeMismatch(_))))
+                | (Action::Unauthorized, Err(State(Error::AccessDenied(_))))
+        ));
     }
 }
 
@@ -356,4 +370,38 @@ fn preparation_rejects_dynamic_state_dependencies() {
             Err(boundless_runtime::SetupError::DynamicState(_))
         ));
     }
+}
+
+/**
+ * A provider's identity and shared defaults are checked before any run.
+ */
+#[test]
+fn application_providers_must_agree_and_belong_to_this_machine() {
+    use boundless_runtime::SetupError::State;
+    use boundless_sdk::state::Error;
+    let build = || {
+        Runtime::builder(&["X".to_owned()], |_| {
+            Dialect::builder("owner")
+                .instruction(Handler::new("M1", Action::Set(2)))
+                .build()
+        })
+        .unwrap()
+    };
+    let mut setup = build();
+    let mut provider = Component::default();
+    provider.declare(
+        StateDefinition::new(VALUE, 1_i32)
+            .shared()
+            .external_access(Access::ReadOnly),
+    );
+    setup.add_component(&setup.authority(), provider);
+    setup.allow_write("M1", VALUE).unwrap();
+    assert!(matches!(
+        setup.link(),
+        Err(State(Error::ConflictingDeclaration(_)))
+    ));
+    let mut setup = build();
+    setup.add_component(&build().authority(), Component::default());
+    setup.allow_write("M1", VALUE).unwrap();
+    assert!(matches!(setup.link(), Err(State(Error::ForeignHandle))));
 }
