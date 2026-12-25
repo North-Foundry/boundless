@@ -1,0 +1,1385 @@
+{
+  "schema_version": 2,
+  "report_id": "20261225T192721Z-boundless-runtime-instruction_context-97bfc4297591",
+  "created_at": "2026-12-25T19:27:03Z",
+  "benchmark": {
+    "crate_name": "boundless-runtime",
+    "benchmark_name": "instruction_context",
+    "benchmark_id": "boundless-runtime:instruction_context",
+    "benchmark_version": 1,
+    "implementation_version": 1,
+    "implementation_path": "crates/boundless-runtime/benches/performance/instruction_context/instruction_context.rs",
+    "target_name": "instruction_context",
+    "title": "Runtime instruction context",
+    "description": "Measure public dialect construction and linking, and execution of precompiled\nproprietary instructions without motion. Dispatch metrics are amortized per\ninstruction and include run setup, state reset and cleanup. The update stages\ntwo writes in one transaction. Linking is measured separately per runtime."
+  },
+  "validity": {
+    "valid": true,
+    "reasons": []
+  },
+  "source": {
+    "repository_root": "/private/tmp/schema.eKrGLzw4/repo",
+    "implementation_commit": "ba43369b95a0289e207137ea63c29521150d493242d318d8368f01f371199369",
+    "implementation_ref": "main",
+    "implementation_dirty": false,
+    "implementation_dirty_paths": [],
+    "definition_fingerprint": "c26e3a4b3c65cfd7",
+    "implementation_fingerprint": "97bfc429759146a2",
+    "definition_path": "crates/boundless-runtime/benches/performance/instruction_context/instruction_context.blb",
+    "workload_fingerprint": "347a9886c1e110ee",
+    "benchmark_version": 1,
+    "implementation_version": 1,
+    "methodology_version": 2
+  },
+  "toolkit": {
+    "name": "boundless-benchmark",
+    "version": "0.1.0",
+    "repository_root": "/private/tmp/schema.eKrGLzw4/repo",
+    "commit": "ba43369b95a0289e207137ea63c29521150d493242d318d8368f01f371199369",
+    "dirty": false,
+    "fingerprint": "849762b3b3af2200",
+    "methodology_version": 2,
+    "methodology_fingerprint": "ad10fceaa542e438"
+  },
+  "build": {
+    "toolkit_version": "0.1.0",
+    "methodology_version": 2,
+    "rustc_version": "1.99.0",
+    "rustc_host": "aarch64-apple-darwin",
+    "cargo_version": "cargo 1.99.0 (5f94df478 2026-08-27)",
+    "target_triple": "aarch64-apple-darwin",
+    "target_architecture": "aarch64",
+    "cargo_profile": "release",
+    "optimization_level": "3",
+    "debug_info": "0",
+    "debug_assertions": false,
+    "lto": "false",
+    "codegen_units": 16,
+    "panic_strategy": "unwind",
+    "features": [],
+    "rustflags": null,
+    "rustflags_source": "default (no RUSTFLAGS)",
+    "target_cpu": null,
+    "rustup_toolchain": "stable-aarch64-apple-darwin",
+    "target_features": "aes,crc,dit,dotprod,dpb,dpb2,fcma,fhm,flagm,fp16,frintts,jsconv,lor,lse,neon,paca,pacg,pan,pmuv3,ras,rcpc,rcpc2,rdm,sb,sha2,sha3,ssbs,vh",
+    "cargo_config_fingerprint": null,
+    "lockfile_fingerprint": "315bab8337a3c414",
+    "dependency_fingerprint": "3aa16fcc9dbabbeb",
+    "build_command": [
+      "cargo",
+      "build",
+      "--release",
+      "--offline",
+      "--message-format=json-render-diagnostics"
+    ]
+  },
+  "execution": {
+    "started_at": "2026-12-25T19:27:03Z",
+    "finished_at": "2026-12-25T19:27:21Z",
+    "environment_id": "local-development",
+    "environment": {
+      "id": "local-development",
+      "os": "macos",
+      "os_version": "27.3.1",
+      "kernel_version": "27.3.0",
+      "architecture": "aarch64",
+      "cpu_model": null,
+      "cpu_vendor": null,
+      "logical_processors": 12,
+      "physical_cores": null,
+      "available_memory_bytes": null,
+      "rustc_version": "1.99.0",
+      "rustc_host": "aarch64-apple-darwin",
+      "rustc_target": "aarch64-apple-darwin",
+      "target_features": "aes,crc,dit,dotprod,dpb,dpb2,fcma,fhm,flagm,fp16,frintts,jsconv,lor,lse,neon,paca,pacg,pan,pmuv3,ras,rcpc,rcpc2,rdm,sb,sha2,sha3,ssbs,vh",
+      "build_profile": "release",
+      "optimization": "release profile (optimization level 3)",
+      "cargo_features": [],
+      "compiler_flags": null,
+      "cpu_governor": null,
+      "cpu_affinity": null,
+      "cpu_extensions": null,
+      "cpu_frequency_mhz": null,
+      "cpu_max_frequency_mhz": null,
+      "system_load_average": null
+    },
+    "profile": "standard",
+    "settings": {
+      "logical_tick_ns": 1000000,
+      "execution_budget_ns": 1000000,
+      "warmup_operations": 4,
+      "iterations": 8,
+      "repetitions": 7,
+      "batch_size": 1000,
+      "seed": 6840227782638526189,
+      "max_workload_duration_ns": 3600000000000,
+      "max_samples": 21,
+      "sampling_budget_ns": 15000000000,
+      "relative_sample_error": 0.05
+    },
+    "parameters": {
+      "instructions": 256
+    },
+    "modes": [
+      "latency",
+      "allocations"
+    ],
+    "sequential": true,
+    "runner_processes": 1,
+    "checkpoint_order": [
+      "HEAD"
+    ],
+    "order_balanced": false
+  },
+  "methodology": {
+    "toolkit_version": "0.1.0",
+    "protocol_version": 2,
+    "methodology_version": 2,
+    "timer": "std::time::Instant monotonic clock; preallocated sample storage; calibration values are metadata and are never subtracted from samples",
+    "sample_policy": "warm-up runs outside timing; per-repetition summaries preserve the declared aggregation and sample count",
+    "percentile_policy": "nearest-rank percentiles gated at P90=10, P95=20, P99=100, P99.9=1000 observations",
+    "allocation_policy": "thread-local counting allocator installed only by benchmark executables; counting disabled during latency/throughput loops",
+    "comparability_policy": "deltas require matching units, directions, tolerances, parameters, methodology, instrumentation, build settings, and compatible environments",
+    "calibration": {
+      "iterations": 2000,
+      "now_overhead_ns": 37.9375,
+      "instant_resolution_ns": 41,
+      "black_box_overhead_ns": 0.417
+    },
+    "adaptive_sampling_policy": "timing starts at the configured minimum samples and adds samples until the relative standard error target, the maximum sample count, or the elapsed-time budget is reached; deterministic allocation and memory metrics are not adaptively resampled; timing changes require at least 3 observations and at most 10% relative standard error on both sides; otherwise the comparison is inconclusive regardless of tolerance"
+  },
+  "checkpoints": [
+    {
+      "name": "HEAD",
+      "git_reference": "HEAD",
+      "resolved_commit": "ba43369b95a0289e207137ea63c29521150d493242d318d8368f01f371199369",
+      "description": "current committed revision",
+      "status": "measured",
+      "benchmark_status": "passed",
+      "source_clean": true,
+      "source_dirty_paths": [],
+      "build": {
+        "toolkit_version": "0.1.0",
+        "methodology_version": 2,
+        "rustc_version": "1.99.0",
+        "rustc_host": "aarch64-apple-darwin",
+        "cargo_version": "cargo 1.99.0 (5f94df478 2026-08-27)",
+        "target_triple": "aarch64-apple-darwin",
+        "target_architecture": "aarch64",
+        "cargo_profile": "release",
+        "optimization_level": "3",
+        "debug_info": "0",
+        "debug_assertions": false,
+        "lto": "false",
+        "codegen_units": 16,
+        "panic_strategy": "unwind",
+        "features": [],
+        "rustflags": null,
+        "rustflags_source": "default (no RUSTFLAGS)",
+        "target_cpu": null,
+        "rustup_toolchain": "stable-aarch64-apple-darwin",
+        "target_features": "aes,crc,dit,dotprod,dpb,dpb2,fcma,fhm,flagm,fp16,frintts,jsconv,lor,lse,neon,paca,pacg,pan,pmuv3,ras,rcpc,rcpc2,rdm,sb,sha2,sha3,ssbs,vh",
+        "cargo_config_fingerprint": null,
+        "lockfile_fingerprint": "315bab8337a3c414",
+        "dependency_fingerprint": "3aa16fcc9dbabbeb",
+        "build_command": [
+          "cargo",
+          "build",
+          "--release",
+          "--offline",
+          "--message-format=json-render-diagnostics"
+        ]
+      },
+      "calibration": {
+        "iterations": 2000,
+        "now_overhead_ns": 37.9375,
+        "instant_resolution_ns": 41,
+        "black_box_overhead_ns": 0.417
+      },
+      "runner_duration_ns": 1071980291,
+      "build_duration_ns": 16542570541,
+      "process_exit_code": 0,
+      "metrics": [
+        {
+          "definition": {
+            "id": "builder_link_ns",
+            "name": "builder_link time per operation",
+            "description": null,
+            "unit": "nanoseconds",
+            "direction": "lower_is_better",
+            "tolerance": {
+              "relative": 0.1,
+              "absolute": 0.0,
+              "confidence_multiplier": 1.96
+            },
+            "comparability": {
+              "workload_id": "boundless-runtime:instruction_context",
+              "workload_version": 1,
+              "implementation_version": 1,
+              "methodology_version": 2,
+              "mode": "latency",
+              "aggregation": "median",
+              "reliability": "statistical",
+              "parameters": {
+                "axes": "1",
+                "budget_ns": "15000000000",
+                "iterations": "8",
+                "max_samples": "21",
+                "min_samples": "7",
+                "operations": "1",
+                "relative_sample_error_target": "0.05",
+                "warmup": "4",
+                "workload": "builder_link"
+              }
+            }
+          },
+          "summary": {
+            "value": 9395.875,
+            "sample_count": 7,
+            "minimum": 9177.0,
+            "maximum": 11323.0,
+            "mean": 9647.32142857143,
+            "stddev": 699.7468606611266,
+            "median": 9395.875,
+            "p90": null,
+            "p95": null,
+            "p99": null,
+            "p999": null
+          },
+          "sampling": {
+            "min_samples": 7,
+            "max_samples": 21,
+            "samples_taken": 7,
+            "relative_standard_error": 0.027414806833984368,
+            "target_relative_standard_error": 0.05,
+            "budget_ns": 15000000000,
+            "elapsed_ns": 841083,
+            "stop_reason": "target_reached"
+          },
+          "observations": [
+            11323.0,
+            9395.875,
+            9573.0,
+            9244.75,
+            9572.875,
+            9244.75,
+            9177.0
+          ]
+        },
+        {
+          "definition": {
+            "id": "builder_link_calls",
+            "name": "builder_link calls per operation",
+            "description": null,
+            "unit": "count",
+            "direction": "lower_is_better",
+            "tolerance": {
+              "relative": 0.0,
+              "absolute": 0.0,
+              "confidence_multiplier": 0.0
+            },
+            "comparability": {
+              "workload_id": "boundless-runtime:instruction_context",
+              "workload_version": 1,
+              "implementation_version": 1,
+              "methodology_version": 2,
+              "mode": "allocations",
+              "aggregation": "single",
+              "reliability": "deterministic",
+              "parameters": {
+                "axes": "1",
+                "iterations": "8",
+                "operations": "1",
+                "warmup": "4",
+                "workload": "builder_link"
+              }
+            }
+          },
+          "summary": {
+            "value": 170.0,
+            "sample_count": 1,
+            "minimum": 170.0,
+            "maximum": 170.0,
+            "mean": 170.0,
+            "stddev": 0.0,
+            "median": 170.0,
+            "p90": null,
+            "p95": null,
+            "p99": null,
+            "p999": null
+          },
+          "observations": [
+            170.0
+          ]
+        },
+        {
+          "definition": {
+            "id": "builder_link_bytes",
+            "name": "builder_link bytes per operation",
+            "description": null,
+            "unit": "bytes",
+            "direction": "lower_is_better",
+            "tolerance": {
+              "relative": 0.0,
+              "absolute": 0.0,
+              "confidence_multiplier": 0.0
+            },
+            "comparability": {
+              "workload_id": "boundless-runtime:instruction_context",
+              "workload_version": 1,
+              "implementation_version": 1,
+              "methodology_version": 2,
+              "mode": "allocations",
+              "aggregation": "single",
+              "reliability": "deterministic",
+              "parameters": {
+                "axes": "1",
+                "iterations": "8",
+                "operations": "1",
+                "warmup": "4",
+                "workload": "builder_link"
+              }
+            }
+          },
+          "summary": {
+            "value": 12107.0,
+            "sample_count": 1,
+            "minimum": 12107.0,
+            "maximum": 12107.0,
+            "mean": 12107.0,
+            "stddev": 0.0,
+            "median": 12107.0,
+            "p90": null,
+            "p95": null,
+            "p99": null,
+            "p999": null
+          },
+          "observations": [
+            12107.0
+          ]
+        },
+        {
+          "definition": {
+            "id": "noop_dispatch_ns",
+            "name": "noop_dispatch time per operation",
+            "description": null,
+            "unit": "nanoseconds",
+            "direction": "lower_is_better",
+            "tolerance": {
+              "relative": 0.1,
+              "absolute": 0.0,
+              "confidence_multiplier": 1.96
+            },
+            "comparability": {
+              "workload_id": "boundless-runtime:instruction_context",
+              "workload_version": 1,
+              "implementation_version": 1,
+              "methodology_version": 2,
+              "mode": "latency",
+              "aggregation": "median",
+              "reliability": "statistical",
+              "parameters": {
+                "axes": "1",
+                "budget_ns": "15000000000",
+                "iterations": "8",
+                "max_samples": "21",
+                "min_samples": "7",
+                "operations": "256",
+                "relative_sample_error_target": "0.05",
+                "warmup": "4",
+                "workload": "noop_dispatch"
+              }
+            }
+          },
+          "summary": {
+            "value": 121.8466796875,
+            "sample_count": 7,
+            "minimum": 119.30322265625,
+            "maximum": 130.04541015625,
+            "mean": 122.85797991071428,
+            "stddev": 3.417665996522258,
+            "median": 121.8466796875,
+            "p90": null,
+            "p95": null,
+            "p99": null,
+            "p999": null
+          },
+          "sampling": {
+            "min_samples": 7,
+            "max_samples": 21,
+            "samples_taken": 7,
+            "relative_standard_error": 0.010514224051509398,
+            "target_relative_standard_error": 0.05,
+            "budget_ns": 15000000000,
+            "elapsed_ns": 2629625,
+            "stop_reason": "target_reached"
+          },
+          "observations": [
+            121.8466796875,
+            121.52099609375,
+            130.04541015625,
+            119.384765625,
+            119.30322265625,
+            123.63720703125,
+            124.267578125
+          ]
+        },
+        {
+          "definition": {
+            "id": "noop_dispatch_calls",
+            "name": "noop_dispatch calls per operation",
+            "description": null,
+            "unit": "count",
+            "direction": "lower_is_better",
+            "tolerance": {
+              "relative": 0.0,
+              "absolute": 0.0,
+              "confidence_multiplier": 0.0
+            },
+            "comparability": {
+              "workload_id": "boundless-runtime:instruction_context",
+              "workload_version": 1,
+              "implementation_version": 1,
+              "methodology_version": 2,
+              "mode": "allocations",
+              "aggregation": "single",
+              "reliability": "deterministic",
+              "parameters": {
+                "axes": "1",
+                "iterations": "8",
+                "operations": "256",
+                "warmup": "4",
+                "workload": "noop_dispatch"
+              }
+            }
+          },
+          "summary": {
+            "value": 1.13671875,
+            "sample_count": 1,
+            "minimum": 1.13671875,
+            "maximum": 1.13671875,
+            "mean": 1.13671875,
+            "stddev": 0.0,
+            "median": 1.13671875,
+            "p90": null,
+            "p95": null,
+            "p99": null,
+            "p999": null
+          },
+          "observations": [
+            1.13671875
+          ]
+        },
+        {
+          "definition": {
+            "id": "noop_dispatch_bytes",
+            "name": "noop_dispatch bytes per operation",
+            "description": null,
+            "unit": "bytes",
+            "direction": "lower_is_better",
+            "tolerance": {
+              "relative": 0.0,
+              "absolute": 0.0,
+              "confidence_multiplier": 0.0
+            },
+            "comparability": {
+              "workload_id": "boundless-runtime:instruction_context",
+              "workload_version": 1,
+              "implementation_version": 1,
+              "methodology_version": 2,
+              "mode": "allocations",
+              "aggregation": "single",
+              "reliability": "deterministic",
+              "parameters": {
+                "axes": "1",
+                "iterations": "8",
+                "operations": "256",
+                "warmup": "4",
+                "workload": "noop_dispatch"
+              }
+            }
+          },
+          "summary": {
+            "value": 60.375,
+            "sample_count": 1,
+            "minimum": 60.375,
+            "maximum": 60.375,
+            "mean": 60.375,
+            "stddev": 0.0,
+            "median": 60.375,
+            "p90": null,
+            "p95": null,
+            "p99": null,
+            "p999": null
+          },
+          "observations": [
+            60.375
+          ]
+        },
+        {
+          "definition": {
+            "id": "typed_read_ns",
+            "name": "typed_read time per operation",
+            "description": null,
+            "unit": "nanoseconds",
+            "direction": "lower_is_better",
+            "tolerance": {
+              "relative": 0.1,
+              "absolute": 0.0,
+              "confidence_multiplier": 1.96
+            },
+            "comparability": {
+              "workload_id": "boundless-runtime:instruction_context",
+              "workload_version": 1,
+              "implementation_version": 1,
+              "methodology_version": 2,
+              "mode": "latency",
+              "aggregation": "median",
+              "reliability": "statistical",
+              "parameters": {
+                "axes": "1",
+                "budget_ns": "15000000000",
+                "iterations": "8",
+                "max_samples": "21",
+                "min_samples": "7",
+                "operations": "256",
+                "relative_sample_error_target": "0.05",
+                "warmup": "4",
+                "workload": "typed_read"
+              }
+            }
+          },
+          "summary": {
+            "value": 193.115234375,
+            "sample_count": 7,
+            "minimum": 190.85693359375,
+            "maximum": 196.10595703125,
+            "mean": 193.28383091517856,
+            "stddev": 1.6698131547285762,
+            "median": 193.115234375,
+            "p90": null,
+            "p95": null,
+            "p99": null,
+            "p999": null
+          },
+          "sampling": {
+            "min_samples": 7,
+            "max_samples": 21,
+            "samples_taken": 7,
+            "relative_standard_error": 0.003265301841662218,
+            "target_relative_standard_error": 0.05,
+            "budget_ns": 15000000000,
+            "elapsed_ns": 4148209,
+            "stop_reason": "target_reached"
+          },
+          "observations": [
+            193.115234375,
+            193.0341796875,
+            190.85693359375,
+            191.58935546875,
+            196.10595703125,
+            193.359375,
+            194.92578125
+          ]
+        },
+        {
+          "definition": {
+            "id": "typed_read_calls",
+            "name": "typed_read calls per operation",
+            "description": null,
+            "unit": "count",
+            "direction": "lower_is_better",
+            "tolerance": {
+              "relative": 0.0,
+              "absolute": 0.0,
+              "confidence_multiplier": 0.0
+            },
+            "comparability": {
+              "workload_id": "boundless-runtime:instruction_context",
+              "workload_version": 1,
+              "implementation_version": 1,
+              "methodology_version": 2,
+              "mode": "allocations",
+              "aggregation": "single",
+              "reliability": "deterministic",
+              "parameters": {
+                "axes": "1",
+                "iterations": "8",
+                "operations": "256",
+                "warmup": "4",
+                "workload": "typed_read"
+              }
+            }
+          },
+          "summary": {
+            "value": 1.13671875,
+            "sample_count": 1,
+            "minimum": 1.13671875,
+            "maximum": 1.13671875,
+            "mean": 1.13671875,
+            "stddev": 0.0,
+            "median": 1.13671875,
+            "p90": null,
+            "p95": null,
+            "p99": null,
+            "p999": null
+          },
+          "observations": [
+            1.13671875
+          ]
+        },
+        {
+          "definition": {
+            "id": "typed_read_bytes",
+            "name": "typed_read bytes per operation",
+            "description": null,
+            "unit": "bytes",
+            "direction": "lower_is_better",
+            "tolerance": {
+              "relative": 0.0,
+              "absolute": 0.0,
+              "confidence_multiplier": 0.0
+            },
+            "comparability": {
+              "workload_id": "boundless-runtime:instruction_context",
+              "workload_version": 1,
+              "implementation_version": 1,
+              "methodology_version": 2,
+              "mode": "allocations",
+              "aggregation": "single",
+              "reliability": "deterministic",
+              "parameters": {
+                "axes": "1",
+                "iterations": "8",
+                "operations": "256",
+                "warmup": "4",
+                "workload": "typed_read"
+              }
+            }
+          },
+          "summary": {
+            "value": 60.375,
+            "sample_count": 1,
+            "minimum": 60.375,
+            "maximum": 60.375,
+            "mean": 60.375,
+            "stddev": 0.0,
+            "median": 60.375,
+            "p90": null,
+            "p95": null,
+            "p99": null,
+            "p999": null
+          },
+          "observations": [
+            60.375
+          ]
+        },
+        {
+          "definition": {
+            "id": "atomic_update_ns",
+            "name": "atomic_update time per operation",
+            "description": null,
+            "unit": "nanoseconds",
+            "direction": "lower_is_better",
+            "tolerance": {
+              "relative": 0.1,
+              "absolute": 0.0,
+              "confidence_multiplier": 1.96
+            },
+            "comparability": {
+              "workload_id": "boundless-runtime:instruction_context",
+              "workload_version": 1,
+              "implementation_version": 1,
+              "methodology_version": 2,
+              "mode": "latency",
+              "aggregation": "median",
+              "reliability": "statistical",
+              "parameters": {
+                "axes": "1",
+                "budget_ns": "15000000000",
+                "iterations": "8",
+                "max_samples": "21",
+                "min_samples": "7",
+                "operations": "256",
+                "relative_sample_error_target": "0.05",
+                "warmup": "4",
+                "workload": "atomic_update"
+              }
+            }
+          },
+          "summary": {
+            "value": 576.33447265625,
+            "sample_count": 7,
+            "minimum": 572.44873046875,
+            "maximum": 604.14599609375,
+            "mean": 579.75830078125,
+            "stddev": 10.224052480031842,
+            "median": 576.33447265625,
+            "p90": null,
+            "p95": null,
+            "p99": null,
+            "p999": null
+          },
+          "sampling": {
+            "min_samples": 7,
+            "max_samples": 21,
+            "samples_taken": 7,
+            "relative_standard_error": 0.006665413159978156,
+            "target_relative_standard_error": 0.05,
+            "budget_ns": 15000000000,
+            "elapsed_ns": 12540500,
+            "stop_reason": "target_reached"
+          },
+          "observations": [
+            575.50048828125,
+            572.65234375,
+            579.14208984375,
+            578.083984375,
+            604.14599609375,
+            572.44873046875,
+            576.33447265625
+          ]
+        },
+        {
+          "definition": {
+            "id": "atomic_update_calls",
+            "name": "atomic_update calls per operation",
+            "description": null,
+            "unit": "count",
+            "direction": "lower_is_better",
+            "tolerance": {
+              "relative": 0.0,
+              "absolute": 0.0,
+              "confidence_multiplier": 0.0
+            },
+            "comparability": {
+              "workload_id": "boundless-runtime:instruction_context",
+              "workload_version": 1,
+              "implementation_version": 1,
+              "methodology_version": 2,
+              "mode": "allocations",
+              "aggregation": "single",
+              "reliability": "deterministic",
+              "parameters": {
+                "axes": "1",
+                "iterations": "8",
+                "operations": "256",
+                "warmup": "4",
+                "workload": "atomic_update"
+              }
+            }
+          },
+          "summary": {
+            "value": 4.13671875,
+            "sample_count": 1,
+            "minimum": 4.13671875,
+            "maximum": 4.13671875,
+            "mean": 4.13671875,
+            "stddev": 0.0,
+            "median": 4.13671875,
+            "p90": null,
+            "p95": null,
+            "p99": null,
+            "p999": null
+          },
+          "observations": [
+            4.13671875
+          ]
+        },
+        {
+          "definition": {
+            "id": "atomic_update_bytes",
+            "name": "atomic_update bytes per operation",
+            "description": null,
+            "unit": "bytes",
+            "direction": "lower_is_better",
+            "tolerance": {
+              "relative": 0.0,
+              "absolute": 0.0,
+              "confidence_multiplier": 0.0
+            },
+            "comparability": {
+              "workload_id": "boundless-runtime:instruction_context",
+              "workload_version": 1,
+              "implementation_version": 1,
+              "methodology_version": 2,
+              "mode": "allocations",
+              "aggregation": "single",
+              "reliability": "deterministic",
+              "parameters": {
+                "axes": "1",
+                "iterations": "8",
+                "operations": "256",
+                "warmup": "4",
+                "workload": "atomic_update"
+              }
+            }
+          },
+          "summary": {
+            "value": 444.375,
+            "sample_count": 1,
+            "minimum": 444.375,
+            "maximum": 444.375,
+            "mean": 444.375,
+            "stddev": 0.0,
+            "median": 444.375,
+            "p90": null,
+            "p95": null,
+            "p99": null,
+            "p999": null
+          },
+          "observations": [
+            444.375
+          ]
+        }
+      ],
+      "notes": [],
+      "details": {
+        "benchmark_implementation_fingerprint": "97bfc429759146a2",
+        "harness_lockfile_fingerprint": "ae29517a86ed7b61",
+        "response_methodology_fingerprint": "ad10fceaa542e438",
+        "response_methodology_version": "2",
+        "response_toolkit_commit": "ba43369b95a0289e207137ea63c29521150d493242d318d8368f01f371199369",
+        "response_toolkit_fingerprint": "849762b3b3af2200",
+        "response_toolkit_version": "0.1.0",
+        "subject_lockfile_fingerprint": "315bab8337a3c414",
+        "toolkit_path": "/private/tmp/schema.eKrGLzw4/repo/crates/boundless-benchmark"
+      },
+      "error": null
+    }
+  ],
+  "metric_definitions": [
+    {
+      "id": "builder_link_ns",
+      "name": "builder_link time per operation",
+      "description": null,
+      "unit": "nanoseconds",
+      "direction": "lower_is_better",
+      "tolerance": {
+        "relative": 0.1,
+        "absolute": 0.0,
+        "confidence_multiplier": 1.96
+      },
+      "comparability": {
+        "workload_id": "boundless-runtime:instruction_context",
+        "workload_version": 1,
+        "implementation_version": 1,
+        "methodology_version": 2,
+        "mode": "latency",
+        "aggregation": "median",
+        "reliability": "statistical",
+        "parameters": {
+          "axes": "1",
+          "budget_ns": "15000000000",
+          "iterations": "8",
+          "max_samples": "21",
+          "min_samples": "7",
+          "operations": "1",
+          "relative_sample_error_target": "0.05",
+          "warmup": "4",
+          "workload": "builder_link"
+        }
+      }
+    },
+    {
+      "id": "builder_link_calls",
+      "name": "builder_link calls per operation",
+      "description": null,
+      "unit": "count",
+      "direction": "lower_is_better",
+      "tolerance": {
+        "relative": 0.0,
+        "absolute": 0.0,
+        "confidence_multiplier": 0.0
+      },
+      "comparability": {
+        "workload_id": "boundless-runtime:instruction_context",
+        "workload_version": 1,
+        "implementation_version": 1,
+        "methodology_version": 2,
+        "mode": "allocations",
+        "aggregation": "single",
+        "reliability": "deterministic",
+        "parameters": {
+          "axes": "1",
+          "iterations": "8",
+          "operations": "1",
+          "warmup": "4",
+          "workload": "builder_link"
+        }
+      }
+    },
+    {
+      "id": "builder_link_bytes",
+      "name": "builder_link bytes per operation",
+      "description": null,
+      "unit": "bytes",
+      "direction": "lower_is_better",
+      "tolerance": {
+        "relative": 0.0,
+        "absolute": 0.0,
+        "confidence_multiplier": 0.0
+      },
+      "comparability": {
+        "workload_id": "boundless-runtime:instruction_context",
+        "workload_version": 1,
+        "implementation_version": 1,
+        "methodology_version": 2,
+        "mode": "allocations",
+        "aggregation": "single",
+        "reliability": "deterministic",
+        "parameters": {
+          "axes": "1",
+          "iterations": "8",
+          "operations": "1",
+          "warmup": "4",
+          "workload": "builder_link"
+        }
+      }
+    },
+    {
+      "id": "noop_dispatch_ns",
+      "name": "noop_dispatch time per operation",
+      "description": null,
+      "unit": "nanoseconds",
+      "direction": "lower_is_better",
+      "tolerance": {
+        "relative": 0.1,
+        "absolute": 0.0,
+        "confidence_multiplier": 1.96
+      },
+      "comparability": {
+        "workload_id": "boundless-runtime:instruction_context",
+        "workload_version": 1,
+        "implementation_version": 1,
+        "methodology_version": 2,
+        "mode": "latency",
+        "aggregation": "median",
+        "reliability": "statistical",
+        "parameters": {
+          "axes": "1",
+          "budget_ns": "15000000000",
+          "iterations": "8",
+          "max_samples": "21",
+          "min_samples": "7",
+          "operations": "256",
+          "relative_sample_error_target": "0.05",
+          "warmup": "4",
+          "workload": "noop_dispatch"
+        }
+      }
+    },
+    {
+      "id": "noop_dispatch_calls",
+      "name": "noop_dispatch calls per operation",
+      "description": null,
+      "unit": "count",
+      "direction": "lower_is_better",
+      "tolerance": {
+        "relative": 0.0,
+        "absolute": 0.0,
+        "confidence_multiplier": 0.0
+      },
+      "comparability": {
+        "workload_id": "boundless-runtime:instruction_context",
+        "workload_version": 1,
+        "implementation_version": 1,
+        "methodology_version": 2,
+        "mode": "allocations",
+        "aggregation": "single",
+        "reliability": "deterministic",
+        "parameters": {
+          "axes": "1",
+          "iterations": "8",
+          "operations": "256",
+          "warmup": "4",
+          "workload": "noop_dispatch"
+        }
+      }
+    },
+    {
+      "id": "noop_dispatch_bytes",
+      "name": "noop_dispatch bytes per operation",
+      "description": null,
+      "unit": "bytes",
+      "direction": "lower_is_better",
+      "tolerance": {
+        "relative": 0.0,
+        "absolute": 0.0,
+        "confidence_multiplier": 0.0
+      },
+      "comparability": {
+        "workload_id": "boundless-runtime:instruction_context",
+        "workload_version": 1,
+        "implementation_version": 1,
+        "methodology_version": 2,
+        "mode": "allocations",
+        "aggregation": "single",
+        "reliability": "deterministic",
+        "parameters": {
+          "axes": "1",
+          "iterations": "8",
+          "operations": "256",
+          "warmup": "4",
+          "workload": "noop_dispatch"
+        }
+      }
+    },
+    {
+      "id": "typed_read_ns",
+      "name": "typed_read time per operation",
+      "description": null,
+      "unit": "nanoseconds",
+      "direction": "lower_is_better",
+      "tolerance": {
+        "relative": 0.1,
+        "absolute": 0.0,
+        "confidence_multiplier": 1.96
+      },
+      "comparability": {
+        "workload_id": "boundless-runtime:instruction_context",
+        "workload_version": 1,
+        "implementation_version": 1,
+        "methodology_version": 2,
+        "mode": "latency",
+        "aggregation": "median",
+        "reliability": "statistical",
+        "parameters": {
+          "axes": "1",
+          "budget_ns": "15000000000",
+          "iterations": "8",
+          "max_samples": "21",
+          "min_samples": "7",
+          "operations": "256",
+          "relative_sample_error_target": "0.05",
+          "warmup": "4",
+          "workload": "typed_read"
+        }
+      }
+    },
+    {
+      "id": "typed_read_calls",
+      "name": "typed_read calls per operation",
+      "description": null,
+      "unit": "count",
+      "direction": "lower_is_better",
+      "tolerance": {
+        "relative": 0.0,
+        "absolute": 0.0,
+        "confidence_multiplier": 0.0
+      },
+      "comparability": {
+        "workload_id": "boundless-runtime:instruction_context",
+        "workload_version": 1,
+        "implementation_version": 1,
+        "methodology_version": 2,
+        "mode": "allocations",
+        "aggregation": "single",
+        "reliability": "deterministic",
+        "parameters": {
+          "axes": "1",
+          "iterations": "8",
+          "operations": "256",
+          "warmup": "4",
+          "workload": "typed_read"
+        }
+      }
+    },
+    {
+      "id": "typed_read_bytes",
+      "name": "typed_read bytes per operation",
+      "description": null,
+      "unit": "bytes",
+      "direction": "lower_is_better",
+      "tolerance": {
+        "relative": 0.0,
+        "absolute": 0.0,
+        "confidence_multiplier": 0.0
+      },
+      "comparability": {
+        "workload_id": "boundless-runtime:instruction_context",
+        "workload_version": 1,
+        "implementation_version": 1,
+        "methodology_version": 2,
+        "mode": "allocations",
+        "aggregation": "single",
+        "reliability": "deterministic",
+        "parameters": {
+          "axes": "1",
+          "iterations": "8",
+          "operations": "256",
+          "warmup": "4",
+          "workload": "typed_read"
+        }
+      }
+    },
+    {
+      "id": "atomic_update_ns",
+      "name": "atomic_update time per operation",
+      "description": null,
+      "unit": "nanoseconds",
+      "direction": "lower_is_better",
+      "tolerance": {
+        "relative": 0.1,
+        "absolute": 0.0,
+        "confidence_multiplier": 1.96
+      },
+      "comparability": {
+        "workload_id": "boundless-runtime:instruction_context",
+        "workload_version": 1,
+        "implementation_version": 1,
+        "methodology_version": 2,
+        "mode": "latency",
+        "aggregation": "median",
+        "reliability": "statistical",
+        "parameters": {
+          "axes": "1",
+          "budget_ns": "15000000000",
+          "iterations": "8",
+          "max_samples": "21",
+          "min_samples": "7",
+          "operations": "256",
+          "relative_sample_error_target": "0.05",
+          "warmup": "4",
+          "workload": "atomic_update"
+        }
+      }
+    },
+    {
+      "id": "atomic_update_calls",
+      "name": "atomic_update calls per operation",
+      "description": null,
+      "unit": "count",
+      "direction": "lower_is_better",
+      "tolerance": {
+        "relative": 0.0,
+        "absolute": 0.0,
+        "confidence_multiplier": 0.0
+      },
+      "comparability": {
+        "workload_id": "boundless-runtime:instruction_context",
+        "workload_version": 1,
+        "implementation_version": 1,
+        "methodology_version": 2,
+        "mode": "allocations",
+        "aggregation": "single",
+        "reliability": "deterministic",
+        "parameters": {
+          "axes": "1",
+          "iterations": "8",
+          "operations": "256",
+          "warmup": "4",
+          "workload": "atomic_update"
+        }
+      }
+    },
+    {
+      "id": "atomic_update_bytes",
+      "name": "atomic_update bytes per operation",
+      "description": null,
+      "unit": "bytes",
+      "direction": "lower_is_better",
+      "tolerance": {
+        "relative": 0.0,
+        "absolute": 0.0,
+        "confidence_multiplier": 0.0
+      },
+      "comparability": {
+        "workload_id": "boundless-runtime:instruction_context",
+        "workload_version": 1,
+        "implementation_version": 1,
+        "methodology_version": 2,
+        "mode": "allocations",
+        "aggregation": "single",
+        "reliability": "deterministic",
+        "parameters": {
+          "axes": "1",
+          "iterations": "8",
+          "operations": "256",
+          "warmup": "4",
+          "workload": "atomic_update"
+        }
+      }
+    }
+  ],
+  "comparisons": [],
+  "tolerances": [
+    {
+      "metric_id": "builder_link_ns",
+      "unit": "nanoseconds",
+      "tolerance": {
+        "relative": 0.1,
+        "absolute": 0.0,
+        "confidence_multiplier": 1.96
+      }
+    },
+    {
+      "metric_id": "builder_link_calls",
+      "unit": "count",
+      "tolerance": {
+        "relative": 0.0,
+        "absolute": 0.0,
+        "confidence_multiplier": 0.0
+      }
+    },
+    {
+      "metric_id": "builder_link_bytes",
+      "unit": "bytes",
+      "tolerance": {
+        "relative": 0.0,
+        "absolute": 0.0,
+        "confidence_multiplier": 0.0
+      }
+    },
+    {
+      "metric_id": "noop_dispatch_ns",
+      "unit": "nanoseconds",
+      "tolerance": {
+        "relative": 0.1,
+        "absolute": 0.0,
+        "confidence_multiplier": 1.96
+      }
+    },
+    {
+      "metric_id": "noop_dispatch_calls",
+      "unit": "count",
+      "tolerance": {
+        "relative": 0.0,
+        "absolute": 0.0,
+        "confidence_multiplier": 0.0
+      }
+    },
+    {
+      "metric_id": "noop_dispatch_bytes",
+      "unit": "bytes",
+      "tolerance": {
+        "relative": 0.0,
+        "absolute": 0.0,
+        "confidence_multiplier": 0.0
+      }
+    },
+    {
+      "metric_id": "typed_read_ns",
+      "unit": "nanoseconds",
+      "tolerance": {
+        "relative": 0.1,
+        "absolute": 0.0,
+        "confidence_multiplier": 1.96
+      }
+    },
+    {
+      "metric_id": "typed_read_calls",
+      "unit": "count",
+      "tolerance": {
+        "relative": 0.0,
+        "absolute": 0.0,
+        "confidence_multiplier": 0.0
+      }
+    },
+    {
+      "metric_id": "typed_read_bytes",
+      "unit": "bytes",
+      "tolerance": {
+        "relative": 0.0,
+        "absolute": 0.0,
+        "confidence_multiplier": 0.0
+      }
+    },
+    {
+      "metric_id": "atomic_update_ns",
+      "unit": "nanoseconds",
+      "tolerance": {
+        "relative": 0.1,
+        "absolute": 0.0,
+        "confidence_multiplier": 1.96
+      }
+    },
+    {
+      "metric_id": "atomic_update_calls",
+      "unit": "count",
+      "tolerance": {
+        "relative": 0.0,
+        "absolute": 0.0,
+        "confidence_multiplier": 0.0
+      }
+    },
+    {
+      "metric_id": "atomic_update_bytes",
+      "unit": "bytes",
+      "tolerance": {
+        "relative": 0.0,
+        "absolute": 0.0,
+        "confidence_multiplier": 0.0
+      }
+    }
+  ],
+  "errors": [],
+  "replay": {
+    "command": "boundless-benchmark replay <report-json-path> --crate boundless-runtime --benchmark instruction_context",
+    "benchmark": {
+      "crate_name": "boundless-runtime",
+      "benchmark_name": "instruction_context",
+      "benchmark_id": "boundless-runtime:instruction_context",
+      "benchmark_version": 1,
+      "implementation_version": 1,
+      "implementation_path": "crates/boundless-runtime/benches/performance/instruction_context/instruction_context.rs",
+      "target_name": "instruction_context",
+      "title": "Runtime instruction context",
+      "description": "Measure public dialect construction and linking, and execution of precompiled\nproprietary instructions without motion. Dispatch metrics are amortized per\ninstruction and include run setup, state reset and cleanup. The update stages\ntwo writes in one transaction. Linking is measured separately per runtime."
+    },
+    "checkpoints": [
+      {
+        "name": "HEAD",
+        "git_reference": "HEAD",
+        "resolved_commit": "ba43369b95a0289e207137ea63c29521150d493242d318d8368f01f371199369"
+      }
+    ],
+    "implementation_commit": "ba43369b95a0289e207137ea63c29521150d493242d318d8368f01f371199369",
+    "definition_path": "crates/boundless-runtime/benches/performance/instruction_context/instruction_context.blb",
+    "toolkit_commit": "ba43369b95a0289e207137ea63c29521150d493242d318d8368f01f371199369",
+    "toolkit_fingerprint": "849762b3b3af2200",
+    "implementation_fingerprint": "97bfc429759146a2",
+    "workload_fingerprint": "347a9886c1e110ee",
+    "implementation_dirty": false,
+    "methodology_version": 2,
+    "parameters": {
+      "instructions": 256
+    },
+    "settings": {
+      "logical_tick_ns": 1000000,
+      "execution_budget_ns": 1000000,
+      "warmup_operations": 4,
+      "iterations": 8,
+      "repetitions": 7,
+      "batch_size": 1000,
+      "seed": 6840227782638526189,
+      "max_workload_duration_ns": 3600000000000,
+      "max_samples": 21,
+      "sampling_budget_ns": 15000000000,
+      "relative_sample_error": 0.05
+    },
+    "timeout_ms": 60000,
+    "modes": [
+      "latency",
+      "allocations"
+    ],
+    "environment_id": "local-development",
+    "rustc_version": "1.99.0",
+    "rustc_host": "aarch64-apple-darwin",
+    "cargo_version": "cargo 1.99.0 (5f94df478 2026-08-27)",
+    "target_triple": "aarch64-apple-darwin",
+    "cargo_profile": "release",
+    "optimization_level": "3",
+    "debug_info": "0",
+    "debug_assertions": false,
+    "lto": "false",
+    "codegen_units": 16,
+    "panic_strategy": "unwind",
+    "target_features": "aes,crc,dit,dotprod,dpb,dpb2,fcma,fhm,flagm,fp16,frintts,jsconv,lor,lse,neon,paca,pacg,pan,pmuv3,ras,rcpc,rcpc2,rdm,sb,sha2,sha3,ssbs,vh",
+    "cargo_config_fingerprint": null,
+    "features": [],
+    "rustflags": null,
+    "replay_of_report": null,
+    "reproducibility": null
+  }
+}
