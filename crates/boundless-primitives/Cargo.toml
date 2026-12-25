@@ -1,11 +1,10 @@
 [package]
 name = "boundless-primitives"
-description = "Shared motion implementations and program dialect used by the Boundless runtime"
+description = "Shared motion implementations used by the Boundless runtime and standard library"
 version.workspace = true
 edition.workspace = true
 authors.workspace = true
 
 [dependencies]
-boundless-gcode.workspace = true
 boundless-sdk.workspace = true
 thiserror.workspace = true

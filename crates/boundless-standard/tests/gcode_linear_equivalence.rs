@@ -3,7 +3,7 @@ use std::time::Duration;
 use boundless_gcode::{Interpreter, Parser};
 use boundless_sdk::prelude::*;
 use boundless_standard::LinearMovement;
-use boundless_standard::gcode::{ProgrammableCoordinates, ProgrammedMotion, standard_dialect};
+use boundless_standard::{dialects::standard, gcode::ProgrammedMotion};
 
 /**
  * Verify G01 and LinearMovement produce the same planned trajectory for one move.
@@ -19,8 +19,7 @@ fn g01_and_linear_movement_share_the_same_linear_plan() {
     let target = axes.position([12.0, -4.0]).unwrap();
     let feed = FeedRate::new(600.0, FeedUnit::MillimetersPerMinute).unwrap();
 
-    let coordinates = ProgrammableCoordinates::from_axis_space(&axes).unwrap();
-    let dialect = standard_dialect::<ProgrammedMotion<'static>>(coordinates).unwrap();
+    let dialect = standard::<ProgrammedMotion<'static>>(&axes).unwrap();
     let program = Parser::new().parse("G90\nG01 X12 Y-4 F600").unwrap();
     let mut gcode = ProgrammedMotion::new(start.clone()).unwrap();
     Interpreter::new(&dialect)

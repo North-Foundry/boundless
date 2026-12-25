@@ -123,7 +123,6 @@ dependencies = [
 name = "boundless-primitives"
 version = "0.1.0"
 dependencies = [
- "boundless-gcode",
  "boundless-sdk",
  "thiserror",
 ]

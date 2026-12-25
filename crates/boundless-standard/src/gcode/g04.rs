@@ -4,8 +4,8 @@ use boundless_gcode::{
     Arguments, Instruction, InstructionDefinition, InstructionError, Parameter, SchemaError,
 };
 
-use super::MotionContext;
 use super::diagnostics::argument_error;
+use boundless_sdk::motion_context::MotionContext;
 
 /// Standard timed dwell without axis motion, with `P` expressed in seconds.
 #[derive(Clone, Debug)]

@@ -51,11 +51,7 @@ pub trait MotionContext {
      * Resolve deferred named targets against the programmed endpoint and distance mode.
      */
     fn resolve_targets(&self, targets: &[AxisTarget]) -> Result<Position, AxisTargetError> {
-        crate::resolve_axis_targets(
-            self.programmed_position(),
-            targets,
-            self.distance_mode(),
-        )
+        crate::resolve_axis_targets(self.programmed_position(), targets, self.distance_mode())
     }
 
     /**

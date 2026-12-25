@@ -1,5 +1,5 @@
 use boundless_sdk::prelude::*;
-use boundless_standard::gcode::{ProgrammableCoordinates, ProgrammedMotion, standard_dialect};
+use boundless_standard::{dialects::standard, gcode::ProgrammedMotion};
 
 /**
  * Run the minimal dialect example.
@@ -10,8 +10,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .linear("Y")
         .linear("Z")
         .build()?;
-    let coordinates = ProgrammableCoordinates::from_axis_space(&axes)?;
-    let dialect = standard_dialect::<ProgrammedMotion<'static>>(coordinates)?;
+    let dialect = standard::<ProgrammedMotion<'static>>(&axes)?;
 
     println!("dialect: {}", dialect.name());
     for definition in dialect.definitions() {

@@ -2,8 +2,9 @@ use std::time::Duration;
 
 use boundless_gcode::{BlockErrorKind, Interpreter, InterpreterError, Parser, ResolveErrorKind};
 use boundless_sdk::prelude::*;
-use boundless_standard::gcode::{
-    DistanceMode, ProgrammedMotion, standard_dialect, standard_dialect_with_initial_mode,
+use boundless_standard::{
+    dialects::{standard, standard_with_coordinates, standard_with_initial_mode},
+    gcode::{ProgrammableCoordinates, ProgrammedMotion},
 };
 
 /**
@@ -35,9 +36,7 @@ fn xyzc() -> AxisSpace {
  * Build a standard dialect over the supplied axis space.
  */
 fn dialect(space: &AxisSpace) -> boundless_gcode::Dialect<ProgrammedMotion<'static>> {
-    let coordinates =
-        boundless_standard::gcode::ProgrammableCoordinates::from_axis_space(space).unwrap();
-    standard_dialect::<ProgrammedMotion<'static>>(coordinates).unwrap()
+    standard(space).unwrap()
 }
 
 #[derive(Clone, Copy, Debug, Default)]
@@ -253,11 +252,19 @@ fn missing_and_invalid_feed_rates_are_rejected_without_enqueueing() {
     assert_eq!(code, "boundless.gcode.missing_feed_rate");
     assert_eq!(context.pending_count(), 0);
 
-    let (kind, code) = instruction_error_code(
-        execute_source(&mut interpreter, "G01 X10 F0", &mut context).unwrap_err(),
+    let error = execute_source(&mut interpreter, "G01 X10 F0", &mut context).unwrap_err();
+    let InterpreterError::Block { error, .. } = error;
+    let BlockErrorKind::Resolve(error) = error.kind() else {
+        panic!("expected feed validation error");
+    };
+    assert_eq!(
+        error.kind(),
+        &ResolveErrorKind::InstructionValidation {
+            code: "boundless.gcode.invalid_feed_rate",
+        }
     );
-    assert_eq!(kind, "instruction");
-    assert_eq!(code, "boundless.gcode.invalid_feed_rate");
+    assert_eq!(error.span().column(), 9);
+    assert_eq!(error.span().len(), 2);
     assert_eq!(context.pending_count(), 0);
     assert_eq!(context.feed_rate(), None);
 }
@@ -384,16 +391,13 @@ fn every_reference_configuration_executes_the_same_g01() {
         ),
     ];
     for (name, space) in configurations {
-        let coordinates =
-            boundless_standard::gcode::ProgrammableCoordinates::from_axis_space(&space).unwrap();
+        let coordinates = ProgrammableCoordinates::from_axis_space(&space).unwrap();
         let addresses: Vec<String> = coordinates
             .iter()
             .take(3)
             .map(|coordinate| coordinate.address().as_str().to_owned())
             .collect();
-        let dialect =
-            boundless_standard::gcode::standard_dialect::<ProgrammedMotion<'static>>(coordinates)
-                .unwrap();
+        let dialect = standard_with_coordinates::<ProgrammedMotion<'static>>(coordinates).unwrap();
         let start = vec![0.0; space.dimension()];
         let mut context = ProgrammedMotion::builder(space.position(start).unwrap())
             .metric(UniformMmMetric)
@@ -419,9 +423,8 @@ fn every_reference_configuration_executes_the_same_g01() {
 #[test]
 fn initial_incremental_mode_is_configured_in_the_standard_dialect() {
     let space = xyz();
-    let coordinates =
-        boundless_standard::gcode::ProgrammableCoordinates::from_axis_space(&space).unwrap();
-    let dialect = standard_dialect_with_initial_mode::<ProgrammedMotion<'static>>(
+    let coordinates = ProgrammableCoordinates::from_axis_space(&space).unwrap();
+    let dialect = standard_with_initial_mode::<ProgrammedMotion<'static>>(
         coordinates,
         DistanceMode::Incremental,
     )
@@ -435,13 +438,21 @@ fn initial_incremental_mode_is_configured_in_the_standard_dialect() {
         "G91"
     );
     let mut interpreter = Interpreter::new(&dialect);
-    let mut context = ProgrammedMotion::builder(space.position([0.0, 0.0, 0.0]).unwrap())
-        .distance_mode(DistanceMode::Incremental)
-        .build()
-        .unwrap();
+    let mut context = context(&space, &[5.0, 0.0, 0.0]);
+    assert_eq!(context.distance_mode(), DistanceMode::Absolute);
+    for instruction in dialect.initial_instructions() {
+        instruction.initialize(&mut context);
+    }
+    assert_eq!(context.distance_mode(), DistanceMode::Incremental);
     execute_source(&mut interpreter, "G01 X10 F100", &mut context).unwrap();
     execute_source(&mut interpreter, "G01 X10", &mut context).unwrap();
-    assert_eq!(context.programmed_position().as_slice(), &[20.0, 0.0, 0.0]);
+    assert_eq!(context.programmed_position().as_slice(), &[25.0, 0.0, 0.0]);
+
+    let absolute_dialect = standard::<ProgrammedMotion<'static>>(&space).unwrap();
+    for instruction in absolute_dialect.initial_instructions() {
+        instruction.initialize(&mut context);
+    }
+    assert_eq!(context.distance_mode(), DistanceMode::Absolute);
 }
 
 /**

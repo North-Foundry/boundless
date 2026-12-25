@@ -1,7 +1,6 @@
 //! Shared motion implementations used by the producer and standard facade.
 #![forbid(unsafe_code)]
 
-pub mod gcode;
 pub mod look_ahead;
 pub mod primitives;
 pub mod profiles;

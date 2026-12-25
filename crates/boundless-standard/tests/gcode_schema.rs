@@ -1,7 +1,8 @@
 use boundless_gcode::{Parser, ResolveErrorKind, SchemaError};
 use boundless_sdk::prelude::*;
-use boundless_standard::gcode::{
-    CoordinateError, G01, ProgrammableCoordinates, ProgrammedMotion, standard_dialect,
+use boundless_standard::{
+    dialects::{standard, standard_with_coordinates},
+    gcode::{CoordinateError, G01, ProgrammableCoordinates, ProgrammedMotion},
 };
 
 type Dialect = boundless_gcode::Dialect<ProgrammedMotion<'static>>;
@@ -74,8 +75,7 @@ fn custom() -> AxisSpace {
  * Build a standard dialect over the supplied axis space.
  */
 fn dialect_for(space: &AxisSpace) -> Dialect {
-    let coordinates = ProgrammableCoordinates::from_axis_space(space).unwrap();
-    standard_dialect::<ProgrammedMotion<'static>>(coordinates).unwrap()
+    standard(space).unwrap()
 }
 
 /**
@@ -226,4 +226,34 @@ fn same_g01_type_accepts_every_configuration() {
             space.dimension() + 1
         );
     }
+}
+
+/**
+ * Reject machine axes whose names cannot define unique G-code addresses.
+ */
+#[test]
+fn standard_rejects_colliding_axis_addresses() {
+    let axes = AxisSpace::builder()
+        .linear("X")
+        .linear("x")
+        .build()
+        .unwrap();
+    assert!(matches!(
+        standard::<ProgrammedMotion<'static>>(&axes),
+        Err(SchemaError::InvalidCoordinates)
+    ));
+}
+
+/**
+ * An explicit mapping can expose a subset of axes using custom addresses.
+ */
+#[test]
+fn standard_with_coordinates_uses_the_supplied_mapping() {
+    let coordinates = ProgrammableCoordinates::builder(xyz())
+        .coordinate_with_address("X", "SLIDE")
+        .coordinate("Z")
+        .build()
+        .unwrap();
+    let dialect = standard_with_coordinates(coordinates).unwrap();
+    assert_eq!(parameter_addresses(&dialect), ["SLIDE", "Z", "F"]);
 }

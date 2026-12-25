@@ -1,10 +1,11 @@
 use boundless_gcode::{
-    Arguments, Instruction, InstructionDefinition, InstructionError, Parameter, SchemaError,
+    Arguments, Block, Instruction, InstructionDefinition, InstructionError, Parameter, SchemaError,
+    SourceSpan,
 };
-use boundless_sdk::{AxisTarget, FeedRate};
+use boundless_sdk::{AxisTarget, FeedRate, motion_context::MotionContext};
 
+use super::ProgrammableCoordinates;
 use super::diagnostics::argument_error;
-use super::{MotionContext, ProgrammableCoordinates};
 
 /// Standard linear interpolation with dynamically generated coordinate parameters.
 #[derive(Clone, Debug)]
@@ -57,6 +58,30 @@ impl<C: MotionContext> Instruction<C> for G01 {
      */
     fn definition(&self) -> &InstructionDefinition {
         &self.definition
+    }
+
+    /**
+     * Reject a non-finite or non-positive feed at its F word before execution.
+     */
+    fn validate(
+        &self,
+        arguments: &Arguments,
+        block: &Block,
+    ) -> Result<(), (&'static str, SourceSpan)> {
+        if arguments
+            .optional_decimal("F")
+            .ok()
+            .flatten()
+            .is_some_and(|feed| !feed.is_finite() || feed <= 0.0)
+        {
+            let span = block
+                .words()
+                .iter()
+                .find(|word| word.address().as_str() == "F")
+                .map_or(block.span(), |word| word.span());
+            return Err(("boundless.gcode.invalid_feed_rate", span));
+        }
+        Ok(())
     }
 
     /**

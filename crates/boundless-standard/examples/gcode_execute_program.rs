@@ -2,15 +2,14 @@ use std::time::Duration;
 
 use boundless_gcode::{Interpreter, Parser};
 use boundless_sdk::prelude::*;
-use boundless_standard::gcode::{ProgrammableCoordinates, ProgrammedMotion, standard_dialect};
+use boundless_standard::{dialects::standard, gcode::ProgrammedMotion};
 
 /**
  * Run the execute program example.
  */
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let axes = AxisSpace::builder().linear("X").linear("Y").build()?;
-    let coordinates = ProgrammableCoordinates::from_axis_space(&axes)?;
-    let dialect = standard_dialect::<ProgrammedMotion<'static>>(coordinates)?;
+    let dialect = standard::<ProgrammedMotion<'static>>(&axes)?;
     let program =
         Parser::new().parse("G90\nG01 X10 Y20 F100\nX30\nG91\nG01 X5 Y-10\nG90\nG01 Y0")?;
 

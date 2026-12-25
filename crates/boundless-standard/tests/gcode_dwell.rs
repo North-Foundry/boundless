@@ -4,7 +4,7 @@ use boundless_gcode::{
     BlockErrorKind, Dialect, Interpreter, InterpreterError, Parser, ResolveErrorKind,
 };
 use boundless_sdk::prelude::*;
-use boundless_standard::gcode::{ProgrammableCoordinates, ProgrammedMotion, standard_dialect};
+use boundless_standard::{dialects::standard, gcode::ProgrammedMotion};
 
 /**
  * Build a one-axis programmed-motion context and its standard dialect.
@@ -14,8 +14,7 @@ fn setup() -> (
     ProgrammedMotion<'static>,
 ) {
     let axes = AxisSpace::builder().linear("X").build().unwrap();
-    let coordinates = ProgrammableCoordinates::from_axis_space(&axes).unwrap();
-    let dialect = standard_dialect::<ProgrammedMotion<'static>>(coordinates).unwrap();
+    let dialect = standard::<ProgrammedMotion<'static>>(&axes).unwrap();
     let machine = ProgrammedMotion::new(axes.position([0.0]).unwrap()).unwrap();
     (dialect, machine)
 }
