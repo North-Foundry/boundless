@@ -8,6 +8,13 @@ directly by registration ID and support typed reads through
 change the type associated with a registration; staging relies on this static
 guarantee.
 
+## Schema and trust boundary
+
+A registry clone grants full administrative access. Use [typed state
+declarations](../../.agents/docs/state-schema.md) to link component requirements
+and delegate narrower grants. Use `Registry::external()` for filtered JSON
+observation. Schema operations belong outside real-time loops.
+
 ## Registry and transactions
 
 Register serializable values at canonical absolute paths. Segments contain only

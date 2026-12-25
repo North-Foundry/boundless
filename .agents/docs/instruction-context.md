@@ -1,10 +1,9 @@
 # Extensible instruction context: future design
 
-This document records future decisions for instruction state and process I/O.
-Step 8D.4C.1 does not implement a new state registry, permissions, linking,
-process outputs or VM integration. The EDM examples are applications of the
-generic contracts; see [conical orbit](conical-orbit.md) for the dialect
-and strategy decisions.
+The [state schema](state-schema.md) provides the generic declarations,
+capabilities, lifecycle groups, validation and atomic linking. This guide
+records the remaining instruction and process I/O decisions. See
+[conical orbit](conical-orbit.md) for dialect and strategy decisions.
 
 ## Declarations and runtime ownership
 
@@ -15,20 +14,18 @@ concrete context. Standard and proprietary instructions use the same public
 contracts. A declaration describes requirements and contributions; it does not
 by itself initialize a value or confer access to it.
 
-Before choosing an implementation, assess reuse of `boundless-state`, the
-current runtime context, `MotionContext`, the G-code instruction schema, the VM
-host registry and dependency linking, and the CNC registry. The current
-[SDK host linking contract](sdk.md#host-functions-and-linking) resolves named
-imports before execution; the runtime currently owns programmed position,
-distance mode and modal feed through its motion context. These are existing
-boundaries to evaluate, not a requirement to build a parallel registry or
-linker. Keep CNC capabilities separate from instruction state values.
+Future instruction definitions can supply a state component alongside their
+G-code parameter schema. The runtime can bind that component before execution,
+using the existing registry and the [VM host linking contract](sdk.md#host-functions-and-linking)
+for distinct roles. Preserve the existing `MotionContext` semantics for
+position, distance mode and modal feed until that integration is designed.
+Keep CNC capabilities separate from instruction state values.
 
 ## Shared state and validation
 
 Multiple instructions may explicitly declare and use the same typed state.
-Examples include `edm.enabled`, `edm.feed`, `edm.max_feed`,
-`edm.multi_block` and `edm.active_vector`. These names illustrate application
+Examples include `/edm/enabled`, `/edm/feed`, `/edm/max_feed`,
+`/edm/multi_block` and `/edm/active_vector`. These names illustrate application
 state; they are not kernel fields. Compatible declarations explicitly marked
 as shared identify one state. Reject incompatible declarations with a
 structured diagnostic identifying the state and conflict. Registration order
@@ -64,8 +61,8 @@ physical outputs.
 ## Ordered process I/O
 
 Plan generic process outputs complementary to HAL `ProcessInputs`. Example
-EDM signals are `edm.mode_enabled`, `edm.motion_active`,
-`edm.process_ready` and `edm.demand`. These names belong to the application;
+EDM signals are `/edm/mode_enabled`, `/edm/motion_active`,
+`/edm/process_ready` and `/edm/demand`. These names belong to the application;
 core mathematics and the generic CNC worker must not hardcode them.
 Applications configure signal mappings to bus channels. VirtualBus, EtherCAT
 and other HAL adapters can supply the transport when supported.
@@ -87,4 +84,4 @@ execution boundary; it does not directly operate a discharge generator.
 See [platform](platform.md) for current HAL inputs and cyclic execution, and
 [strategy interfaces](strategy-interfaces.md) for public traversal configuration
 and observation. Process outputs, ordered I/O operations and the complete
-permission and linking system remain future work.
+instruction-level permission and linking integration remain future work.

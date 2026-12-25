@@ -1,7 +1,7 @@
 # SDK
 
 `boundless-sdk` is the public extension API over `boundless-core`,
-`boundless-math`, `boundless-bytecode`, and `boundless-vm`. Import
+`boundless-math`, `boundless-bytecode`, `boundless-vm`, HAL and state. Import
 `boundless_sdk::prelude::*` for axis spaces, paths, temporal profiles,
 kinematic constraints, planning, execution, validation contracts, diagnostics,
 reusable cursors, bytecode program construction, and host function linking.
@@ -26,6 +26,14 @@ periodic retraction policies and the corresponding status snapshots.
 same SDK types for all strategies. Mapping and lifecycle belong to CNC.
 `ReactiveLinearPath`, `ReactivePolyline` and `ReactiveCircularPath` share `ReactivePathError` and
 provide [bounded signed travel](motion.md#bounded-reactive-lines).
+
+## Typed state extensions
+
+Use [`boundless_sdk::state`](../../crates/boundless-sdk/src/state.rs) explicitly
+to keep registry names separate from motion types. The [state guide](state-schema.md)
+covers linking and the owner boundary. The [extension tests](../../crates/boundless-sdk/tests/state_extensions.rs)
+show two independent components sharing a modal value and a phase change
+between staging and commit.
 
 ## Profiles and kinematic planning
 
