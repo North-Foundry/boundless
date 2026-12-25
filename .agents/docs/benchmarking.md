@@ -853,3 +853,13 @@ magnitude 4. Read the individual median, P99 and maximum alongside the
 per-operation mean of prepared batches for short updates. Fixed allocation
 passes check each operation. Clock resolution can produce zero samples.
 Compare unmodified historical scenarios independently of these new metrics.
+
+## Radial vector geometry
+
+Run `cargo run --release --locked -p boundless-benchmark -- run --crate boundless-core --benchmark radial_vectors --head-only`
+on clean committed sources. The fixture generates 8, 32, 128 and 1,024
+independent lines in a translated XYZ cone. The per-vector cost is the
+generation time divided by the count. Fixture setup and result destruction
+are outside the measurement. Separate fixed passes report allocator calls,
+requested bytes, retained bytes and peak bytes. These measurements describe
+preparation only. No worker or hardware exchange runs in this benchmark.

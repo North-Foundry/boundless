@@ -1,0 +1,17 @@
+# Radial vector geometry preparation
+
+Measure generation of independent radial lines at 8, 32, 128 and 1,024
+vectors. Fixture construction and destruction of the generated paths are
+outside the timed and allocation intervals. Report total generation latency
+and latency per vector, allocation calls and requested bytes, and retained
+and peak requested bytes. These are preparation costs and do not measure
+cyclic worker execution.
+
+>>> setting modes latency,allocations,memory
+>>> setting warmup_operations 4
+>>> setting iterations 32
+>>> setting repetitions 16
+>>> setting max_samples 64
+>>> setting sampling_budget_ms 3000
+>>> setting relative_sample_error 0.02
+>>> version 1
