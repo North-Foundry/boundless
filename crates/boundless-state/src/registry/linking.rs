@@ -75,6 +75,41 @@ pub struct StateSchema {
 
 impl StateSchema {
     /**
+     * Grant one reader on every collected declaration of this path.
+     * Only the schema owner can supplement component declarations.
+     */
+    pub fn allow_read(&mut self, path: &str, authority: &Authority) -> Result<(), Error> {
+        self.grant(path, *authority, false)
+    }
+
+    /**
+     * Grant one writer without changing its external or temporal restrictions.
+     */
+    pub fn allow_write(&mut self, path: &str, authority: &Authority) -> Result<(), Error> {
+        self.grant(path, *authority, true)
+    }
+
+    /**
+     * Apply the same grant to all providers, preserving the linker's checks.
+     */
+    fn grant(&mut self, path: &str, authority: Authority, write: bool) -> Result<(), Error> {
+        validate_path(path, false)?;
+        let mut found = false;
+        for (_, _, component) in &mut self.components {
+            for definition in &mut component.definitions {
+                if definition.metadata().path == path {
+                    definition.grant(authority, write);
+                    found = true;
+                }
+            }
+        }
+        if !found {
+            return Err(Error::MissingDependency(path.into()));
+        }
+        Ok(())
+    }
+
+    /**
      * Associate requests with an authority chosen by the trusted owner.
      */
     pub fn add(&mut self, authority: &Authority, component: Component) -> ComponentId {
@@ -100,6 +135,14 @@ pub struct LinkedState {
 }
 
 impl LinkedState {
+    /**
+     * Report whether any leaves belong to this link, independent of other
+     * registrations in the same registry.
+     */
+    pub fn is_empty(&self) -> bool {
+        self.registrations.is_empty()
+    }
+
     /**
      * Return the requested component's grants, rejecting unrelated keys.
      */

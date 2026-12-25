@@ -90,6 +90,19 @@ impl<T: Clone + Serialize + Send + Sync + 'static> ReadWriteHandle<T> {
 
 impl Bindings {
     /**
+     * Inspect only the lifetimes of linked dependencies when validating
+     * whether an execution environment can supply them.
+     */
+    pub fn lifetimes(&self) -> impl Iterator<Item = (&str, StateLifetime)> {
+        self.grants.iter().map(|(path, grant)| {
+            (
+                path.as_str(),
+                grant.registration.contract.metadata().lifetime,
+            )
+        })
+    }
+
+    /**
      * Resolve only linked requirements. A matching path with a different
      * type cannot manufacture a handle for another Rust representation.
      */

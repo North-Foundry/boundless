@@ -251,6 +251,7 @@ impl<T> StateDefinition<T> {
 /// and validation operate on T, even for lossy JSON representations.
 pub(super) trait Contract: Send + Sync {
     fn metadata(&self) -> &Metadata;
+    fn grant(&mut self, authority: Authority, write: bool);
     fn value_type(&self) -> TypeId;
     fn as_any(&self) -> &dyn Any;
     fn compatible(&self, other: &dyn Contract) -> bool;
@@ -264,6 +265,16 @@ impl<T: Serialize + PartialEq + Send + Sync + 'static> Contract for StateDefinit
      */
     fn metadata(&self) -> &Metadata {
         &self.metadata
+    }
+    /**
+     * Apply owner-issued permissions before comparing shared definitions.
+     */
+    fn grant(&mut self, authority: Authority, write: bool) {
+        if write {
+            self.metadata.writers.insert(authority);
+        } else {
+            self.metadata.readers.insert(authority);
+        }
     }
     /**
      * Bind exactly the declared Rust type.
