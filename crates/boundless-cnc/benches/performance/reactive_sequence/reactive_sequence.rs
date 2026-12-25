@@ -25,7 +25,7 @@ use boundless_benchmark::{
 };
 use boundless_cnc::{
     CycleScheduler, SchedulingError, SchedulingStatus,
-    reactive_sequence_workload::{Flags, Queue, phases, trial},
+    reactive_sequence_workload::{Flags, Queue, ReportRetry, phases, trial},
 };
 
 #[global_allocator]
@@ -137,6 +137,14 @@ fn definition(
         "relative_sample_error",
         plan.relative_sample_error.to_string(),
     );
+    let comparison = if part == "report_retry" {
+        comparison.with_parameter(
+            "handoff",
+            "two consecutive indices modulo size, take and restore one batch",
+        )
+    } else {
+        comparison
+    };
     Ok(MetricDefinition::new(
         format!("paths_{size}_{part}_{mode:?}").to_lowercase(),
         format!("{size} paths: {part}"),
@@ -294,7 +302,8 @@ fn measure_operations(
     };
     for &mode in &request.modes {
         let define = |part, unit| definition(request, mode, size, part, targets, unit);
-        for part in ["flag_mark", "queue_rotate"] {
+        for part in ["flag_mark", "queue_rotate", "report_retry"] {
+            let mut retry = ReportRetry::new(size);
             let mut flags = Flags::new(size);
             let mut queue = Queue::new(size);
             let mut index = 0;
@@ -303,8 +312,12 @@ fn measure_operations(
                     let marked = black_box(&mut flags).mark(black_box(index));
                     black_box(marked);
                     index = (index + 1) % size;
-                } else {
+                } else if part == "queue_rotate" {
                     black_box(black_box(&mut queue).rotate());
+                } else {
+                    let next = (index + 1) % size;
+                    black_box(&mut retry).transition(index, next);
+                    index = next;
                 }
             };
             match mode {

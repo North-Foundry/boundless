@@ -62,7 +62,7 @@ impl Publisher {
      * An old slot hint is valid only if it still names the same item in
      * this batch. Repeated retries overwrite one entry in constant time.
      */
-    pub(super) fn record(&mut self, index: usize, item: TraversalItemStatus) {
+    pub(crate) fn record(&mut self, index: usize, item: TraversalItemStatus) {
         let changes = &mut self.current.items;
         let slot = &mut self.slots[index];
         if let Some((id, previous)) = changes.get_mut(*slot)
@@ -78,7 +78,7 @@ impl Publisher {
     /**
      * Attach the sequence summary to changes since the last accepted report.
      */
-    pub(super) fn summary(
+    pub(crate) fn summary(
         &mut self,
         active: Option<usize>,
         completed: usize,

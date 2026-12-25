@@ -11,6 +11,10 @@ fixed pass. Measure flag marking and queue rotation in separate batches.
 Flag marking cycles over indices modulo the path count. Each call writes the
 flag and increments the completed counter, including repeated synthetic marks.
 Production marks each pending path only once.
+A separate report_retry operation coalesces two consecutive item updates,
+sets the summary, takes the batch and restores it as on a full report queue.
+It excludes the report send, actor processing and reader copy. Indices
+advance modulo the path count. The original worker trial is unobserved.
 Observed maxima include scheduling effects and do not certify WCET.
 
 >>> setting modes latency,allocations,workload

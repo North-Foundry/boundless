@@ -879,3 +879,14 @@ Replay restores the recorded implementation, toolkit and subject commits from Gi
 
 The external harness builds its origin with the SDK's `AxisSpace` reexported
 by `boundless_standard::edm`. The harness needs only the subject and toolkit.
+
+## Traversal observation
+
+The `reactive_sequence` benchmark includes `report_retry` for the cyclic
+side of sparse publication when a report cannot be delivered. It measures
+two consecutive item writes, the sequence summary and buffer take/restore.
+It excludes channel submission, the actor and external readers. Use its
+own definition revision as baseline for this new operation. The original
+worker trial continues to exercise direct sequence execution without public
+observation. Run `cargo test --release -p boundless-cnc --test traversal_publication`
+to check actual heap activity across a million observed exchanges.

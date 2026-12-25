@@ -3,6 +3,7 @@
 use crate::{
     CycleScheduler, CycleTiming,
     cycle::reactive::{
+        observation,
         sequence::{ItemStatus, ReactiveTraversalSequence, SequenceStatus, mark, rotate},
         traversal::TimedTraversalConfig,
     },
@@ -99,5 +100,37 @@ impl Queue {
      */
     pub fn rotate(&mut self) -> usize {
         rotate(&mut self.0)
+    }
+}
+
+/**
+ * Isolate sparse update and recovery when the report queue stays full.
+ */
+pub struct ReportRetry(observation::Publisher);
+
+impl ReportRetry {
+    /**
+     * Allocate the production buffer pool before sampling.
+     */
+    pub fn new(size: usize) -> Self {
+        Self(observation::prepare(size).0)
+    }
+
+    /**
+     * Record a settled transition and restore a rejected batch. The channel
+     * send itself, actor publication and caller-side cloning are excluded.
+     */
+    pub fn transition(&mut self, current: usize, next: usize) {
+        use boundless_sdk::TraversalOutcome;
+        let item = ItemStatus {
+            attempts: 1,
+            ..Default::default()
+        };
+        self.0.record(current, item);
+        self.0.record(next, item);
+        self.0
+            .summary(Some(next), 0, Some(TraversalOutcome::TimedOut));
+        let changes = self.0.take();
+        self.0.restore(std::hint::black_box(changes));
     }
 }
