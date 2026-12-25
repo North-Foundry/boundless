@@ -27,6 +27,15 @@ same SDK types for all strategies. Mapping and lifecycle belong to CNC.
 `ReactiveLinearPath`, `ReactivePolyline` and `ReactiveCircularPath` share `ReactivePathError` and
 provide [bounded signed travel](motion.md#bounded-reactive-lines).
 
+## Instruction extensions
+
+Use `boundless_sdk::gcode` for instruction definitions, arguments, handlers
+and dialect composition. Implementations can target the SDK's
+`motion_context::MotionContext` for general motion capabilities or the
+runtime's `InstructionContext` when they need transaction-scoped state.
+See [dialects](dialects.md) for a runnable proprietary example. Application
+code selects a factory explicitly. Official factories live in standard.
+
 ## Typed state extensions
 
 Use [`boundless_sdk::state`](../../crates/boundless-sdk/src/state.rs) explicitly

@@ -255,17 +255,13 @@ external branch reads and observer removals as well as direct leaf reads.
 Keep capability issuance, registry administration and phase changes in the
 owner's trusted code.
 
-The [instruction context design](instruction-context.md) describes future
-integration. The runtime can own the concrete program context, link component
-requirements before execution and reset program state at execution boundaries.
-Instruction definitions can eventually contribute declarations and requirements
-to that link. VM host functions can use linked bindings through their host
-context; VM import linking remains a separate contract. The runtime must
-arrange execution order for state changes and must not apply effects during
-look-ahead. Instruction schemas, runtime
-lifecycle integration and ordered process outputs are future work. The
-[conical orbit design](conical-orbit.md) retains the separate decisions for
-M2000, M2001, G2001 and the two G01 implementations.
+The schema owner can supplement declarations with `StateSchema::allow_read`
+and `allow_write` after collection. These methods apply to every provider
+of the specified leaf. A grant still needs a matching requirement.
+`Bindings::lifetimes` reports only requested, authorized dependencies.
+The [instruction context](instruction-context.md) applies these contracts
+to programmed state. The [conical orbit design](conical-orbit.md) preserves
+the decisions for M2000, M2001, G2001 and both G01 implementations.
 
 Registry operations use locks and serialize values. Resolve paths and
 permissions outside the cyclic worker. A future cyclic mapping needs its own

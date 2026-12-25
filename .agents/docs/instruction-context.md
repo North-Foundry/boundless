@@ -1,25 +1,58 @@
-# Extensible instruction context: future design
+# Programmed instruction context
 
-The [state schema](state-schema.md) provides the generic declarations,
-capabilities, lifecycle groups, validation and atomic linking. This guide
-records the remaining instruction and process I/O decisions. See
-[conical orbit](conical-orbit.md) for dialect and strategy decisions.
+[Configure a dialect](dialects.md) before compiling source. The runtime
+collects a fresh `Component` per registered selector, including instructions
+absent from the loaded program. Each receives a distinct internal identity.
+The owner can call `RuntimeBuilder::authority` and `add_component` for
+application providers, and retain their keys for `Runtime::bindings`.
+Only the owner sees those keys. Add `allow_read` and `allow_write` with
+a selector and a path in any order. Unknown selectors fail immediately.
+The owner grants are applied after collection. The [state linker](state-schema.md)
+checks declarations, types and grants in a private registry. A failed
+configuration exposes neither that registry nor any partial bindings.
 
-## Declarations and runtime ownership
+## Admission and observations
 
-An instruction should declare its G-code parameters, required states,
-provided states, state types, defaults, validation constraints, read and write
-permissions, and required CNC capabilities. The runtime creates and owns the
-concrete context. Standard and proprietary instructions use the same public
-contracts. A declaration describes requirements and contributions; it does not
-by itself initialize a value or confer access to it.
+The compiler resolves parameters and the VM links its host import once per
+program. The producer uses the selected handler's already linked grants.
+The private VM context lends one `InstructionContext` draft per invocation.
+No raw writers, authority tokens, transactions or administrative registry
+escape through the facade. Reads see committed state, including after a
+staged write. Two writes to the same leaf are an error. Rejected access,
+invalid values, failed submissions and handler errors discard the draft
+even when an extension ignores a failed context operation. Initial modal
+hooks may configure mode and feed only.
 
-Future instruction definitions can supply a state component alongside their
-G-code parameter schema. The runtime can bind that component before execution,
-using the existing registry and the [VM host linking contract](sdk.md#host-functions-and-linking)
-for distinct roles. Preserve the existing `MotionContext` semantics for
-position, distance mode and modal feed until that integration is designed.
-Keep CNC capabilities separate from instruction state values.
+A successful modal-only call publishes its authorized transaction before
+installing the new modal fields. A movement holds the draft in the one-slot
+handoff. While full, the bridge returns `WouldBlock` before invoking another
+handler. The VM retains the blocked call. Successful planner admission and
+commit publish the state and advance position, mode and feed exactly once.
+A failed push drops the draft. A failed commit aborts preparation and drops
+the private planner before servicing the new block. A previously admitted
+operation keeps its own geometry and feed. There is no rollback of earlier
+calls, sent commands or side effects outside this API.
+
+## Execution boundaries
+
+Compilation and download leave values alone. Each new producer run resets
+Program values, preserves Configuration, and creates fresh modal fields.
+A stateful runtime rejects overlapping producers with `RuntimeError::Busy`.
+Separate machine runtimes have independent environments. Stateless runs
+can proceed concurrently. A hold inside the producer gate retains the run.
+Cancellation, failure and normal drain release it. Phase is Active during
+preparation and Idle after release. These phases do not attest physical
+machine idleness. Runtime-owned and ProcessInput leaves can be supplied by
+application components, but handler dependencies on either fail linking
+with `SetupError::DynamicState`. Only Program and Configuration are
+supported by preparation handlers.
+
+`Runtime::external()` observes declared programmed values. Look-ahead can
+lead physical motion. Do not infer machine position, safety permission or
+output application from that view. No cyclic mapping, automatic physical
+lifecycle transitions or execution-synchronized reads are implemented.
+The future mixed execution boundary must acquire fresh physical values at
+execution and apply ordered effects there. See [conical orbit](conical-orbit.md).
 
 ## Shared state and validation
 

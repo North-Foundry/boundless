@@ -7,7 +7,8 @@
 //!
 //! The crate has no dependency on the Boundless motion kernel or on any
 //! particular machine. Standard instructions and motion integration live in
-//! `boundless-gcode-standard`.
+//! `boundless-standard::gcode` and `boundless-standard::dialects`.
+//! Handlers can declare state requirements through [`Instruction::declare_states`].
 //!
 //! # Supported syntax
 //!

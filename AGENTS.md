@@ -21,7 +21,8 @@ This is the single project instruction entry point. Read the applicable document
 - [strategy-interfaces.md](.agents/docs/strategy-interfaces.md) — SDK traversal contracts, public CNC activation and observations.
 - [mixed-operations.md](.agents/docs/mixed-operations.md) — finite CNC programs, settled transitions and observation.
 - [state-schema.md](.agents/docs/state-schema.md) — typed state declarations, dependency linking, grants, write phases and filtered observation.
-- [instruction-context.md](.agents/docs/instruction-context.md) — future instruction state, authority, linking and ordered process I/O.
+- [instruction-context.md](.agents/docs/instruction-context.md) — programmed state, handler authority, admission, retries and future process I/O.
+- [dialects.md](.agents/docs/dialects.md) — G-code extension contracts, dialect composition and runtime selection.
 - [conical-orbit.md](.agents/docs/conical-orbit.md) — future standard conical strategy and G2001 decisions.
 - [primitives.md](.agents/docs/primitives.md) — execution contracts, lifecycle, and standard primitive crate boundary.
 - [cursors.md](.agents/docs/cursors.md) — reusable bidirectional path cursors and distance advancement.

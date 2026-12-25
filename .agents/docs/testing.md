@@ -261,10 +261,18 @@ and partial model-backed paths. Drive the clock with explicit ticks to
 check pause, resume, controlled stop and owned-axis settling. Track heap
 activity from attaching a prepared stream through hold and resume.
 
+## Instruction preparation
+
+Run `cargo test -p boundless-runtime`, `cargo test -p boundless-cnc --test dialects`
+and `cargo run -p boundless-runtime --example proprietary`. Check the normal
+dependency trees with `cargo tree -e normal`. Standard is a development dependency
+of runtime and CNC for conventional integration tests. Check missing and denied
+requirements even in unused handlers, failed staging, held VM calls and reset.
+
 ## Controller construction
 
 Run `cargo test --locked -p boundless-cnc --test construction` for builder
-and compatibility constructor parity, both option orders, borrowed validation,
+and explicit dialect selection, both option orders, borrowed validation,
 invalid configurations and replay. The composite stress test uses the
 builder with a custom scheduler and timing observer. Run the daemon and
 HTTP server tests with loopback access to check existing callers.

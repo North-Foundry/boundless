@@ -11,7 +11,10 @@ directions with a timeout and retry, returns to (2, 0) and plans to (3, 2).
 Build a nonempty `Vec<boundless_sdk::MotionOperation>` in execution order.
 Use `MotionConfig::operations(operations, compatible)` with
 `Controller::builder(machine, bus, motion)`. The callback runs during
-construction once per successfully bound entry, in order. It must certify
+construction once per successfully bound entry, in order. When there is
+planned text, supply the [dialect factory](dialects.md) before building.
+Each planned entry is an independent producer run with fresh Program state.
+Configuration lasts across entries. Preparation completes before worker startup. It must certify
 the actual mechanical mapping and independence of stationary slots.
 The worker reserves the union. Entries may reuse slots because exactly one
 source commands the batch at any time. Simultaneous composition remains

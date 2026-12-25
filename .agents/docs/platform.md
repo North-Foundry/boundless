@@ -43,8 +43,9 @@ runs after mapping the stationary bus reference and before worker startup.
 Call `.scheduler(backend)` and `.cycle_timing(observer)` in either order,
 or omit either. The defaults are portable scheduling and no timing observer.
 Only `.build()` starts the machine. Startup chooses a statically dispatched
-execution and timing path. The [existing constructors](../../crates/boundless-cnc/src/controller/constructors.rs)
-remain supported.
+execution and timing path. Supply [the dialect factory](dialects.md#select-the-runtime-once)
+before building planned, composite or mixed configurations with program text.
+The builder replaces all previous convenience constructors.
 
 ## Local motion commands
 
@@ -138,7 +139,7 @@ the execution lifecycle below for coordinated braking and settling.
 [Composite execution](../../crates/boundless-cnc/src/motion_source/composite/execution.rs)
 implements the internal `MotionExecution` contract for two compatible children.
 The existing generic worker drives one statically dispatched pair. Use
-`Controller::new_composite` or `new_composite_with_scheduler_and_cycle_timing`
+`MotionConfig::composite`
 with planned ownership, one reactive machine index and an explicit mechanical
 check. Startup verifies the disjoint groups before bus initialization.
 Only planned coordinates in ascending machine order are available to the
@@ -215,7 +216,7 @@ the execution. The worker never waits for the planner to exit.
 
 ## Partial planned paths
 
-Use `Controller::new_with_independent_planned_axes` only for direct linear
+Use `MotionConfig::Planned { axes: Some(ownership) }` only for direct linear
 coordinates in millimeters that can move independently of the held axes.
 The HAL names and initial positions cannot establish mechanical independence.
 
@@ -568,8 +569,7 @@ Streaming cannot start, resume or prolong a completed execution.
 
 ## Single-axis reactive execution
 
-The default controller selects `Clock`. Use `Controller::new_reactive` or
-`new_reactive_with_scheduler_and_cycle_timing` to bind the same worker to
+The planned controller selects `Clock`. Use `MotionConfig::Reactive { axis }` to bind the same worker to
 [Reactive](../../crates/boundless-cnc/src/cycle/reactive.rs) at startup.
 The zero-based machine slot must be an independently driven linear axis.
 Its index cannot establish mechanical independence. There is no runtime

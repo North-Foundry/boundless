@@ -111,7 +111,7 @@ not impose these ranges. Proprietary dialects may choose other numbers.
 Other instruction families remain undecided. Use technical names for EDM
 strategies in the repository.
 
-The future standard implementation at `boundless_standard::gcode::G01`
+The conventional implementation at `boundless_standard::gcode::G01`
 remains a planned linear move, usable on mills and other machines without
 EDM semantics. The implementation at
 `boundless_standard::edm::gcode::G01` supports both conventional and
@@ -121,6 +121,12 @@ G90/G91 interpretation, line geometry and parameter validation. Factor
 the common logic rather than copying the complete handler. A dialect selects
 one implementation for G01; it must not register two incompatible handlers
 for the same selector.
+
+The future `boundless_standard::dialects::edm` factory will compose
+the conventional handlers, explicitly replace G01 and install M2000, M2001
+and G2001 from `boundless_standard::edm::gcode`. The independent strategy
+`boundless_standard::edm::ConicalOrbit` remains usable without a parser
+once implemented. No EDM dialect ships in this increment.
 
 ## Modal controls
 
@@ -144,6 +150,6 @@ semantics across conventional and EDM modes.
 
 The standard strategy should use the existing public traversal contracts
 and controller boundaries described in [strategy interfaces](strategy-interfaces.md).
-See [instruction context](instruction-context.md) for future state declarations,
+See [instruction context](instruction-context.md) for programmed state declarations,
 authority and ordered process effects. The declarations and execution effects
 must be resolved without granting standard code access to CNC internals.

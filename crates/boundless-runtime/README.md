@@ -1,6 +1,6 @@
 # Boundless runtime
 
-`boundless-runtime` compiles the minimal standard G-code dialect into immutable,
+`boundless-runtime` compiles an application-selected G-code dialect into immutable,
 linked bytecode and produces commanded positions through the existing streaming
 planner and motion executor. It adds no CNC instructions to the generic VM.
 
@@ -8,10 +8,12 @@ planner and motion executor. It adds no CNC instructions to the generic VM.
 
 ```rust
 use std::{sync::Arc, time::Duration};
-use boundless_runtime::{compile, run, Limits};
+use boundless_runtime::{run, Limits, Runtime};
+use boundless_standard::dialects::standard;
 
 let axes = vec!["X".into(), "Y".into(), "Z".into()];
-let program = Arc::new(compile(&axes, "G90\nG01 X20 Y10 F600")?);
+let runtime = Runtime::new(&axes, standard)?;
+let program = Arc::new(runtime.compile("G90\nG01 X20 Y10 F600")?);
 let worker = std::thread::spawn(move || {
     run(program, &[0.0, 0.0, 0.0], Limits {
         velocity: 50.0,
@@ -29,7 +31,8 @@ worker.join().expect("producer panicked")?;
 # Ok::<(), Box<dyn std::error::Error>>(())
 ```
 
-- `compile(axes: &[String], source: &str) -> Result<Program, Diagnostic>`
+- `Runtime::new(axes: &[String], dialect: ...) -> Result<Runtime, SetupError>`
+- `runtime.compile(source: &str) -> Result<Program, Diagnostic>`
 - `run(program: Arc<Program>, initial: &[f64], limits: Limits,
   emit: impl FnMut(&[f64]) -> bool) -> Result<(), RuntimeError>`
 - `run_controlled` adds a producer gate that is polled between bounded rounds
@@ -40,24 +43,29 @@ worker.join().expect("producer panicked")?;
 
 `Program` owns its resolved arguments, source spans, axis configuration, and
 program-bound linked dispatch table. It is immutable, `Send + Sync`, independent
-of source/configuration lifetimes, and reusable concurrently. Every run creates
+of source lifetimes, and retains its linked machine environment. Stateless programs can run concurrently. Stateful runtimes allow one active producer. Every run creates
 fresh modal state, VM, handoff, planner, and executor.
+
+See [dialect selection](../../.agents/docs/dialects.md) for the standalone
+proprietary example and [instruction admission](../../.agents/docs/instruction-context.md)
+for permission checks, reset, retries and unsupported physical reads.
 
 The source modules follow these responsibilities:
 
 | Module | Responsibility |
 | --- | --- |
-| `program.rs` | Prepare the runtime program by choosing the dialect, calling `boundless-compiler`, and linking the bytecode. |
+| `setup.rs` | Collect and link all handler declarations for this machine. |
+| `program.rs` | Compile source and link the bytecode. |
 | `context.rs` | Hold per-run modal state and dispatch resolved invocations into a single pending motion slot. |
 | `runner.rs` | Coordinate VM preparation, streaming planning, logical cycles, and delivery to the consumer. |
 | `diagnostic.rs` | Define source diagnostics and producer errors. |
 
-All axes are linear millimeter axes, in supplied order. Axis names become G-code
+All axes are linear millimeter axes, in supplied order. With the conventional factory, axis names become G-code
 addresses, normalized case-insensitively by the existing front end. Multi-letter
 addresses work. Empty/invalid names, duplicate names or normalized addresses,
 and collisions with G01's reserved addresses are rejected. There is no XYZ list.
 
-F is millimeters per minute. Limits are per axis in mm/s, mm/s², and mm/s³;
+Conventional G01 interprets F in millimeters per minute. Limits are per axis in mm/s, mm/s², and mm/s³;
 acceleration also supplies the deceleration magnitude. All must be positive and
 finite, and the cycle must be nonzero. Initial coordinates must be finite and
 match the configured dimension.
@@ -74,13 +82,13 @@ it requires movement. A no-op with an explicit F still establishes modal feed.
 
 ## Execution and ownership
 
-The runtime parses the source and passes it with the standard dialect to
+The application selects a dialect when constructing the runtime. The runtime
+parses the source and passes it with that dialect to
 [`boundless-compiler`](../boundless-compiler). The compiler resolves each block
 in dialect order and emits a generic host call with the index of the resolved
-invocation. The runtime validates standard feed semantics and binds the host
-call to its bridge through `HostRegistry`. The bridge invokes the existing
-standard instruction implementation. Parsing, resolution, and linking happen
-before the producer starts.
+invocation. Instruction implementations validate their own parameters. The runtime
+binds the host call to its bridge through `HostRegistry`. Parsing, resolution,
+and linking happen before the producer starts.
 
 The bridge stages one resolved linear `MotionBlock` at a time. While that slot
 is occupied it returns `WouldBlock` before applying any instruction effects.
@@ -127,7 +135,8 @@ Hardware feedback and physical completion are outside this position-only API.
 ## Diagnostics and source tracking
 
 Parser/resolver diagnostics preserve their original one-based word locations.
-Configuration diagnostics use `0:0`. Standard handler failures report the
+Runtime configuration failures are returned as `SetupError` by `Runtime::new`.
+Compilation diagnostics without a source location use `0:0`. Standard handler failures report the
 explicit selector or the first parameter word of the implicit invocation being
 prepared. Codes are stable strings, suitable for frontend localization.
 
