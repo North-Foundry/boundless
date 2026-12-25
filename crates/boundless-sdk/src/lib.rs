@@ -125,3 +125,6 @@ pub use traversal::{
     TraversalConfig, TraversalItem, TraversalItemStatus, TraversalOutcome, TraversalPath,
     TraversalPhase, TraversalSequence, TraversalSequenceStatus, TraversalStatus,
 };
+
+mod operation;
+pub use operation::{MotionOperation, OperationKind};
