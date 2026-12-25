@@ -890,3 +890,16 @@ own definition revision as baseline for this new operation. The original
 worker trial continues to exercise direct sequence execution without public
 observation. Run `cargo test --release -p boundless-cnc --test traversal_publication`
 to check actual heap activity across a million observed exchanges.
+
+## Mixed CNC programs
+
+Run `cargo run --release --locked -p boundless-benchmark -- run --crate boundless-cnc --benchmark mixed_operations --head-only`
+on clean committed sources. The [workload](../../crates/boundless-cnc/benches/performance/mixed_operations/mixed_operations.blb)
+compares the same verified cruise exchange of a prebuffered planned clock
+with and without the operation dispatcher. It measures the first activation
+handoff, finite reactive cruise and traversal cruise separately. Each probe
+covers preparation, feedback mirroring and settlement. It excludes the OS
+scheduler, HAL latency and actor publication. The complete trial includes
+setup and teardown and drives adaptive sampling. A separate deterministic
+pass checks heap activity. Differences near the platform timer resolution
+cannot establish a precise overhead or a real-time deadline guarantee.

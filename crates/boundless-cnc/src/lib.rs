@@ -107,3 +107,7 @@ pub mod periodic_retraction_workload;
 #[doc(hidden)]
 #[path = "../benches/performance/partial_retraction/workload.rs"]
 pub mod partial_retraction_workload;
+
+#[doc(hidden)]
+#[path = "../benches/performance/mixed_operations/workload.rs"]
+pub mod mixed_operations_workload;

@@ -1,0 +1,22 @@
+# Mixed CNC operations
+
+Drive planned, reactive, traversal and planned operations on two axes with
+immediate feedback and constant positive demand. Measure the first tick
+whose incoming and outgoing X velocity is 1 mm/s for each source kind.
+Measure the second boundary prepare, which activates the next operation,
+and assert the index changes. Run a standalone prebuffered planned clock
+with the same program and measure the identical tick. Compare its latency
+with mixed planned cruise to estimate orchestration overhead.
+The measured exchange includes preparation, feedback mirroring and settlement.
+Preparation and teardown are excluded. Adaptive stopping uses full trial
+duration; timing observations are the selected exchanges only. A fixed pass
+checks heap traffic for every probe.
+
+>>> setting modes latency,allocations
+>>> setting warmup_operations 1
+>>> setting iterations 1
+>>> setting repetitions 128
+>>> setting max_samples 256
+>>> setting sampling_budget_ms 15000
+>>> setting relative_sample_error 0.02
+>>> version 1

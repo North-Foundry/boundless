@@ -75,3 +75,8 @@ harness = false
 name = "partial_retraction"
 path = "benches/performance/partial_retraction/partial_retraction.rs"
 harness = false
+
+[[bench]]
+name = "mixed_operations"
+path = "benches/performance/mixed_operations/mixed_operations.rs"
+harness = false
