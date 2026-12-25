@@ -128,3 +128,6 @@ pub use traversal::{
 
 mod operation;
 pub use operation::{MotionOperation, OperationKind};
+
+/// Typed state declarations and restricted access for application extensions.
+pub mod state;

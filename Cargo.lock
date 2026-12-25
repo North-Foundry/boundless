@@ -165,6 +165,7 @@ dependencies = [
  "boundless-core",
  "boundless-hal",
  "boundless-math",
+ "boundless-state",
  "boundless-vm",
 ]
 
