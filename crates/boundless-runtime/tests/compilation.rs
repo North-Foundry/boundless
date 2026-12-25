@@ -1,12 +1,15 @@
 use std::sync::Arc;
 
-use boundless_runtime::{Diagnostic, Program, compile};
+use boundless_runtime::{Diagnostic, Program, Runtime};
+use boundless_standard::dialects::standard;
 
 /**
  * Compile a program for one dynamically named linear axis.
  */
 fn one_axis(source: &str) -> Result<Program, Diagnostic> {
-    compile(&["SLIDE".into()], source)
+    Runtime::new(&["SLIDE".into()], standard)
+        .unwrap()
+        .compile(source)
 }
 
 /**
@@ -22,7 +25,8 @@ fn program_is_immutable_send_sync_and_source_independent() {
     require_send_sync::<Program>();
     let mut axes = vec!["SLIDE".to_owned()];
     let mut source = "G91\nG01 SLIDE2 F60".to_owned();
-    let program = Arc::new(compile(&axes, &source).unwrap());
+    let runtime = Runtime::new(&axes, standard).unwrap();
+    let program = Arc::new(runtime.compile(&source).unwrap());
     axes.clear();
     source.clear();
     std::thread::spawn(move || drop(program)).join().unwrap();
@@ -82,15 +86,7 @@ fn axis_configuration_is_validated() {
         vec![""],
     ] {
         let axes = names.into_iter().map(str::to_owned).collect::<Vec<_>>();
-        let error = compile(&axes, "").err().unwrap();
-        assert_eq!(
-            error,
-            Diagnostic {
-                code: "runtime.invalid_axes",
-                line: 0,
-                column: 0
-            }
-        );
+        assert!(Runtime::new(&axes, standard).is_err());
     }
 }
 

@@ -1,6 +1,7 @@
 use std::{sync::Arc, time::Duration};
 
-use boundless_runtime::{Diagnostic, Limits, RuntimeError, compile, run};
+use boundless_runtime::{Diagnostic, Limits, Program, Runtime, RuntimeError, run};
+use boundless_standard::dialects::standard;
 
 /**
  * Report unsupported and invalid dwells at their source before emitting motion.
@@ -11,7 +12,7 @@ fn dwell_reports_a_source_diagnostic_without_emitting_commands() {
         ("G90\n  G04 P0.5", "boundless.gcode.dwell_failed"),
         ("G90\n  G04 P0", "boundless.gcode.invalid_dwell_time"),
     ] {
-        let program = Arc::new(compile(&["X".into()], source).unwrap());
+        let program = Arc::new(compile_standard(&["X".into()], source).unwrap());
         let result = run(program, &[0.0], limits(), |_| {
             panic!("dwell emitted motion")
         });
@@ -43,7 +44,7 @@ fn samples(axes: &[&str], source: &str, initial: &[f64], limits: Limits) -> Vec<
         .iter()
         .map(|name| (*name).to_owned())
         .collect::<Vec<_>>();
-    let program = Arc::new(compile(&axes, source).unwrap());
+    let program = Arc::new(compile_standard(&axes, source).unwrap());
     let mut output = Vec::new();
     run(program, initial, limits, |position| {
         output.push(position.to_vec());
@@ -106,7 +107,7 @@ fn no_motion_emits_nothing() {
 #[test]
 fn replaying_absolute_move_at_target_does_not_fault() {
     for source in ["G90 G01 X10 F600", "G90 G01 X10"] {
-        let program = Arc::new(compile(&["X".into()], source).unwrap());
+        let program = Arc::new(compile_standard(&["X".into()], source).unwrap());
         if source.contains('F') {
             let mut last = 0.0;
             run(Arc::clone(&program), &[0.0], limits(), |point| {
@@ -147,7 +148,7 @@ fn no_op_move_can_establish_feed_for_following_motion() {
  */
 #[test]
 fn runtime_diagnostic_identifies_preparing_source() {
-    let program = Arc::new(compile(&["X".into()], "G90\n  G01 X1").unwrap());
+    let program = Arc::new(compile_standard(&["X".into()], "G90\n  G01 X1").unwrap());
     let error = run(program, &[0.0], limits(), |_| panic!("no motion accepted")).unwrap_err();
     let RuntimeError::Diagnostic(diagnostic) = error else {
         panic!("{error:?}")
@@ -163,7 +164,7 @@ fn runtime_diagnostic_identifies_preparing_source() {
  */
 #[test]
 fn one_program_can_run_repeatedly_and_concurrently() {
-    let program = Arc::new(compile(&["X".into()], "G91\nG01 X2 F600").unwrap());
+    let program = Arc::new(compile_standard(&["X".into()], "G91\nG01 X2 F600").unwrap());
     let threads = [0.0, 5.0, -10.0].map(|start| {
         let program = Arc::clone(&program);
         std::thread::spawn(move || {
@@ -245,4 +246,13 @@ fn commanded_samples_respect_velocity_acceleration_and_jerk() {
         assert!(acceleration.abs() <= configuration.acceleration + 1e-5);
         assert!(jerk.abs() <= configuration.jerk + 1e-3, "{jerk}");
     }
+}
+
+/**
+ * Compile using an explicitly configured standard dialect.
+ */
+fn compile_standard(axes: &[String], source: &str) -> Result<Program, Diagnostic> {
+    Runtime::new(axes, standard)
+        .expect("valid test axes")
+        .compile(source)
 }

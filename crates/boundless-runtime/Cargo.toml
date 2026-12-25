@@ -6,6 +6,7 @@ authors.workspace = true
 autobenches = false
 
 [dependencies]
+serde.workspace = true
 boundless-compiler.workspace = true
 boundless-bytecode = { path = "../boundless-bytecode" }
 boundless-vm = { path = "../boundless-vm" }
@@ -15,6 +16,7 @@ boundless-primitives.workspace = true
 thiserror.workspace = true
 
 [dev-dependencies]
+boundless-standard.workspace = true
 boundless-benchmark = { path = "../boundless-benchmark" }
 
 [[bench]]

@@ -18,7 +18,8 @@ use boundless_benchmark::metric::{
     MetricAggregation, MetricComparability, MetricDefinition, MetricDirection, MetricMode,
     MetricSummary, MetricTolerance, MetricUnit, MetricValue,
 };
-use boundless_runtime::{Limits, Program, compile, run};
+use boundless_runtime::{Limits, Program, Runtime, run};
+use boundless_standard::dialects::standard;
 
 const BENCHMARK_IDENTIFIER: &str = "boundless-runtime:motion_producer";
 const INITIAL_POSITION: [f64; 3] = [0.0; 3];
@@ -235,6 +236,7 @@ fn measure_workloads(
     let plan = SamplingPlan::from_settings(&request.settings);
     let mut metrics = Vec::new();
     let axes = ["X", "Y", "Z"].map(str::to_owned);
+    let runtime = Runtime::new(&axes, standard)?;
 
     for (workload, default_move_count) in [("short", 3), ("long", 96)] {
         let parameter_name = format!("{workload}_moves");
@@ -250,7 +252,7 @@ fn measure_workloads(
             "G91\nG01 X1 Y0.5 F1200\n{}",
             "X1 Y0.5\n".repeat(move_count - 1)
         );
-        let program = Arc::new(compile(&axes, &source)?);
+        let program = Arc::new(runtime.compile(&source)?);
         let command_count = verify_program(&program, move_count)?;
         let produce_commands = || {
             run(

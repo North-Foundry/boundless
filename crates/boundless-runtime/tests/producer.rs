@@ -7,7 +7,8 @@ use std::{
     time::Duration,
 };
 
-use boundless_runtime::{Limits, Program, RuntimeError, compile, run, run_controlled};
+use boundless_runtime::{Diagnostic, Limits, Program, Runtime, RuntimeError, run, run_controlled};
+use boundless_standard::dialects::standard;
 
 /**
  * Poll the producer gate during modal-only preparation before emitting a command.
@@ -15,7 +16,7 @@ use boundless_runtime::{Limits, Program, RuntimeError, compile, run, run_control
 #[test]
 fn gate_can_cancel_between_modal_only_preparation_rounds() {
     let source = format!("{}G04 P1\n", "G90\n".repeat(256));
-    let program = Arc::new(compile(&["X".into()], &source).unwrap());
+    let program = Arc::new(compile_standard(&["X".into()], &source).unwrap());
     let mut gate_checks = 0;
     run_controlled(
         program,
@@ -36,7 +37,7 @@ fn gate_can_cancel_between_modal_only_preparation_rounds() {
  */
 fn program() -> Arc<Program> {
     Arc::new(
-        compile(
+        compile_standard(
             &["X".into()],
             &format!("G91\nG01 F600\n{}", "X1\n".repeat(65)),
         )
@@ -190,4 +191,13 @@ fn producer_completion_requires_consumer_drain_for_physical_completion() {
     // The producer has returned, but the consumer has not applied this command.
     assert_eq!(receive_commands.recv().unwrap(), &[65.0]);
     assert!(receive_commands.recv().is_err());
+}
+
+/**
+ * Compile using an explicitly configured standard dialect.
+ */
+fn compile_standard(axes: &[String], source: &str) -> Result<Program, Diagnostic> {
+    Runtime::new(axes, standard)
+        .expect("valid test axes")
+        .compile(source)
 }

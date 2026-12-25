@@ -133,7 +133,8 @@ pub fn run_controlled(
         max_stack_depth: 1,
         max_locals: 0,
     })?;
-    let mut context = Context::new(Arc::clone(&program), position);
+    let _run = program.environment.start()?;
+    let mut context = Context::new(Arc::clone(&program), position)?;
     let mut finished = false;
     let mut budget = limits.cycle;
     let mut commanded = initial.to_vec();
@@ -195,9 +196,10 @@ fn fill_window(
 ) -> Result<bool, RuntimeError> {
     let mut budget = VM_BUDGET;
     loop {
-        if let Some(block) = context.pending.take() {
+        context.admit(|block| {
             stream.push(block)?;
-        }
+            Ok(())
+        })?;
         if stream.remaining_capacity() == 0 || budget == 0 {
             return Ok(false);
         }
@@ -212,9 +214,10 @@ fn fill_window(
         };
         budget -= outcome.executed_instructions;
         if outcome.reason == StopReason::Halted {
-            if let Some(block) = context.pending.take() {
+            context.admit(|block| {
                 stream.push(block)?;
-            }
+                Ok(())
+            })?;
             return Ok(true);
         }
     }

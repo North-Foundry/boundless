@@ -145,7 +145,9 @@ dependencies = [
  "boundless-gcode",
  "boundless-primitives",
  "boundless-sdk",
+ "boundless-standard",
  "boundless-vm",
+ "serde",
  "thiserror",
 ]
 

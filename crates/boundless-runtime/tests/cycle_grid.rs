@@ -1,11 +1,12 @@
 use std::{sync::Arc, time::Duration};
 
 use boundless_primitives::{ForwardBackwardLookAhead, SCurveMotionLaw};
-use boundless_runtime::{Limits, compile, run};
+use boundless_runtime::{Diagnostic, Limits, Program, Runtime, run};
 use boundless_sdk::{
     AxisKinematicLimit, AxisKinematicLimits, AxisSpace, FeedRate, LinearPath, MotionBlock,
     MotionPlanner,
 };
+use boundless_standard::dialects::standard;
 
 /**
  * Compare the streaming runtime against finite sequence planning at the exact
@@ -65,7 +66,7 @@ fn runtime_matches_finite_s_curve_plan_on_every_cycle() {
             finite.duration(),
             finite.duration() * 2,
         ] {
-            let program = Arc::new(compile(&["U".into(), "V".into()], &source).unwrap());
+            let program = Arc::new(compile_standard(&["U".into(), "V".into()], &source).unwrap());
             let limits = Limits {
                 velocity: 10.0,
                 acceleration: 100.0,
@@ -111,7 +112,7 @@ fn preparation_budgets_do_not_add_logical_cycles() {
         jerk: 1000.0,
         cycle: Duration::from_secs(60),
     };
-    let program = Arc::new(compile(&["X".into()], &source).unwrap());
+    let program = Arc::new(compile_standard(&["X".into()], &source).unwrap());
     let mut output = Vec::new();
     run(program, &[0.0], limits, |point| {
         output.push(point.to_vec());
@@ -127,7 +128,7 @@ fn preparation_budgets_do_not_add_logical_cycles() {
 #[test]
 fn finite_incremental_inputs_that_overflow_fail_without_emission() {
     let source = format!("G91\nG01 X{:.0} F60", 1e308);
-    let program = Arc::new(compile(&["X".into()], &source).unwrap());
+    let program = Arc::new(compile_standard(&["X".into()], &source).unwrap());
     let limits = Limits {
         velocity: 10.0,
         acceleration: 100.0,
@@ -143,4 +144,13 @@ fn finite_incremental_inputs_that_overflow_fail_without_emission() {
     };
     assert_eq!(diagnostic.code, "boundless.gcode.target_resolution");
     assert_eq!(diagnostic.line, 2);
+}
+
+/**
+ * Compile using an explicitly configured standard dialect.
+ */
+fn compile_standard(axes: &[String], source: &str) -> Result<Program, Diagnostic> {
+    Runtime::new(axes, standard)
+        .expect("valid test axes")
+        .compile(source)
 }

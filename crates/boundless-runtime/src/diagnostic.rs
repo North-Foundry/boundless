@@ -53,13 +53,19 @@ impl std::error::Error for Diagnostic {}
 /// Producer failures. Cancellation through the callback is successful.
 #[derive(Debug, Error)]
 pub enum RuntimeError {
+    /// Another producer owns this machine's programmed state.
+    #[error("a stateful program is already running")]
+    Busy,
+    /// Program lifetime setup failed.
+    #[error(transparent)]
+    State(#[from] boundless_sdk::state::Error),
     /// A motion limit or the logical cycle is invalid.
     #[error("limits must be finite and positive, and cycle must be nonzero")]
     InvalidLimits,
     /// The initial positions contain a nonfinite value or have the wrong dimension.
     #[error("initial position must match the configured axes and be finite")]
     InvalidInitialPosition,
-    /// A standard dialect handler failed while preparing commands.
+    /// A dialect handler failed while preparing commands.
     #[error(transparent)]
     Diagnostic(#[from] Diagnostic),
     /// The streaming planner rejected an operation.

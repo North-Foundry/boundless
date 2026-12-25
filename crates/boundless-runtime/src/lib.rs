@@ -5,6 +5,7 @@ mod context;
 mod diagnostic;
 mod program;
 mod runner;
+mod setup;
 
 #[cfg(test)]
 mod bridge_tests;
@@ -14,6 +15,8 @@ pub use boundless_sdk::{
     OnlineMotionState, PathElement, ReactiveCircularPath, ReactiveGeometricPath,
     ReactiveLinearPath, ReactivePathError, ReactivePolyline,
 };
+pub use context::InstructionContext;
 pub use diagnostic::{Diagnostic, RuntimeError};
-pub use program::{Program, compile};
+pub use program::Program;
 pub use runner::{Limits, run, run_controlled};
+pub use setup::{Runtime, RuntimeBuilder, SetupError};
