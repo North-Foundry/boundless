@@ -485,3 +485,37 @@ Setup of a floor costs O(1) on one line or arc and O(log N) on a path of
 N elements. Clearing takes O(1). Tick complexity and the number of visited
 runs per tick are unchanged. See [the stop proof](mathematics.md#temporary-lower-travel-bound).
 The core has no fallback, automatic completion or CNC policy for these calls.
+
+## Radial vector preparation
+
+`boundless_core::generate_radial_vectors(&config)` prepares independent
+`LinearPath` values in angular order. Each starts at an exact clone of the
+supplied position. No line connects adjacent targets. Configure a homogeneous
+linear millimeter space, including stationary axes, as for `CircularArc`.
+Plane indices are ordered and may be noncontiguous. A distinct optional
+axial axis carries the signed offset. All other coordinates remain unchanged.
+
+```rust
+use boundless_core::{AxisSpace, RadialDirection, RadialVectorConfig, generate_radial_vectors};
+
+let space = AxisSpace::builder().linear("X").linear("Y").linear("Z").build()?;
+let mut config = RadialVectorConfig {
+    origin: space.position([0., 0., 0.])?,
+    plane: [0, 1],
+    axial_axis: None,
+    axial_offset: 0.,
+    radius: 5.,
+    count: 8,
+    phase: 0.,
+    direction: RadialDirection::Counterclockwise,
+};
+let planar = generate_radial_vectors(&config)?;
+config.axial_axis = Some(2);
+config.axial_offset = -10.;
+let conical = generate_radial_vectors(&config)?;
+```
+
+Construction takes expected O(N × D) time and storage for N paths of
+dimension D, including a temporary set of represented XY pairs in the
+chosen plane. Prepare before execution. The caller supplies motion limits
+when constructing a reactive line and decides how to execute the paths.

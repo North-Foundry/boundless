@@ -137,3 +137,25 @@ can be stationary on another run. A repeated Cartesian point can represent
 several different scalar distances. Neither is sufficient to confirm a stop.
 The published distance at an accepted bound may round upward. Compare it
 with the trigger when a programmed retreat requires a distinct position.
+
+## Radial line targets
+
+For ordered axes (u, v), index i in [0, N) has angle phase ± 2πi/N radians.
+Positive rotation goes from u towards v. Add r times the cosine and sine
+to those origin coordinates and add the signed axial offset h on a separate
+axis. The ideal length is hypot(r, h). The returned line uses the represented
+endpoints, so translation can introduce coordinate-scale rounding error.
+
+Compute one phase direction and rotate it independently for each index with
+the arc quarter-turn reduction. This avoids cumulative drift and adding a
+small step to a huge phase. Clockwise order uses N − i for nonzero indices
+to preserve the exact same represented set. No full-turn sample is emitted.
+Counts above 2^53 exceed consecutive binary64 integer precision. Fallible
+reservations check output and duplicate-detection storage before generation.
+
+Reject lost nonzero axial travel and lost planar components above eight
+machine epsilons in the unit direction, allowing rotation noise at cardinal
+directions. Check endpoint finiteness, Euclidean length and nonzero normalized
+components for moving axes. Compare all represented plane pairs with signed
+zeros identified. Any collision rejects the entire set. No axis limits,
+machine reachability or traversal timing are inferred from geometry.
