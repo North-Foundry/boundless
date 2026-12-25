@@ -164,10 +164,12 @@ version = "0.1.0"
 dependencies = [
  "boundless-bytecode",
  "boundless-core",
+ "boundless-gcode",
  "boundless-hal",
  "boundless-math",
  "boundless-state",
  "boundless-vm",
+ "thiserror",
 ]
 
 [[package]]

@@ -131,3 +131,8 @@ pub use operation::{MotionOperation, OperationKind};
 
 /// Typed state declarations and restricted access for application extensions.
 pub mod state;
+
+/// Capabilities for submitting programmed motion from an instruction.
+pub mod motion_context;
+/// Generic instruction, parameter and dialect contracts.
+pub use boundless_gcode as gcode;

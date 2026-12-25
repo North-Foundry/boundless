@@ -12,3 +12,5 @@ boundless-bytecode.workspace = true
 boundless-vm.workspace = true
 boundless-hal.workspace = true
 boundless-state.workspace = true
+thiserror.workspace = true
+boundless-gcode.workspace = true
