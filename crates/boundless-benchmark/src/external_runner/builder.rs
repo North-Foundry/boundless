@@ -214,12 +214,18 @@ impl ExternalBuildManager {
                 None,
             );
         }
-        let manifest = harness_manifest(
+        let mut manifest = harness_manifest(
             &definition.crate_name,
             &subject_crate,
             &self.toolkit_path,
             &self.subject_features,
             &self.toolkit_features,
+        );
+        append_workspace_dependencies(
+            &mut manifest,
+            implementation_source,
+            &subject_root,
+            &definition.crate_name,
         );
         if let Err(error) = fs::write(harness.join("Cargo.toml"), manifest) {
             self.cleanup_workspace(worktree, &container);
@@ -509,6 +515,37 @@ fn implementation_fingerprint_safe(definition: &BlbDefinition) -> String {
         .unwrap_or_else(|_| definition.fingerprint.clone())
 }
 
+/**
+ * A benchmark may explicitly import sibling crates from the same Git
+ * checkpoint. Never resolve a missing historical crate against today's tree.
+ */
+fn append_workspace_dependencies(manifest: &mut String, source: &str, root: &Path, subject: &str) {
+    let mut added = BTreeSet::new();
+    for line in source.lines() {
+        let Some(name) = line
+            .strip_prefix("extern crate ")
+            .and_then(|line| line.strip_suffix(';'))
+        else {
+            continue;
+        };
+        if !name.starts_with("boundless_")
+            || !name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+        {
+            continue;
+        }
+        let package = name.replace('_', "-");
+        if package == subject || package == "boundless-benchmark" || !added.insert(name) {
+            continue;
+        }
+        let path = root.join("crates").join(&package);
+        let dependency = dependency_spec(&toml_string(&display_path(&path)), &[]);
+        manifest.push_str(&format!(
+            r#""{package}" = {{ {dependency} }}
+"#
+        ));
+    }
+}
+
 fn harness_manifest(
     crate_name: &str,
     subject_crate: &Path,
@@ -707,4 +744,25 @@ fn dependency_fingerprint(
         bytes.extend_from_slice(identities.join("\n").as_bytes());
     }
     Some(format!("{:016x}", fnv1a(&bytes)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /**
+     * Bind only explicit siblings, once and under the selected checkout.
+     */
+    #[test]
+    fn harness_uses_checkpoint_siblings() {
+        let mut manifest = String::new();
+        append_workspace_dependencies(
+            &mut manifest,
+            "extern crate boundless_sdk;\nextern crate boundless_sdk;\nextern crate boundless_runtime;\nextern crate boundless_benchmark;\nextern crate boundless_../bad;\nuse boundless_standard::gcode;",
+            Path::new("revision"),
+            "boundless-runtime",
+        );
+        assert_eq!(manifest.lines().count(), 1);
+        assert!(manifest.contains("revision/crates/boundless-sdk"));
+    }
 }

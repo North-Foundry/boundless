@@ -903,3 +903,12 @@ scheduler, HAL latency and actor publication. The complete trial includes
 setup and teardown and drives adaptive sampling. A separate deterministic
 pass checks heap activity. Differences near the platform timer resolution
 cannot establish a precise overhead or a real-time deadline guarantee.
+
+### Explicit sibling dependencies
+
+When a benchmark composes several crates, add each sibling to the owning
+crate's dependencies or dev-dependencies and write a top-level line such as
+`extern crate boundless_sdk;` in the benchmark source. The isolated runner
+recognizes this exact single-line form for Boundless siblings. It uses
+`crates/boundless-sdk` from the measured revision, including during replay.
+Missing siblings fail the build. The subject and toolkit remain automatic.

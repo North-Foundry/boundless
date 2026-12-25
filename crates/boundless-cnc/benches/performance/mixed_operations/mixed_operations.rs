@@ -1,5 +1,8 @@
 //! Measure mixed operation ticks and settled handoffs.
 
+extern crate boundless_runtime;
+extern crate boundless_standard;
+
 use boundless_benchmark::{
     external::{
         ExternalBenchmark, ExternalBenchmarkIdentity, ExternalRequest, ExternalResult,

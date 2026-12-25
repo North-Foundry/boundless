@@ -1,5 +1,7 @@
 //! Measure non-real-time dialect linking and VM dispatch through public APIs.
 
+extern crate boundless_sdk;
+
 use std::{error::Error, hint::black_box, sync::Arc, time::Duration};
 
 use boundless_benchmark::external::{
@@ -12,10 +14,10 @@ use boundless_benchmark::metric::{
     MetricAggregation, MetricComparability, MetricDefinition, MetricDirection, MetricMode,
     MetricTolerance, MetricUnit, MetricValue,
 };
-use boundless_gcode::{
+use boundless_runtime::{InstructionContext, Limits, Runtime, run};
+use boundless_sdk::gcode::{
     Arguments, Dialect, Instruction, InstructionDefinition, InstructionError, SchemaError,
 };
-use boundless_runtime::{InstructionContext, Limits, Runtime, run};
 use boundless_sdk::state::{Access, Component, StateDefinition};
 
 const ID: &str = "boundless-runtime:instruction_context";

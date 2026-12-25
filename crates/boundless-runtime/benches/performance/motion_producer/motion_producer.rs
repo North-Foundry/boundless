@@ -1,5 +1,7 @@
 //! Measure command production through the runtime's public API.
 
+extern crate boundless_standard;
+
 use std::{
     error::Error,
     hint::black_box,
