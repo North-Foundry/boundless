@@ -254,14 +254,7 @@ impl Registry {
         store.generation += 1;
         store.topology = store.generation;
         for entry in registrations.values() {
-            let metadata = entry.contract.metadata();
-            store.insert(
-                entry.id,
-                entry.path.clone(),
-                entry.initial.clone(),
-                metadata.access,
-                metadata.policy,
-            );
+            store.insert(entry.id, entry.path.clone(), entry.initial.clone());
         }
         Ok(())
     }

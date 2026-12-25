@@ -14,6 +14,11 @@ use super::{BTreeMap, Error, Observer, Registry, Value};
 /// let view = boundless_state::Registry::new().external();
 /// view.register("/example", true).unwrap();
 /// ```
+///
+/// ```compile_fail
+/// let view = boundless_state::Registry::new().external();
+/// let owner: boundless_state::Observer = view.observer();
+/// ```
 #[derive(Clone)]
 pub struct ExternalView(pub(super) Registry);
 
@@ -35,10 +40,10 @@ impl ExternalView {
     /**
      * Create an observer whose recursive snapshots and deltas stay filtered.
      */
-    pub fn observer(&self) -> Observer {
+    pub fn observer(&self) -> Observer<true> {
         Observer {
-            external: true,
-            ..self.0.observer()
+            shared: self.0.shared.clone(),
+            state: Default::default(),
         }
     }
 }

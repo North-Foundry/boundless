@@ -192,8 +192,15 @@ impl AuthorizedTransaction {
             return Err(Error::ForeignHandle);
         }
         writer.contract.validate(&value)?;
+        let metadata = writer.contract.metadata();
         transaction
-            .set(handle, value)
+            .stage(handle, value, |entry| {
+                Arc::new(SchemaValue {
+                    entry,
+                    access: metadata.access,
+                    policy: metadata.policy,
+                })
+            })
             .map_err(|error| match error {
                 Error::Serialization(_) => Error::InvalidValue(handle.path().into()),
                 other => other,
@@ -221,23 +228,17 @@ pub(super) fn publish(shared: &Shared, mut staged: Vec<Staged>, reset: bool) -> 
         return Ok(());
     }
     let mut store = shared.store.write().map_err(|_| Error::Poisoned)?;
+    let mut topology = false;
     for update in &mut staged {
         let entry = current_entry(&store, update)?;
-        if !reset && !entry.policy.permits(store.phase) {
+        if !reset && !update.publication.policy().permits(store.phase) {
             return Err(Error::InvalidWritePhase(update.path.to_string()));
         }
-        update.changed = entry.initialized == update.publication.as_any().is::<Unavailable>()
-            || entry.publication.json() != update.publication.json();
-    }
-    let mut topology = false;
-    for update in &staged {
-        let entry = store
-            .by_id
-            .get_mut(&update.registration_id)
-            .expect("validated registration");
-        let initialized = !update.publication.as_any().is::<Unavailable>();
-        topology |= entry.initialized != initialized;
-        entry.initialized = initialized;
+        let availability_changed =
+            entry.publication.access().is_some() != update.publication.access().is_some();
+        topology |= availability_changed;
+        update.changed =
+            availability_changed || entry.publication.json() != update.publication.json();
     }
     commit_locked(&mut store, &mut staged);
     if topology {

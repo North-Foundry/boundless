@@ -351,7 +351,11 @@ impl<T: Serialize + PartialEq + Send + Sync + 'static> Contract for StateDefinit
             }
             self.validate(&value)?;
             let json = serialize(&value)?;
-            Ok(Arc::new(ValueEntry { value, json }))
+            Ok(Arc::new(super::SchemaValue {
+                entry: ValueEntry { value, json },
+                access: m.access,
+                policy: m.policy,
+            }))
         } else {
             Ok(Arc::new(super::Unavailable))
         }

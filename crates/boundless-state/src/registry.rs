@@ -18,9 +18,6 @@ use std::sync::{Arc, Mutex, RwLock};
 use thiserror::Error as ThisError;
 
 struct Entry {
-    access: Access,
-    policy: WritePolicy,
-    initialized: bool,
     publication: Arc<dyn Publication>,
     version: u64,
     path: Arc<str>,
@@ -31,14 +28,22 @@ impl Entry {
      * Filter before materializing snapshots, poll payloads or removal cursors.
      */
     fn visible(&self, external: bool) -> bool {
-        self.initialized
-            && (!external || matches!(self.access, Access::ReadOnly | Access::ReadWrite))
+        self.publication.access().is_some_and(|access| {
+            !external || matches!(access, Access::ReadOnly | Access::ReadWrite)
+        })
     }
 }
 
 // This sentinel is never published. A real JSON null is an initialized value.
 struct Unavailable;
 impl Publication for Unavailable {
+    /**
+     * Unavailable values are absent from all observation views.
+     */
+    fn access(&self) -> Option<Access> {
+        None
+    }
+
     /**
      * Provide a placeholder only for the transaction's preliminary comparison.
      */
@@ -54,6 +59,20 @@ impl Publication for Unavailable {
 }
 
 trait Publication: Send + Sync {
+    /**
+     * Legacy values have no public read grant. Only unavailable leaves
+     * return None, independently of their JSON projection.
+     */
+    fn access(&self) -> Option<Access> {
+        Some(Access::Internal)
+    }
+    /**
+     * Legacy writes have no phase constraint.
+     */
+    fn policy(&self) -> WritePolicy {
+        WritePolicy::Anytime
+    }
+
     fn json(&self) -> &Value;
     fn as_any(&self) -> &dyn Any;
 }
@@ -74,6 +93,41 @@ impl<T: Send + Sync + 'static> Publication for ValueEntry<T> {
     }
 }
 
+// Keep the cost of schema metadata off ordinary registrations. Both the
+// default and updates use the same typed payload and one Arc allocation.
+struct SchemaValue<T> {
+    entry: ValueEntry<T>,
+    access: Access,
+    policy: WritePolicy,
+}
+
+impl<T: Send + Sync + 'static> Publication for SchemaValue<T> {
+    /**
+     * Expose the immutable visibility chosen by the trusted linker.
+     */
+    fn access(&self) -> Option<Access> {
+        Some(self.access)
+    }
+    /**
+     * Each proposed write carries its registration's immutable policy.
+     */
+    fn policy(&self) -> WritePolicy {
+        self.policy
+    }
+    /**
+     * Reuse the cached validated projection.
+     */
+    fn json(&self) -> &Value {
+        self.entry.json()
+    }
+    /**
+     * Preserve the same typed read implementation as ordinary handles.
+     */
+    fn as_any(&self) -> &dyn Any {
+        &self.entry
+    }
+}
+
 #[derive(Default)]
 struct Store {
     phase: Phase,
@@ -89,16 +143,8 @@ impl Store {
     /**
      * Install a prevalidated leaf in the current topology generation.
      */
-    fn insert(
-        &mut self,
-        id: u64,
-        path: Arc<str>,
-        publication: Arc<dyn Publication>,
-        access: Access,
-        policy: WritePolicy,
-    ) {
+    fn insert(&mut self, id: u64, path: Arc<str>, publication: Arc<dyn Publication>) {
         let version = self.generation;
-        let initialized = !publication.as_any().is::<Unavailable>();
         self.entries.insert(path.clone(), id);
         self.revisions.insert((version, id));
         self.by_id.insert(
@@ -107,9 +153,6 @@ impl Store {
                 publication,
                 path,
                 version,
-                access,
-                initialized,
-                policy,
             },
         );
     }
@@ -283,16 +326,19 @@ impl<T> Handle<T> {
             let Some(entry) = store.by_id.get(&self.registration_id) else {
                 return Err(stale_path(&self.path));
             };
-            if !entry.initialized {
-                return Err(Error::UninitializedValue(self.path.to_string()));
-            }
             Arc::clone(&entry.publication)
         };
         publication
             .as_any()
             .downcast_ref::<ValueEntry<T>>()
             .map(|entry| entry.value.clone())
-            .ok_or_else(|| Error::TypeMismatch(self.path.to_string()))
+            .ok_or_else(|| {
+                if publication.access().is_none() {
+                    Error::UninitializedValue(self.path.to_string())
+                } else {
+                    Error::TypeMismatch(self.path.to_string())
+                }
+            })
     }
 }
 
@@ -364,13 +410,7 @@ impl Registry {
                 store.generation += 1;
                 let registration_id = next_id();
                 store.topology = store.generation;
-                store.insert(
-                    registration_id,
-                    shared_path.clone(),
-                    publication,
-                    Access::Internal,
-                    WritePolicy::Anytime,
-                );
+                store.insert(registration_id, shared_path.clone(), publication);
                 Ok(Handle {
                     registry_id: self.shared.id,
                     registration_id,
@@ -434,22 +474,18 @@ impl Registry {
         for path in paths {
             validate_path(path, true)?;
         }
-        let materials: Vec<(&str, Option<SnapshotValue>)> = {
+        let mut materials = Vec::with_capacity(paths.len());
+        {
             let store = self.shared.store.read().map_err(|_| Error::Poisoned)?;
-            paths
-                .iter()
-                .map(|path| Ok((path.as_str(), capture_path(&store, path, external)?)))
-                .collect::<Result<_, Error>>()?
-        };
-        if let Some((path, _)) = materials.iter().find(|(_, material)| material.is_none()) {
-            return Err(Error::MissingPath((*path).into()));
+            for path in paths {
+                let material = capture_path(&store, path, external)?
+                    .ok_or_else(|| Error::MissingPath(path.clone()))?;
+                materials.push((path, material));
+            }
         }
         let mut values = BTreeMap::new();
         for (path, material) in materials {
-            values.insert(
-                path.to_owned(),
-                render_snapshot_value(path, material.expect("validated snapshot path")),
-            );
+            values.insert(path.clone(), render_snapshot_value(path, material));
         }
         Ok(values)
     }
@@ -504,7 +540,6 @@ impl Registry {
     /// Create an independent observer with an empty subscription set.
     pub fn observer(&self) -> Observer {
         Observer {
-            external: false,
             shared: self.shared.clone(),
             state: Mutex::default(),
         }
@@ -549,6 +584,19 @@ impl Transaction {
     where
         T: Serialize + Send + Sync + 'static,
     {
+        self.stage(handle, value, |entry| Arc::new(entry))
+    }
+
+    /**
+     * Capture one checked publication. The internal wrapper selects schema
+     * metadata without changing the layout of legacy registrations.
+     */
+    fn stage<T: Serialize + Send + Sync + 'static>(
+        &mut self,
+        handle: &Handle<T>,
+        value: T,
+        wrap: impl FnOnce(ValueEntry<T>) -> Arc<dyn Publication>,
+    ) -> Result<(), Error> {
         if handle.registry_id != self.shared.id {
             return Err(Error::ForeignHandle);
         }
@@ -574,7 +622,7 @@ impl Transaction {
         // cannot supply a mismatched staged type, so staging needs no TypeId check.
         let json = crate::serializer::to_value(&value)?;
         let changed = expected.json() != &json;
-        let publication: Arc<dyn Publication> = Arc::new(ValueEntry { value, json });
+        let publication = wrap(ValueEntry { value, json });
         let registration_id = handle.registration_id;
         self.staged.push(Staged {
             path: handle.path.clone(),
@@ -738,8 +786,7 @@ fn refresh_staged(shared: &Shared, staged: &mut [Staged]) -> Result<(), Error> {
 }
 
 /// An independent recursive subscription and change cursor.
-pub struct Observer {
-    external: bool,
+pub struct Observer<const EXTERNAL: bool = false> {
     shared: Arc<Shared>,
     state: Mutex<ObserverState>,
 }
@@ -752,7 +799,7 @@ struct ObserverState {
     generation: u64,
 }
 
-impl Observer {
+impl<const EXTERNAL: bool> Observer<EXTERNAL> {
     /// Observe the requested roots and return fresh values for all active roots.
     /// Overlapping roots are deduplicated into effective top-level snapshot roots.
     pub fn observe(&self, roots: &[String]) -> Result<Batch, Error> {
@@ -775,7 +822,7 @@ impl Observer {
             let effective = effective_roots(&state.roots);
             let mut materials = Vec::with_capacity(effective.len());
             for root in &effective {
-                let material = capture_visible(&store, root, self.external);
+                let material = capture_visible(&store, root, EXTERNAL);
                 if rebuild_leaves
                     && matches!(&material, Some(SnapshotValue::Leaf(_)))
                     && let Some((key, _)) = store.entries.get_key_value(*root)
@@ -850,7 +897,7 @@ impl Observer {
                 .range((state.generation.saturating_add(1), 0)..)
             {
                 let entry = store.by_id.get(id).expect("revision entry");
-                if entry.visible(self.external) && is_observed(entry.path.as_ref(), &state.roots) {
+                if entry.visible(EXTERNAL) && is_observed(entry.path.as_ref(), &state.roots) {
                     state
                         .scratch
                         .push((Arc::clone(&entry.path), Arc::clone(&entry.publication)));
@@ -858,7 +905,7 @@ impl Observer {
             }
             let next_leaves = if state.generation < store.topology {
                 let effective = effective_roots(&state.roots);
-                Some(active_leaves(&store, &effective, self.external))
+                Some(active_leaves(&store, &effective, EXTERNAL))
             } else {
                 None
             };

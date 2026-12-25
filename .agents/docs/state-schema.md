@@ -215,6 +215,10 @@ updates when maintaining a local tree. The owner can still use the registry's
 unrestricted observer for diagnostics. See the [registry guide](../../crates/boundless-state/README.md)
 for snapshot and polling semantics.
 
+The default `Observer` returned by `Registry::observer()` remains unrestricted.
+The new external observer has type `Observer<true>` and cannot be converted
+into an unrestricted observer.
+
 ## Errors
 
 Handle errors as results at configuration and execution boundaries:
