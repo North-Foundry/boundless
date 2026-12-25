@@ -40,7 +40,7 @@ impl Drop for RunningServer {
  * integration tests.
  */
 fn machine() -> Controller {
-    Controller::new(
+    Controller::builder(
         Configuration {
             id: "transport-test".into(),
             axes: ["X", "U"]
@@ -57,7 +57,10 @@ fn machine() -> Controller {
             },
         },
         VirtualBus::default(),
+        boundless_cnc::MotionConfig::default(),
     )
+    .dialect(|names| boundless_runtime::Runtime::new(names, boundless_standard::dialects::standard))
+    .build()
     .unwrap()
 }
 

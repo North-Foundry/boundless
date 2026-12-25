@@ -16,7 +16,17 @@ use boundless_benchmark::{
         MetricTolerance, MetricUnit, MetricValue,
     },
 };
-use boundless_cnc::mixed_operations_workload::trial;
+use boundless_cnc::mixed_operations_workload;
+use boundless_runtime::Runtime;
+use boundless_standard::dialects::standard;
+
+/**
+ * Select the fixture dialect outside the timed exchange callbacks.
+ */
+fn trial(exchange: impl FnMut(usize, &mut dyn FnMut())) {
+    let runtime = Runtime::new(&["X".into(), "Y".into()], standard).unwrap();
+    mixed_operations_workload::trial(&runtime, exchange);
+}
 
 #[global_allocator]
 static ALLOCATOR: CountingAllocator = CountingAllocator;

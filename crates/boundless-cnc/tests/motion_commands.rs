@@ -35,7 +35,13 @@ fn configuration() -> Configuration {
  * Select standalone velocity control on Y.
  */
 fn reactive() -> Controller {
-    Controller::new_reactive(configuration(), VirtualBus::default(), 1).unwrap()
+    Controller::builder(
+        configuration(),
+        VirtualBus::default(),
+        boundless_cnc::MotionConfig::Reactive { axis: 1 },
+    )
+    .build()
+    .unwrap()
 }
 
 /**
@@ -141,7 +147,14 @@ fn reactive_inputs_are_atomic() {
  */
 #[test]
 fn planned_commands_and_source_mismatch() {
-    let cnc = Controller::new(configuration(), VirtualBus::default()).unwrap();
+    let cnc = Controller::builder(
+        configuration(),
+        VirtualBus::default(),
+        boundless_cnc::MotionConfig::default(),
+    )
+    .dialect(|names| boundless_runtime::Runtime::new(names, boundless_standard::dialects::standard))
+    .build()
+    .unwrap();
     assert!(matches!(cnc.reactive(), Err(Error::Inhibited)));
     assert!(matches!(
         cnc.start_with(StartInputs::reactive_velocity(2.)),
@@ -185,7 +198,14 @@ fn legacy_commands() {
     cnc.stop().unwrap();
     cnc.try_shutdown().unwrap();
 
-    let cnc = Controller::new(configuration(), VirtualBus::default()).unwrap();
+    let cnc = Controller::builder(
+        configuration(),
+        VirtualBus::default(),
+        boundless_cnc::MotionConfig::default(),
+    )
+    .dialect(|names| boundless_runtime::Runtime::new(names, boundless_standard::dialects::standard))
+    .build()
+    .unwrap();
     cnc.download_mdi(cnc.compile("G91 G01 X100 F60".into()).unwrap())
         .unwrap();
     cnc.mode(Mode::Mdi).unwrap();

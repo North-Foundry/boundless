@@ -298,6 +298,9 @@ fn mixed_program_preserves_references_and_retries() {
     };
     let motion = MotionConfig::operations(operations, |slots| slots.indices().eq([0, 1]));
     let cnc = Controller::builder(machine(), bus, motion)
+        .dialect(|names| {
+            boundless_runtime::Runtime::new(names, boundless_standard::dialects::standard)
+        })
         .scheduler(Scheduler)
         .build()
         .unwrap();

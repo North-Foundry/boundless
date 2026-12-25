@@ -55,17 +55,19 @@ fn planned() -> AxisOwnership {
 fn controller() -> Controller {
     let observations = Arc::new(AtomicUsize::new(0));
     let count = Arc::clone(&observations);
-    let cnc = Controller::new_composite_with_scheduler_and_cycle_timing(
+    let cnc = Controller::builder(
         configuration(),
         VirtualBus::default(),
-        planned(),
-        1,
-        |first, second| first == planned() && second.indices().eq([1]),
-        Scheduler,
-        move |_| {
-            count.fetch_add(1, Ordering::Relaxed);
-        },
+        boundless_cnc::MotionConfig::composite(planned(), 1, |first, second| {
+            first == planned() && second.indices().eq([1])
+        }),
     )
+    .dialect(|names| boundless_runtime::Runtime::new(names, boundless_standard::dialects::standard))
+    .scheduler(Scheduler)
+    .cycle_timing(move |_| {
+        count.fetch_add(1, Ordering::Relaxed);
+    })
+    .build()
     .unwrap();
     // The timing callback is installed on the actual cyclic worker.
     let deadline = Instant::now() + Duration::from_secs(5);
@@ -108,31 +110,37 @@ fn rejects_invalid_ownership_and_mechanical_coupling() {
         (planned(), usize::MAX),
     ] {
         assert!(matches!(
-            Controller::new_composite(
+            Controller::builder(
                 configuration(),
                 VirtualBus::default(),
-                ownership,
-                axis,
-                |_, _| true,
-            ),
+                boundless_cnc::MotionConfig::composite(ownership, axis, |_, _| true)
+            )
+            .dialect(|names| boundless_runtime::Runtime::new(
+                names,
+                boundless_standard::dialects::standard
+            ))
+            .build(),
             Err(Error::Configuration)
         ));
     }
 
     let called = Cell::new(0);
     assert!(matches!(
-        Controller::new_composite(
+        Controller::builder(
             configuration(),
             VirtualBus::default(),
-            planned(),
-            1,
-            |first, second| {
+            boundless_cnc::MotionConfig::composite(planned(), 1, |first, second| {
                 called.set(called.get() + 1);
                 assert_eq!(first, planned());
                 assert!(second.indices().eq([1]));
                 false
-            },
-        ),
+            })
+        )
+        .dialect(|names| boundless_runtime::Runtime::new(
+            names,
+            boundless_standard::dialects::standard
+        ))
+        .build(),
         Err(Error::Configuration)
     ));
     assert_eq!(called.get(), 1);
@@ -145,7 +153,14 @@ fn programs_only_planned_axes_and_checks_download_compatibility() {
     assert!(cnc.compile("G01 X1 Y0 Z1 F600".into()).is_err());
     assert!(cnc.compile("G01 X1 Z1 F600".into()).is_ok());
 
-    let full = Controller::new(configuration(), VirtualBus::default()).unwrap();
+    let full = Controller::builder(
+        configuration(),
+        VirtualBus::default(),
+        boundless_cnc::MotionConfig::default(),
+    )
+    .dialect(|names| boundless_runtime::Runtime::new(names, boundless_standard::dialects::standard))
+    .build()
+    .unwrap();
     let foreign = full.compile("G01 X1 Y2 Z3 F600".into()).unwrap();
     assert!(matches!(
         cnc.download_mdi(foreign),

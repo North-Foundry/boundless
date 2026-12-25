@@ -9,7 +9,7 @@ use boundless_primitives::VirtualBus;
 #[test]
 fn timing_observer_receives_completed_exchange_boundaries() {
     let (sender, samples) = sync_channel(2);
-    let controller = Controller::new_with_cycle_timing(
+    let controller = Controller::builder(
         Configuration {
             id: "timing".into(),
             axes: vec![Axis {
@@ -24,10 +24,13 @@ fn timing_observer_receives_completed_exchange_boundaries() {
             },
         },
         VirtualBus::default(),
-        move |tick| {
-            let _ = sender.try_send(tick);
-        },
+        boundless_cnc::MotionConfig::default(),
     )
+    .dialect(|names| boundless_runtime::Runtime::new(names, boundless_standard::dialects::standard))
+    .cycle_timing(move |tick| {
+        let _ = sender.try_send(tick);
+    })
+    .build()
     .unwrap();
     let first = samples.recv_timeout(Duration::from_secs(2));
     let second = samples.recv_timeout(Duration::from_secs(2));

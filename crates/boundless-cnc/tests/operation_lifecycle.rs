@@ -225,13 +225,24 @@ fn build(
     observations: &Arc<Observations>,
     compatible: impl FnMut(AxisOwnership) -> bool,
 ) -> Result<Controller, Error> {
-    Controller::builder(
+    let planned = operations
+        .iter()
+        .any(|operation| matches!(operation, MotionOperation::Planned(_)));
+    let builder = Controller::builder(
         machine(),
         TestBus(Arc::clone(observations)),
         MotionConfig::operations(operations, compatible),
     )
-    .scheduler(Scheduler)
-    .build()
+    .scheduler(Scheduler);
+    if planned {
+        builder
+            .dialect(|names| {
+                boundless_runtime::Runtime::new(names, boundless_standard::dialects::standard)
+            })
+            .build()
+    } else {
+        builder.build()
+    }
 }
 
 /**

@@ -26,7 +26,10 @@ const HORIZON: usize = 10_000;
  * Run one complete sequence and a matching standalone planned clock.
  * Slots are planned, reactive, traversal, handoff and standalone planned.
  */
-pub fn trial(mut exchange: impl FnMut(usize, &mut dyn FnMut())) {
+pub fn trial(
+    runtime: &boundless_runtime::Runtime,
+    mut exchange: impl FnMut(usize, &mut dyn FnMut()),
+) {
     let axes = ["X", "Y"].map(|id| Axis {
         id: id.into(),
         initial: 0.,
@@ -87,6 +90,7 @@ pub fn trial(mut exchange: impl FnMut(usize, &mut dyn FnMut())) {
         LIMITS,
         &sample,
         publisher,
+        Some(runtime),
     )
     .unwrap();
     source.apply(Action::Start(()), &sample);
@@ -152,7 +156,14 @@ pub fn trial(mut exchange: impl FnMut(usize, &mut dyn FnMut())) {
         feedback.state = DriveState::Enabled;
     }
     let mut endpoint = origin;
-    let stream = Stream::planned("G90 G01 X0.2 F60".into(), &axes, LIMITS, &mut endpoint).unwrap();
+    let stream = Stream::planned(
+        "G90 G01 X0.2 F60".into(),
+        &axes,
+        LIMITS,
+        &mut endpoint,
+        runtime,
+    )
+    .unwrap();
     let mut clock = Clock::new(AxisOwnership::all(2).unwrap());
     clock.start_prepared(stream, &origin);
     for tick in 1..=planned_tick {

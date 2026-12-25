@@ -15,6 +15,7 @@ tokio = { version = "1", features = ["macros", "net", "rt", "sync", "time"] }
 tracing = "0.1"
 
 [dev-dependencies]
+boundless-runtime.workspace = true
 boundless-standard.workspace = true
 tempfile.workspace = true
 tokio = { version = "1", features = ["net", "rt-multi-thread"] }

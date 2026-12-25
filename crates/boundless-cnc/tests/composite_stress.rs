@@ -193,6 +193,9 @@ impl Machine {
                 |planned, reactive| planned.owns(0) && reactive.owns(1),
             ),
         )
+        .dialect(|names| {
+            boundless_runtime::Runtime::new(names, boundless_standard::dialects::standard)
+        })
         .scheduler(LogicalScheduler(0, Arc::clone(&observations)))
         .cycle_timing(|_| {});
         let cnc = if process {

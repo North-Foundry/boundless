@@ -141,15 +141,15 @@ fn controller(
     observations: &Arc<Observations>,
     observe: impl FnMut(boundless_cnc::CycleTiming) + Send + 'static,
 ) -> Controller {
-    Controller::new_composite_with_scheduler_and_cycle_timing(
+    Controller::builder(
         configuration(),
         bus,
-        planned(),
-        1,
-        |_, _| true,
-        Scheduler(observations.clone()),
-        observe,
+        boundless_cnc::MotionConfig::composite(planned(), 1, |_, _| true),
     )
+    .dialect(|names| boundless_runtime::Runtime::new(names, boundless_standard::dialects::standard))
+    .scheduler(Scheduler(observations.clone()))
+    .cycle_timing(observe)
+    .build()
     .unwrap()
 }
 

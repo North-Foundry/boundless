@@ -184,7 +184,13 @@ fn wait_fault(controller: &Controller, code: &str) {
 fn hardware_faults_preserve_last_valid_sample() {
     for failure in 0..4 {
         let (bus, observations, moving) = fixture(failure);
-        let controller = Controller::new_reactive(configuration(), bus, 1).unwrap();
+        let controller = Controller::builder(
+            configuration(),
+            bus,
+            boundless_cnc::MotionConfig::Reactive { axis: 1 },
+        )
+        .build()
+        .unwrap();
         controller.set_velocity(4.).unwrap();
         moving.recv_timeout(TIMEOUT).unwrap();
         observations.fail_exchange.store(true, Ordering::Release);
@@ -219,13 +225,14 @@ fn hardware_faults_preserve_last_valid_sample() {
 #[test]
 fn scheduler_fault_disables_without_exchanging_the_next_command() {
     let (bus, observations, moving) = fixture(0);
-    let controller = Controller::new_reactive_with_scheduler_and_cycle_timing(
+    let controller = Controller::builder(
         configuration(),
         bus,
-        1,
-        ScriptedScheduler(observations.clone()),
-        |_| {},
+        boundless_cnc::MotionConfig::Reactive { axis: 1 },
     )
+    .scheduler(ScriptedScheduler(observations.clone()))
+    .cycle_timing(|_| {})
+    .build()
     .unwrap();
     controller.set_velocity(4.).unwrap();
     moving.recv_timeout(TIMEOUT).unwrap();
@@ -258,15 +265,16 @@ fn scheduler_fault_disables_without_exchanging_the_next_command() {
 fn timing_callback_observes_completed_cycles() {
     let (bus, observations, moving) = fixture(0);
     let (sender, samples) = sync_channel(4);
-    let controller = Controller::new_reactive_with_scheduler_and_cycle_timing(
+    let controller = Controller::builder(
         configuration(),
         bus,
-        1,
-        ScriptedScheduler(observations),
-        move |tick| {
-            let _ = sender.try_send(tick);
-        },
+        boundless_cnc::MotionConfig::Reactive { axis: 1 },
     )
+    .scheduler(ScriptedScheduler(observations))
+    .cycle_timing(move |tick| {
+        let _ = sender.try_send(tick);
+    })
+    .build()
     .unwrap();
     controller.set_velocity(4.).unwrap();
     moving.recv_timeout(TIMEOUT).unwrap();
@@ -288,7 +296,13 @@ fn timing_callback_observes_completed_cycles() {
 #[test]
 fn shutdown_brakes_before_disabling() {
     let (bus, observations, moving) = fixture(0);
-    let controller = Controller::new_reactive(configuration(), bus, 1).unwrap();
+    let controller = Controller::builder(
+        configuration(),
+        bus,
+        boundless_cnc::MotionConfig::Reactive { axis: 1 },
+    )
+    .build()
+    .unwrap();
     controller.set_velocity(4.).unwrap();
     moving.recv_timeout(TIMEOUT).unwrap();
     assert_eq!(controller.try_shutdown(), Ok(()));
@@ -313,12 +327,23 @@ fn shutdown_brakes_before_disabling() {
 #[test]
 fn reactive_rejects_program_commands() {
     let (bus, _, _) = fixture(0);
-    let planned = Controller::new(configuration(), bus).unwrap();
+    let planned = Controller::builder(configuration(), bus, boundless_cnc::MotionConfig::default())
+        .dialect(|names| {
+            boundless_runtime::Runtime::new(names, boundless_standard::dialects::standard)
+        })
+        .build()
+        .unwrap();
     let program = planned.compile("G01 X1 F60".into()).unwrap();
     let auto = planned.compile("G01 X1 F60".into()).unwrap();
     assert!(matches!(planned.set_velocity(1.), Err(Error::Inhibited)));
     let (bus, _, _) = fixture(0);
-    let reactive = Controller::new_reactive(configuration(), bus, 1).unwrap();
+    let reactive = Controller::builder(
+        configuration(),
+        bus,
+        boundless_cnc::MotionConfig::Reactive { axis: 1 },
+    )
+    .build()
+    .unwrap();
     assert!(matches!(
         reactive.download_mdi(program),
         Err(Error::Inhibited)
@@ -337,7 +362,13 @@ fn reactive_rejects_program_commands() {
 #[test]
 fn stop_waits_until_feedback_lag_clears() {
     let (bus, observations, moving) = fixture(0);
-    let controller = Controller::new_reactive(configuration(), bus, 1).unwrap();
+    let controller = Controller::builder(
+        configuration(),
+        bus,
+        boundless_cnc::MotionConfig::Reactive { axis: 1 },
+    )
+    .build()
+    .unwrap();
     controller.set_velocity(4.).unwrap();
     moving.recv_timeout(TIMEOUT).unwrap();
     observations.lag.store(true, Ordering::Release);

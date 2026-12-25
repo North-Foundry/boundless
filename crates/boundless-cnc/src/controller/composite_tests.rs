@@ -32,13 +32,15 @@ fn running() -> (Controller, std::sync::Weak<boundless_runtime::Program>) {
             cycle: Duration::from_millis(1),
         },
     };
-    let cnc = Controller::new_composite(
+    let cnc = Controller::builder(
         config,
         VirtualBus::default(),
-        AxisOwnership::new(2, &[0]).unwrap(),
-        1,
-        |a, b| a.owns(0) && b.owns(1),
+        crate::MotionConfig::composite(AxisOwnership::new(2, &[0]).unwrap(), 1, |a, b| {
+            a.owns(0) && b.owns(1)
+        }),
     )
+    .dialect(|names| boundless_runtime::Runtime::new(names, boundless_standard::dialects::standard))
+    .build()
     .unwrap();
     let program = cnc.compile("G01 X1000 F300".into()).unwrap();
     let released = Arc::downgrade(&program.program);
@@ -276,7 +278,7 @@ fn completion_waits_for_reactive_target_and_rest() {
         };
         let release = Arc::new([AtomicBool::new(false), AtomicBool::new(false)]);
         let held = Arc::new([AtomicUsize::new(0), AtomicUsize::new(0)]);
-        let cnc = Controller::new_composite(
+        let cnc = Controller::builder(
             config,
             SettlingBus {
                 inner: VirtualBus::default(),
@@ -285,10 +287,14 @@ fn completion_waits_for_reactive_target_and_rest() {
                 reactive_moved: false,
                 reactive_stopping: false,
             },
-            AxisOwnership::new(2, &[0]).unwrap(),
-            1,
-            |a, b| a.owns(0) && b.owns(1),
+            crate::MotionConfig::composite(AxisOwnership::new(2, &[0]).unwrap(), 1, |a, b| {
+                a.owns(0) && b.owns(1)
+            }),
         )
+        .dialect(|names| {
+            boundless_runtime::Runtime::new(names, boundless_standard::dialects::standard)
+        })
+        .build()
         .unwrap();
         cnc.download_mdi(cnc.compile("G01 X1 F300".into()).unwrap())
             .unwrap();

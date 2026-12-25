@@ -112,14 +112,18 @@ fn complete(cnc: &Controller) {
 #[test]
 fn noncontiguous_planned_axes() {
     let held_changed = Arc::new(AtomicBool::new(false));
-    let cnc = Controller::new_with_independent_planned_axes(
+    let cnc = Controller::builder(
         configuration(&["X", "U", "Y", "V", "Z"]),
         MeasuredBus {
             inner: VirtualBus::default(),
             held_changed: Arc::clone(&held_changed),
         },
-        AxisOwnership::new(5, &[3, 1]).unwrap(),
+        boundless_cnc::MotionConfig::Planned {
+            axes: Some(AxisOwnership::new(5, &[3, 1]).unwrap()),
+        },
     )
+    .dialect(|names| boundless_runtime::Runtime::new(names, boundless_standard::dialects::standard))
+    .build()
     .unwrap();
     let registry = cnc.registry();
     for (index, name) in ["X", "U", "Y", "V", "Z"].iter().enumerate() {
@@ -169,19 +173,33 @@ fn noncontiguous_planned_axes() {
  */
 #[test]
 fn downloads_require_matching_planned_axes() {
-    let compact = Controller::new_with_independent_planned_axes(
+    let compact = Controller::builder(
         configuration(&["X", "U", "Y", "V"]),
         VirtualBus::default(),
-        AxisOwnership::new(4, &[1, 3]).unwrap(),
+        boundless_cnc::MotionConfig::Planned {
+            axes: Some(AxisOwnership::new(4, &[1, 3]).unwrap()),
+        },
     )
+    .dialect(|names| boundless_runtime::Runtime::new(names, boundless_standard::dialects::standard))
+    .build()
     .unwrap();
-    let full =
-        Controller::new(configuration(&["X", "U", "Y", "V"]), VirtualBus::default()).unwrap();
-    let reversed = Controller::new_with_independent_planned_axes(
+    let full = Controller::builder(
+        configuration(&["X", "U", "Y", "V"]),
+        VirtualBus::default(),
+        boundless_cnc::MotionConfig::default(),
+    )
+    .dialect(|names| boundless_runtime::Runtime::new(names, boundless_standard::dialects::standard))
+    .build()
+    .unwrap();
+    let reversed = Controller::builder(
         configuration(&["X", "V", "Y", "U"]),
         VirtualBus::default(),
-        AxisOwnership::new(4, &[1, 3]).unwrap(),
+        boundless_cnc::MotionConfig::Planned {
+            axes: Some(AxisOwnership::new(4, &[1, 3]).unwrap()),
+        },
     )
+    .dialect(|names| boundless_runtime::Runtime::new(names, boundless_standard::dialects::standard))
+    .build()
     .unwrap();
     let source = "G01 U1 V2 F600";
     assert!(matches!(
@@ -207,19 +225,33 @@ fn downloads_require_matching_planned_axes() {
 #[test]
 fn invalid_machine_or_ownership_is_rejected() {
     assert!(matches!(
-        Controller::new_with_independent_planned_axes(
+        Controller::builder(
             configuration(&["X", "U", "Y"]),
             VirtualBus::default(),
-            AxisOwnership::new(4, &[1]).unwrap(),
-        ),
+            boundless_cnc::MotionConfig::Planned {
+                axes: Some(AxisOwnership::new(4, &[1]).unwrap())
+            }
+        )
+        .dialect(|names| boundless_runtime::Runtime::new(
+            names,
+            boundless_standard::dialects::standard
+        ))
+        .build(),
         Err(Error::Configuration)
     ));
     assert!(matches!(
-        Controller::new_with_independent_planned_axes(
+        Controller::builder(
             configuration(&["X", "U", "X"]),
             VirtualBus::default(),
-            AxisOwnership::new(3, &[1]).unwrap(),
-        ),
+            boundless_cnc::MotionConfig::Planned {
+                axes: Some(AxisOwnership::new(3, &[1]).unwrap())
+            }
+        )
+        .dialect(|names| boundless_runtime::Runtime::new(
+            names,
+            boundless_standard::dialects::standard
+        ))
+        .build(),
         Err(Error::Configuration)
     ));
 }
@@ -229,7 +261,14 @@ fn invalid_machine_or_ownership_is_rejected() {
  */
 #[test]
 fn default_plans_all_axes() {
-    let cnc = Controller::new(configuration(&["X", "U", "V"]), VirtualBus::default()).unwrap();
+    let cnc = Controller::builder(
+        configuration(&["X", "U", "V"]),
+        VirtualBus::default(),
+        boundless_cnc::MotionConfig::default(),
+    )
+    .dialect(|names| boundless_runtime::Runtime::new(names, boundless_standard::dialects::standard))
+    .build()
+    .unwrap();
     cnc.download_mdi(cnc.compile("G90 G01 X1 U-2 V3 F600".into()).unwrap())
         .unwrap();
     cnc.mode(Mode::Mdi).unwrap();

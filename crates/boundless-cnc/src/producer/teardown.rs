@@ -104,7 +104,11 @@ impl Bus for TestBus {
  * The long program cannot finish within the channel capacity.
  */
 fn blocked_producer() -> (Producer, Stream) {
-    let program = Prepared::compile(Arc::new(vec!["X".into()]), "G01 X10000 F600".into()).unwrap();
+    let runtime = Arc::new(
+        boundless_runtime::Runtime::new(&["X".into()], boundless_standard::dialects::standard)
+            .unwrap(),
+    );
+    let program = Prepared::compile(runtime, "G01 X10000 F600".into()).unwrap();
     let limits = Limits {
         velocity: 100.,
         acceleration: 1000.,

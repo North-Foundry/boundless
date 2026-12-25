@@ -7,8 +7,14 @@ use super::*;
  */
 #[test]
 fn incompatible_planner_dimensions() {
-    let axes = Arc::new(vec!["X".into(), "Z".into()]);
-    let program = Prepared::compile(axes, "G01 Z1 F600".into()).unwrap();
+    let runtime = Arc::new(
+        boundless_runtime::Runtime::new(
+            &["X".into(), "Z".into()],
+            boundless_standard::dialects::standard,
+        )
+        .unwrap(),
+    );
+    let program = Prepared::compile(runtime, "G01 Z1 F600".into()).unwrap();
     let limits = Limits {
         velocity: 100.,
         acceleration: 1000.,

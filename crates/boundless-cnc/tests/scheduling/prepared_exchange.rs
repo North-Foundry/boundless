@@ -76,16 +76,17 @@ fn play_waits_for_the_exchange_that_carries_its_prepared_state() {
     let (config, bus, calls) = fixture();
     let (entered, waiting) = sync_channel(1);
     let (resume, release) = sync_channel(1);
-    let controller = Controller::new_with_scheduler(
-        config,
-        bus,
-        CycleGate {
+    let controller = Controller::builder(config, bus, boundless_cnc::MotionConfig::default())
+        .dialect(|names| {
+            boundless_runtime::Runtime::new(names, boundless_standard::dialects::standard)
+        })
+        .scheduler(CycleGate {
             entered,
             release,
             remaining: 2,
-        },
-    )
-    .unwrap();
+        })
+        .build()
+        .unwrap();
     let timeout = Duration::from_secs(5);
     waiting.recv_timeout(timeout).unwrap();
     select_auto(&controller);
@@ -142,8 +143,13 @@ impl CycleScheduler for FailAfterMoving {
 #[test]
 fn scheduler_fault_does_not_publish_an_unsent_setpoint() {
     let (config, bus, calls) = fixture();
-    let controller =
-        Controller::new_with_scheduler(config, bus, FailAfterMoving(calls.clone())).unwrap();
+    let controller = Controller::builder(config, bus, boundless_cnc::MotionConfig::default())
+        .dialect(|names| {
+            boundless_runtime::Runtime::new(names, boundless_standard::dialects::standard)
+        })
+        .scheduler(FailAfterMoving(calls.clone()))
+        .build()
+        .unwrap();
     select_auto(&controller);
     controller.play().unwrap();
     let registry = controller.registry();

@@ -61,6 +61,7 @@ dependencies = [
  "boundless-runtime",
  "boundless-scheduling",
  "boundless-sdk",
+ "boundless-standard",
  "boundless-state",
  "crossbeam-channel",
  "serde",

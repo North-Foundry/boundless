@@ -180,16 +180,17 @@ fn controller(gate: &Gate) -> Controller {
             cycle: Duration::from_millis(1),
         },
     };
-    Controller::new_reactive_with_scheduler_and_cycle_timing(
+    Controller::builder(
         configuration,
         GatedBus {
             inner: VirtualBus::default(),
             gate: gate.clone(),
         },
-        1,
-        LogicalScheduler,
-        |_| {},
+        boundless_cnc::MotionConfig::Reactive { axis: 1 },
     )
+    .scheduler(LogicalScheduler)
+    .cycle_timing(|_| {})
+    .build()
     .unwrap()
 }
 

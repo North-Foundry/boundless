@@ -4,7 +4,6 @@ mod builder;
 mod commands;
 #[cfg(test)]
 mod composite_tests;
-mod constructors;
 mod startup;
 pub(crate) mod traversals;
 
@@ -17,6 +16,7 @@ use crate::{
     cycle::SCHEDULER_FAULT,
     publication::Publication,
 };
+use boundless_runtime::Runtime;
 use boundless_state::Registry;
 use crossbeam_channel::{Receiver, Sender, bounded, select};
 use std::{
@@ -36,13 +36,12 @@ use std::{
 #[derive(Clone)]
 pub struct Controller {
     registry: Registry,
-    planned_axes: Arc<Vec<String>>,
+    runtime: Option<Arc<Runtime>>,
     sender: Sender<(Request, Reply)>,
     actor_exit: Receiver<()>,
     shutdown: Arc<Mutex<Shutdown>>,
     publication: Publication,
     scheduling: SchedulingStatus,
-    program_execution: bool,
     traversals: Option<crate::cycle::reactive::observation::Snapshot>,
     velocity: Option<Arc<crate::velocity_stream::Mailbox>>,
 }
@@ -163,7 +162,7 @@ impl Controller {
     }
 
     /**
-     * Compile source against the planned axes in machine order.
+     * Compile source using the configured runtime and its planned axes.
      *
      * The returned snapshot can be installed into a program buffer separately.
      *
@@ -172,14 +171,14 @@ impl Controller {
      * Returns a source or configuration diagnostic if compilation fails.
      */
     pub fn compile(&self, source: String) -> Result<Prepared, Diagnostic> {
-        if !self.program_execution {
+        let Some(runtime) = &self.runtime else {
             return Err(Diagnostic {
                 code: "cnc.program_execution_unavailable",
                 line: 0,
                 column: 0,
             });
-        }
-        Prepared::compile(self.planned_axes.clone(), source)
+        };
+        Prepared::compile(Arc::clone(runtime), source)
     }
 
     /**
@@ -187,15 +186,13 @@ impl Controller {
      *
      * # Errors
      *
-     * Returns [`Error::Configuration`] for a snapshot with different axis names
-     * or order, or [`Error::Inhibited`] when the machine cannot accept downloads.
+     * Returns [`Error::Configuration`] for a snapshot compiled by a different
+     * controller runtime, or [`Error::Inhibited`] when downloads are unavailable.
      * Command submission and state publication can also fail.
      */
     pub fn download_auto(&self, path: String, program: Prepared) -> Result<(), Error> {
-        if !self.program_execution {
-            return Err(Error::Inhibited);
-        }
-        if !program.matches_axes(&self.planned_axes) {
+        let runtime = self.runtime.as_ref().ok_or(Error::Inhibited)?;
+        if !program.matches_runtime(runtime) {
             return Err(Error::Configuration);
         }
         self.request(Request::Auto(path, program))
@@ -204,14 +201,12 @@ impl Controller {
     /**
      * Install an MDI snapshot while retaining the AUTO buffer.
      *
-     * The axis compatibility, admission, and error rules match
+     * The runtime compatibility, admission, and error rules match
      * [`Self::download_auto`].
      */
     pub fn download_mdi(&self, program: Prepared) -> Result<(), Error> {
-        if !self.program_execution {
-            return Err(Error::Inhibited);
-        }
-        if !program.matches_axes(&self.planned_axes) {
+        let runtime = self.runtime.as_ref().ok_or(Error::Inhibited)?;
+        if !program.matches_runtime(runtime) {
             return Err(Error::Configuration);
         }
         self.request(Request::Mdi(program))

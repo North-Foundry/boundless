@@ -108,6 +108,9 @@ impl Execution {
  */
 #[derive(Debug, Error)]
 pub enum Error {
+    /** The selected instruction dialect could not be configured. */
+    #[error("could not configure instruction dialect: {0}")]
+    Dialect(#[from] boundless_runtime::SetupError),
     /** The scheduler could not prepare the cyclic worker. */
     #[error("could not configure cyclic scheduling: {0}")]
     Scheduling(#[from] crate::SchedulingError),

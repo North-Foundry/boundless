@@ -62,7 +62,13 @@ fn injected_scheduler_prepares_the_worker_and_reports_effective_policy() {
         reject_start: false,
         reject_wait: false,
     });
-    let cnc = Controller::new_with_scheduler(configuration, bus, scheduler).unwrap();
+    let cnc = Controller::builder(configuration, bus, boundless_cnc::MotionConfig::default())
+        .dialect(|names| {
+            boundless_runtime::Runtime::new(names, boundless_standard::dialects::standard)
+        })
+        .scheduler(scheduler)
+        .build()
+        .unwrap();
     let (worker, period) = report.try_recv().unwrap();
     assert_ne!(worker, thread::current().id());
     assert_eq!(period, PERIOD);
@@ -81,15 +87,16 @@ fn injected_scheduler_prepares_the_worker_and_reports_effective_policy() {
 fn scheduler_startup_error_releases_bus_without_an_exchange() {
     let (configuration, bus, calls) = fixture();
     let (started, _report) = sync_channel(1);
-    let result = Controller::new_with_scheduler(
-        configuration,
-        bus,
-        TestScheduler {
+    let result = Controller::builder(configuration, bus, boundless_cnc::MotionConfig::default())
+        .dialect(|names| {
+            boundless_runtime::Runtime::new(names, boundless_standard::dialects::standard)
+        })
+        .scheduler(TestScheduler {
             started,
             reject_start: true,
             reject_wait: false,
-        },
-    );
+        })
+        .build();
     assert!(matches!(result, Err(Error::Scheduling(DENIED))));
     assert_eq!(calls.exchanges.load(Ordering::Relaxed), 0);
     assert_eq!(calls.shutdowns.load(Ordering::Relaxed), 1);
@@ -102,16 +109,17 @@ fn scheduler_startup_error_releases_bus_without_an_exchange() {
 fn scheduler_wait_error_disarms_and_latches_fault() {
     let (configuration, bus, calls) = fixture();
     let (started, _report) = sync_channel(1);
-    let cnc = Controller::new_with_scheduler(
-        configuration,
-        bus,
-        TestScheduler {
+    let cnc = Controller::builder(configuration, bus, boundless_cnc::MotionConfig::default())
+        .dialect(|names| {
+            boundless_runtime::Runtime::new(names, boundless_standard::dialects::standard)
+        })
+        .scheduler(TestScheduler {
             started,
             reject_start: false,
             reject_wait: true,
-        },
-    )
-    .unwrap();
+        })
+        .build()
+        .unwrap();
     assert_eq!(
         cnc.try_shutdown(),
         Err(ShutdownError::Scheduling(WAIT_FAILED))

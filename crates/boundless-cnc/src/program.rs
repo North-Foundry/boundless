@@ -1,29 +1,29 @@
 //! Immutable compilations installed in AUTO and MDI buffers.
 
 use crate::Diagnostic;
-use boundless_runtime::Program;
+use boundless_runtime::{Program, Runtime};
 use sha2::{Digest, Sha256};
 use std::sync::Arc;
 
 /**
- * Immutable program snapshot tied to the axis names and order used for compilation.
+ * Immutable program snapshot tied to the controller runtime that compiled it.
  *
  * Install it with [`Controller::download_auto`](crate::Controller::download_auto)
  * or [`Controller::download_mdi`](crate::Controller::download_mdi).
  */
 pub struct Prepared {
     pub(crate) program: Arc<Program>,
-    axes: Arc<Vec<String>>,
+    runtime: Arc<Runtime>,
     pub(crate) source: String,
     pub(crate) hash: String,
 }
 
 impl Prepared {
     /**
-     * Compile source for the ordered axes and record its SHA-256 for publication.
+     * Compile source against the runtime and record its SHA-256 for publication.
      */
-    pub(crate) fn compile(axes: Arc<Vec<String>>, source: String) -> Result<Self, Diagnostic> {
-        let program = Arc::new(boundless_runtime::compile(&axes, &source)?);
+    pub(crate) fn compile(runtime: Arc<Runtime>, source: String) -> Result<Self, Diagnostic> {
+        let program = Arc::new(runtime.compile(&source)?);
         let hash = Sha256::digest(source.as_bytes())
             .iter()
             .map(|byte| format!("{byte:02x}"))
@@ -32,7 +32,7 @@ impl Prepared {
             program,
             source,
             hash,
-            axes,
+            runtime,
         })
     }
 
@@ -40,13 +40,13 @@ impl Prepared {
      * Number of compact coordinates emitted by the linked program.
      */
     pub(crate) fn axis_count(&self) -> usize {
-        self.axes.len()
+        self.runtime.axis_names().len()
     }
 
     /**
-     * Check both the names and the order used to link coordinate addresses.
+     * Admit only snapshots compiled by this exact controller runtime.
      */
-    pub(crate) fn matches_axes(&self, axes: &[String]) -> bool {
-        self.axes.as_slice() == axes
+    pub(crate) fn matches_runtime(&self, runtime: &Arc<Runtime>) -> bool {
+        Arc::ptr_eq(&self.runtime, runtime)
     }
 }

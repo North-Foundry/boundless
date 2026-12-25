@@ -1,17 +1,20 @@
 //! Initialize the CNC, start its workers and verify scheduling before returning.
 
-use super::{Controller, MotionConfig, Shutdown};
+use super::{Controller, MotionConfig, Shutdown, builder::DialectFactory};
 use crate::{
-    AxisOwnership, Bus, Composite, Configuration, CycleScheduler, CycleTiming, Error,
+    Axis, AxisOwnership, Bus, Composite, Configuration, CycleScheduler, CycleTiming, Error,
     ShutdownError,
     actor::{Actions, Actor},
     cycle::{self, Action, MotionExecution, Sample, reactive::Reactive},
     publication::Publication,
     ramp::ramp_width,
 };
+use boundless_runtime::Runtime;
+use boundless_sdk::{MotionOperation, gcode::Address};
 use boundless_state::Registry;
 use crossbeam_channel::{Sender, bounded};
 use std::{
+    collections::HashSet,
     sync::{Arc, Mutex},
     thread,
     time::Duration,
@@ -28,6 +31,7 @@ impl Controller {
         observe: impl FnMut(CycleTiming) + Send + 'static,
         motion: MotionConfig<'_>,
         process_velocity: Option<usize>,
+        dialect: Option<DialectFactory>,
     ) -> Result<Self, Error> {
         let bus = cycle::Owner(bus);
         let count = configuration.axes.len();
@@ -55,6 +59,15 @@ impl Controller {
         ) {
             ramp_width(limits)?;
         }
+        // Validate every named machine axis even when no G-code is used,
+        // including axes held outside a partial planned group.
+        let mut addresses = HashSet::with_capacity(count);
+        for axis in &configuration.axes {
+            let address = Address::new(&axis.id).map_err(|_| Error::Configuration)?;
+            if !addresses.insert(address) {
+                return Err(Error::Configuration);
+            }
+        }
         let single = |axis| AxisOwnership::new(count, &[axis]).map_err(|_| Error::Configuration);
         match motion {
             MotionConfig::Planned { axes } => {
@@ -62,6 +75,7 @@ impl Controller {
                 if ownership.axis_count() != count {
                     return Err(Error::Configuration);
                 }
+                let runtime = configure_runtime(dialect, &configuration.axes, ownership)?;
                 let (retire, retired) = bounded(1);
                 Self::launch::<OBSERVE_TIMING, _>(
                     configuration,
@@ -75,6 +89,7 @@ impl Controller {
                         ))
                     },
                     |tx| Actions::Planned { tx, retired },
+                    Some(runtime),
                 )
             }
             MotionConfig::Reactive { axis } => {
@@ -90,12 +105,21 @@ impl Controller {
                         Ok((reactive, mailbox))
                     },
                     Actions::Reactive,
+                    None,
                 )
             }
             MotionConfig::Operations {
                 operations,
                 compatible,
             } => {
+                let runtime = if operations
+                    .iter()
+                    .any(|operation| matches!(operation, MotionOperation::Planned(_)))
+                {
+                    Some(configure_runtime(dialect, &configuration.axes, full)?)
+                } else {
+                    None
+                };
                 let (publisher, reader) = cycle::reactive::observation::mixed(&operations)?;
                 let axes = configuration.axes.clone();
                 Self::launch::<OBSERVE_TIMING, _>(
@@ -105,11 +129,18 @@ impl Controller {
                     observe,
                     |sample| {
                         let execution = cycle::operations::Operations::prepare(
-                            operations, compatible, &axes, limits, sample, publisher,
+                            operations,
+                            compatible,
+                            &axes,
+                            limits,
+                            sample,
+                            publisher,
+                            runtime.as_deref(),
                         )?;
                         Ok((execution, None))
                     },
                     |tx| Actions::Traversals { tx, reader },
+                    None,
                 )
             }
             MotionConfig::Traversals {
@@ -138,6 +169,7 @@ impl Controller {
                         Ok((execution, None))
                     },
                     |tx| Actions::Traversals { tx, reader },
+                    None,
                 )
             }
             MotionConfig::Composite {
@@ -151,6 +183,7 @@ impl Controller {
                 if !mechanically_independent(planned, reactive) {
                     return Err(Error::Configuration);
                 }
+                let runtime = configure_runtime(dialect, &configuration.axes, planned)?;
                 let (retire, retired) = bounded(1);
                 Self::launch::<OBSERVE_TIMING, _>(
                     configuration,
@@ -173,6 +206,7 @@ impl Controller {
                         planned,
                         retired,
                     },
+                    Some(runtime),
                 )
             }
         }
@@ -186,6 +220,7 @@ impl Controller {
         observe: impl FnMut(CycleTiming) + Send + 'static,
         build: impl FnOnce(&Sample) -> Result<(E, Option<Arc<crate::velocity_stream::Mailbox>>), Error>,
         channel: impl FnOnce(Sender<Action<E::Start>>) -> Actions,
+        runtime: Option<Arc<Runtime>>,
     ) -> Result<Self, Error>
     where
         E::Start: Send + 'static,
@@ -193,7 +228,6 @@ impl Controller {
         let Configuration { id, axes, limits } = configuration;
         let count = axes.len();
         let names = axes.iter().map(|axis| axis.id.clone()).collect::<Vec<_>>();
-        boundless_runtime::compile(&names, "G90").map_err(|_| Error::Configuration)?;
         let sample = bus.initialize(&axes, limits.cycle)?;
         let (execution, velocity) = build(&sample)?;
         let ownership = execution
@@ -208,14 +242,6 @@ impl Controller {
         };
         let registry = Registry::new();
         let publication = Publication::new(&registry, id, &names)?;
-        let planned_axes = if ownership.indices().count() == count {
-            names
-        } else {
-            ownership
-                .indices()
-                .map(|axis| names[axis].clone())
-                .collect()
-        };
         let (reports, receive_reports) = bounded(cycle::REPORT_CAPACITY);
         let (sender, requests) = bounded(16);
         let (lifetime, actor_exit) = bounded(0);
@@ -223,8 +249,6 @@ impl Controller {
             Actions::Traversals { reader, .. } => Some(reader.snapshot.clone()),
             _ => None,
         };
-        let program_execution =
-            matches!(actions, Actions::Planned { .. } | Actions::Composite { .. });
         let actor = Actor::new(actions, limits, ownership, sample);
         publication.publish(&actor, true)?;
         let actor_publication = publication.clone();
@@ -275,13 +299,12 @@ impl Controller {
         };
         let controller = Self {
             registry,
-            planned_axes: Arc::new(planned_axes),
+            runtime,
             sender,
             actor_exit,
             shutdown: Arc::new(Mutex::new(Shutdown::Running { actor, motion })),
             publication,
             scheduling,
-            program_execution,
             traversals,
             velocity,
         };
@@ -291,4 +314,24 @@ impl Controller {
         }
         Ok(controller)
     }
+}
+
+/**
+ * Link the application dialect to the exact ordered planned axes before launch.
+ */
+fn configure_runtime(
+    dialect: Option<DialectFactory>,
+    axes: &[Axis],
+    ownership: AxisOwnership,
+) -> Result<Arc<Runtime>, Error> {
+    let factory = dialect.ok_or(Error::Configuration)?;
+    let names: Vec<_> = ownership
+        .indices()
+        .map(|index| axes[index].id.clone())
+        .collect();
+    let runtime = factory(&names)?;
+    if runtime.axis_names() != names {
+        return Err(Error::Configuration);
+    }
+    Ok(Arc::new(runtime))
 }

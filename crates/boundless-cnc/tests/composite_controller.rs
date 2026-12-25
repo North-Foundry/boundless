@@ -143,7 +143,7 @@ impl Machine {
         let (permit, permits) = mpsc::channel();
         let (send, exchanges) = mpsc::channel();
         let free = Arc::new(AtomicBool::new(false));
-        let cnc = Controller::new_composite_with_scheduler_and_cycle_timing(
+        let cnc = Controller::builder(
             configuration(),
             RecordingBus {
                 inner: VirtualBus::default(),
@@ -151,15 +151,19 @@ impl Machine {
                 remaining: [0; 5],
                 moving: [false; 5],
             },
-            planned(),
-            2,
-            |a, b| a == planned() && b == AxisOwnership::new(5, &[2]).unwrap(),
-            Scheduler {
-                permits,
-                free: Arc::clone(&free),
-            },
-            |_| {},
+            boundless_cnc::MotionConfig::composite(planned(), 2, |a, b| {
+                a == planned() && b == AxisOwnership::new(5, &[2]).unwrap()
+            }),
         )
+        .dialect(|names| {
+            boundless_runtime::Runtime::new(names, boundless_standard::dialects::standard)
+        })
+        .scheduler(Scheduler {
+            permits,
+            free: Arc::clone(&free),
+        })
+        .cycle_timing(|_| {})
+        .build()
         .unwrap();
         Self {
             cnc,

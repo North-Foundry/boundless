@@ -31,8 +31,21 @@ fn fixture(operations: Vec<MotionOperation>) -> (Operations, Sample, observation
         jerk: 10000.,
         cycle: PERIOD,
     };
-    let mut run =
-        Operations::prepare(operations, |_| true, &axes, limits, &sample, publisher).unwrap();
+    let runtime = Runtime::new(
+        &["Y".into(), "X".into()],
+        boundless_standard::dialects::standard,
+    )
+    .unwrap();
+    let mut run = Operations::prepare(
+        operations,
+        |_| true,
+        &axes,
+        limits,
+        &sample,
+        publisher,
+        Some(&runtime),
+    )
+    .unwrap();
     run.apply(Action::Start(()), &sample);
     (run, sample, reader)
 }

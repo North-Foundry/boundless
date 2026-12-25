@@ -160,13 +160,14 @@ fn configuration() -> Configuration {
 }
 
 fn controller(axis: usize, trace: &Trace, lag: usize) -> Controller {
-    Controller::new_reactive_with_scheduler_and_cycle_timing(
+    Controller::builder(
         configuration(),
         SimBus::new(trace.clone(), lag),
-        axis,
-        Scheduler,
-        |_| {},
+        boundless_cnc::MotionConfig::Reactive { axis },
     )
+    .scheduler(Scheduler)
+    .cycle_timing(|_| {})
+    .build()
     .unwrap()
 }
 
@@ -322,13 +323,14 @@ fn scheduler_preparation_failure_shuts_down_bus() {
 
     let trace = Trace::default();
     assert!(matches!(
-        Controller::new_reactive_with_scheduler_and_cycle_timing(
+        Controller::builder(
             configuration(),
             SimBus::new(trace.clone(), 0),
-            0,
-            FailingScheduler,
-            |_| {},
-        ),
+            boundless_cnc::MotionConfig::Reactive { axis: 0 }
+        )
+        .scheduler(FailingScheduler)
+        .cycle_timing(|_| {})
+        .build(),
         Err(Error::Scheduling(SchedulingError::Backend(
             "prepare failed"
         )))
@@ -342,7 +344,12 @@ fn scheduler_preparation_failure_shuts_down_bus() {
 fn invalid_axis_and_limits_are_rejected() {
     for axis in [2, usize::MAX] {
         assert!(matches!(
-            Controller::new_reactive(configuration(), SimBus::new(Trace::default(), 0), axis),
+            Controller::builder(
+                configuration(),
+                SimBus::new(Trace::default(), 0),
+                boundless_cnc::MotionConfig::Reactive { axis }
+            )
+            .build(),
             Err(Error::Configuration)
         ));
     }
@@ -355,7 +362,12 @@ fn invalid_axis_and_limits_are_rejected() {
                 _ => config.limits.jerk = value,
             }
             assert!(matches!(
-                Controller::new_reactive(config, SimBus::new(Trace::default(), 0), 0),
+                Controller::builder(
+                    config,
+                    SimBus::new(Trace::default(), 0),
+                    boundless_cnc::MotionConfig::Reactive { axis: 0 }
+                )
+                .build(),
                 Err(Error::Configuration)
             ));
         }
@@ -363,7 +375,12 @@ fn invalid_axis_and_limits_are_rejected() {
     let mut config = configuration();
     config.limits.cycle = Duration::ZERO;
     assert!(matches!(
-        Controller::new_reactive(config, SimBus::new(Trace::default(), 0), 0),
+        Controller::builder(
+            config,
+            SimBus::new(Trace::default(), 0),
+            boundless_cnc::MotionConfig::Reactive { axis: 0 }
+        )
+        .build(),
         Err(Error::Configuration)
     ));
 }

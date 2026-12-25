@@ -4,6 +4,7 @@ use super::Controller;
 use crate::{
     AxisOwnership, Bus, Configuration, CycleScheduler, CycleTiming, Error, PortableScheduler,
 };
+use boundless_runtime::{Runtime, SetupError};
 use boundless_sdk::{AxisKinematicLimits, TraversalSequence};
 
 /**
@@ -13,12 +14,12 @@ use boundless_sdk::{AxisKinematicLimits, TraversalSequence};
  */
 #[non_exhaustive]
 pub enum MotionConfig<'a> {
-    /// Execute an AUTO or MDI program on the selected axes.
+    /// Execute an AUTO or MDI program on the selected independent linear axes.
     Planned {
         /// Use `None` for the whole machine or specify independent slots.
         axes: Option<AxisOwnership>,
     },
-    /// Control velocity on one axis and hold the other references.
+    /// Control velocity on one independently driven linear axis and hold the other references.
     Reactive {
         /// Zero-based machine index.
         axis: usize,
@@ -167,7 +168,11 @@ pub struct ControllerBuilder<'a, B, S = PortableScheduler, O = fn(CycleTiming)> 
     scheduler: S,
     observe: Option<O>,
     process_velocity: Option<usize>,
+    dialect: Option<DialectFactory>,
 }
+
+/** Setup-only construction of the runtime for an ordered set of axes. */
+pub(super) type DialectFactory = Box<dyn FnOnce(&[String]) -> Result<Runtime, SetupError>>;
 
 impl Controller {
     /**
@@ -202,11 +207,29 @@ impl Controller {
             scheduler: PortableScheduler,
             observe: None,
             process_velocity: None,
+            dialect: None,
         }
     }
 }
 
 impl<'a, B, S, O> ControllerBuilder<'a, B, S, O> {
+    /**
+     * Select the runtime and instruction dialect for planned programs.
+     * When planned motion is configured, the factory is called once at setup
+     * with the planned axis names in
+     * machine order. A runtime with a different axis list is rejected.
+     * Required for planned and composite motion and mixed programs containing
+     * planned operations. Reactive and traversal-only motion can omit it.
+     * The factory is unused in modes that never compile G-code.
+     */
+    pub fn dialect(
+        mut self,
+        factory: impl FnOnce(&[String]) -> Result<Runtime, SetupError> + 'static,
+    ) -> Self {
+        self.dialect = Some(Box::new(factory));
+        self
+    }
+
     /**
      * Give one zero-based numerical process channel exclusive authority
      * over the reactive velocity in signed mm/s. Requires reactive or
@@ -231,6 +254,7 @@ impl<'a, B, S, O> ControllerBuilder<'a, B, S, O> {
             bus: self.bus,
             motion: self.motion,
             process_velocity: self.process_velocity,
+            dialect: self.dialect,
             scheduler,
             observe: self.observe,
         }
@@ -248,6 +272,7 @@ impl<'a, B, S, O> ControllerBuilder<'a, B, S, O> {
             bus: self.bus,
             motion: self.motion,
             process_velocity: self.process_velocity,
+            dialect: self.dialect,
             scheduler: self.scheduler,
             observe: Some(observe),
         }
@@ -263,7 +288,9 @@ impl<B: Bus, S: CycleScheduler, O: FnMut(CycleTiming) + Send + 'static>
      * # Errors
      *
      * Returns [`Error::Configuration`] for invalid ownership, coupling or
-     * machine settings, and propagates bus, scheduling and startup failures.
+     * machine settings or a missing required dialect. The machine starts from
+     * stationary, enabled drive feedback. Propagates dialect, bus,
+     * scheduling and startup failures.
      */
     pub fn build(self) -> Result<Controller, Error> {
         let Self {
@@ -273,6 +300,7 @@ impl<B: Bus, S: CycleScheduler, O: FnMut(CycleTiming) + Send + 'static>
             scheduler,
             observe,
             process_velocity,
+            dialect,
         } = self;
         match observe {
             Some(observer) => Controller::initialize::<true>(
@@ -282,6 +310,7 @@ impl<B: Bus, S: CycleScheduler, O: FnMut(CycleTiming) + Send + 'static>
                 observer,
                 motion,
                 process_velocity,
+                dialect,
             ),
             None => Controller::initialize::<false>(
                 configuration,
@@ -290,6 +319,7 @@ impl<B: Bus, S: CycleScheduler, O: FnMut(CycleTiming) + Send + 'static>
                 |_| {},
                 motion,
                 process_velocity,
+                dialect,
             ),
         }
     }

@@ -9,6 +9,7 @@ use crate::{
     Axis, AxisOwnership, AxisOwnershipError, CycleContext, Error, Execution, Limits, MotionOutput,
     MotionSource, Setpoint, machine::MAX_AXES,
 };
+use boundless_runtime::Runtime;
 use boundless_sdk::{MotionOperation, OperationKind};
 use source::Source;
 use std::time::Duration;
@@ -66,6 +67,7 @@ impl Operations {
         limits: Limits,
         sample: &Sample,
         publisher: Publisher,
+        runtime: Option<&Runtime>,
     ) -> Result<Self, Error> {
         let count = axes.len();
         AxisOwnership::all(count).map_err(|_| Error::Configuration)?;
@@ -74,7 +76,7 @@ impl Operations {
         let mut claimed = [false; MAX_AXES];
         for operation in operations {
             let origin = reference.command;
-            let source = Source::bind(operation, axes, limits, &mut reference)?;
+            let source = Source::bind(operation, axes, limits, &mut reference, runtime)?;
             let slots = source
                 .axis_ownership(count)
                 .map_err(|_| Error::Configuration)?;

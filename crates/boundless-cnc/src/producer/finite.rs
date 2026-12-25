@@ -2,10 +2,11 @@
 
 use super::{Positions, Stream};
 use crate::{
-    Axis, AxisOwnership, Error, Limits, Prepared,
+    Axis, AxisOwnership, Error, Limits,
     cycle::Sample,
     ramp::{Ramp, ramp_width},
 };
+use boundless_runtime::Runtime;
 use crossbeam_channel::bounded;
 use std::sync::Arc;
 
@@ -24,10 +25,18 @@ impl Stream {
         axes: &[Axis],
         limits: Limits,
         sample: &mut Sample,
+        runtime: &Runtime,
     ) -> Result<Stream, Error> {
         let ownership = AxisOwnership::all(axes.len()).map_err(|_| Error::Configuration)?;
-        let names = Arc::new(axes.iter().map(|axis| axis.id.clone()).collect());
-        let program = Prepared::compile(names, source).map_err(|_| Error::Configuration)?;
+        if !runtime
+            .axis_names()
+            .iter()
+            .map(String::as_str)
+            .eq(axes.iter().map(|axis| axis.id.as_str()))
+        {
+            return Err(Error::Configuration);
+        }
+        let program = Arc::new(runtime.compile(&source).map_err(|_| Error::Configuration)?);
         let width = ramp_width(limits)?;
         let initial: Vec<_> = sample.command[..axes.len()]
             .iter()
@@ -44,7 +53,7 @@ impl Stream {
         let mut points = Vec::<Positions>::new();
         let mut failed = false;
         let mut moved = false;
-        let result = boundless_runtime::run(program.program, &initial, limits, |positions| {
+        let result = boundless_runtime::run(program, &initial, limits, |positions| {
             if positions.len() != axes.len()
                 || positions.iter().any(|p| !p.is_finite())
                 || points.len() == MAX_SAMPLES
@@ -114,8 +123,15 @@ mod tests {
         let mut sample = Sample::default();
         sample.command[0].position = 3.;
         sample.feedback[0].position = 2.;
-        let stream =
-            Stream::planned("G90 G01 X4 F600".into(), &axes, limits(), &mut sample).unwrap();
+        let runtime = Runtime::new(&["X".into()], boundless_standard::dialects::standard).unwrap();
+        let stream = Stream::planned(
+            "G90 G01 X4 F600".into(),
+            &axes,
+            limits(),
+            &mut sample,
+            &runtime,
+        )
+        .unwrap();
         assert_eq!(stream.terminal.try_recv(), Ok(Ok(())));
         let last = stream.points.try_iter().last().unwrap();
         assert_eq!(last[0], 4.);
@@ -137,7 +153,8 @@ mod tests {
         let mut sample = Sample::default();
         sample.command[0].position = 3.;
         sample.feedback[0].position = 3.;
-        assert!(Stream::planned("G90".into(), &axes, limits(), &mut sample).is_err());
+        let runtime = Runtime::new(&["X".into()], boundless_standard::dialects::standard).unwrap();
+        assert!(Stream::planned("G90".into(), &axes, limits(), &mut sample, &runtime).is_err());
         assert_eq!(sample.command[0].position, 3.);
         assert_eq!(sample.feedback[0].position, 3.);
     }

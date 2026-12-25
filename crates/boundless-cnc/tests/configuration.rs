@@ -98,7 +98,16 @@ fn invalid_configurations_are_rejected() {
     ];
     for configuration in invalid {
         assert!(matches!(
-            Controller::new(configuration, VirtualBus::default()),
+            Controller::builder(
+                configuration,
+                VirtualBus::default(),
+                boundless_cnc::MotionConfig::default()
+            )
+            .dialect(|names| boundless_runtime::Runtime::new(
+                names,
+                boundless_standard::dialects::standard
+            ))
+            .build(),
             Err(Error::Configuration)
         ));
     }
@@ -149,12 +158,15 @@ impl Bus for FailingBus {
 #[test]
 fn initialization_failure_releases_the_bus() {
     let shutdowns = Arc::new(AtomicUsize::new(0));
-    let result = Controller::new(
+    let result = Controller::builder(
         configuration(&["X", "U"]),
         FailingBus {
             shutdowns: Arc::clone(&shutdowns),
         },
-    );
+        boundless_cnc::MotionConfig::default(),
+    )
+    .dialect(|names| boundless_runtime::Runtime::new(names, boundless_standard::dialects::standard))
+    .build();
     assert!(matches!(
         result,
         Err(Error::Drive(DriveFault::Configuration))
@@ -214,25 +226,62 @@ impl Bus for MovingBus {
 #[test]
 fn moving_initial_feedback_is_rejected_and_releases_the_bus() {
     let shutdowns = Arc::new(AtomicUsize::new(0));
-    let result = Controller::new(
+    let result = Controller::builder(
         configuration(&["X", "U"]),
         MovingBus {
             shutdowns: Arc::clone(&shutdowns),
         },
-    );
+        boundless_cnc::MotionConfig::default(),
+    )
+    .dialect(|names| boundless_runtime::Runtime::new(names, boundless_standard::dialects::standard))
+    .build();
     assert!(matches!(result, Err(Error::Configuration)));
     assert_eq!(shutdowns.load(Ordering::SeqCst), 1);
 }
 
 /**
- * Reject snapshots compiled for different axis names or order.
+ * Reject snapshots compiled by a different controller even with the same axes.
  */
 #[test]
 fn prepared_snapshot_must_match_machine_axes() {
     let source = "G90 G01 X5 F600".to_string();
-    let first = Controller::new(configuration(&["X", "U"]), VirtualBus::default()).unwrap();
-    let reordered = Controller::new(configuration(&["U", "X"]), VirtualBus::default()).unwrap();
-    let renamed = Controller::new(configuration(&["X", "Y"]), VirtualBus::default()).unwrap();
+    let first = Controller::builder(
+        configuration(&["X", "U"]),
+        VirtualBus::default(),
+        boundless_cnc::MotionConfig::default(),
+    )
+    .dialect(|names| boundless_runtime::Runtime::new(names, boundless_standard::dialects::standard))
+    .build()
+    .unwrap();
+    let reordered = Controller::builder(
+        configuration(&["U", "X"]),
+        VirtualBus::default(),
+        boundless_cnc::MotionConfig::default(),
+    )
+    .dialect(|names| boundless_runtime::Runtime::new(names, boundless_standard::dialects::standard))
+    .build()
+    .unwrap();
+    let renamed = Controller::builder(
+        configuration(&["X", "Y"]),
+        VirtualBus::default(),
+        boundless_cnc::MotionConfig::default(),
+    )
+    .dialect(|names| boundless_runtime::Runtime::new(names, boundless_standard::dialects::standard))
+    .build()
+    .unwrap();
+
+    let same_axes = Controller::builder(
+        configuration(&["X", "U"]),
+        VirtualBus::default(),
+        boundless_cnc::MotionConfig::default(),
+    )
+    .dialect(|names| boundless_runtime::Runtime::new(names, boundless_standard::dialects::standard))
+    .build()
+    .unwrap();
+    assert!(matches!(
+        same_axes.download_mdi(first.compile(source.clone()).unwrap()),
+        Err(Error::Configuration)
+    ));
 
     let compiled = first.compile(source.clone()).unwrap();
     assert!(matches!(
@@ -248,6 +297,7 @@ fn prepared_snapshot_must_match_machine_axes() {
     first.shutdown();
     reordered.shutdown();
     renamed.shutdown();
+    same_axes.shutdown();
 }
 
 /**
@@ -255,7 +305,14 @@ fn prepared_snapshot_must_match_machine_axes() {
  */
 #[test]
 fn play_requires_a_loaded_buffer() {
-    let cnc = Controller::new(configuration(&["X", "U"]), VirtualBus::default()).unwrap();
+    let cnc = Controller::builder(
+        configuration(&["X", "U"]),
+        VirtualBus::default(),
+        boundless_cnc::MotionConfig::default(),
+    )
+    .dialect(|names| boundless_runtime::Runtime::new(names, boundless_standard::dialects::standard))
+    .build()
+    .unwrap();
     assert!(matches!(cnc.play(), Err(Error::Inhibited)));
     cnc.mode(Mode::Auto).unwrap();
     assert!(matches!(cnc.play(), Err(Error::Empty)));

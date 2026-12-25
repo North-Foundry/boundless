@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
  * Build a live two-axis machine using a non-XYZ coordinate.
  */
 fn machine(bus: impl Bus) -> Controller {
-    Controller::new(
+    Controller::builder(
         Configuration {
             id: "test".into(),
             axes: ["X", "U"]
@@ -25,7 +25,10 @@ fn machine(bus: impl Bus) -> Controller {
             },
         },
         bus,
+        boundless_cnc::MotionConfig::default(),
     )
+    .dialect(|names| boundless_runtime::Runtime::new(names, boundless_standard::dialects::standard))
+    .build()
     .unwrap()
 }
 

@@ -141,7 +141,7 @@ pub(super) fn machine(inner: VirtualBus, shutdown_gate: Option<ShutdownGate>) ->
         last: [Setpoint::default(); 2],
         shutdown_gate,
     };
-    let cnc = Controller::new(
+    let cnc = Controller::builder(
         Configuration {
             id: "independent-hold-tests".into(),
             axes: ["X", "U"]
@@ -153,7 +153,10 @@ pub(super) fn machine(inner: VirtualBus, shutdown_gate: Option<ShutdownGate>) ->
             limits: limits(),
         },
         bus,
+        boundless_cnc::MotionConfig::default(),
     )
+    .dialect(|names| boundless_runtime::Runtime::new(names, boundless_standard::dialects::standard))
+    .build()
     .unwrap();
     Machine {
         cnc,

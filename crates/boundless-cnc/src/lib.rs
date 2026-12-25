@@ -9,11 +9,11 @@
  * This example prepares and selects an AUTO program on a virtual machine.
  *
  * ```
- * use boundless_cnc::{Axis, Configuration, Controller, Limits, Mode};
+ * use boundless_cnc::{Axis, Configuration, Controller, Limits, Mode, MotionConfig};
  * use boundless_primitives::VirtualBus;
  * use std::time::Duration;
  *
- * let cnc = Controller::new(
+ * let cnc = Controller::builder(
  *     Configuration {
  *         id: "virtual-x".into(),
  *         axes: vec![Axis { id: "X".into(), initial: 0.0 }],
@@ -25,7 +25,9 @@
  *         },
  *     },
  *     VirtualBus::default(),
- * ).unwrap();
+ *     MotionConfig::default(),
+ * ).dialect(|names| boundless_runtime::Runtime::new(names, boundless_standard::dialects::standard))
+ *   .build().unwrap();
  * let program = cnc.compile("G90 G01 X5 F600".into()).unwrap();
  * cnc.download_auto("user/example.bl".into(), program).unwrap();
  * cnc.mode(Mode::Auto).unwrap();

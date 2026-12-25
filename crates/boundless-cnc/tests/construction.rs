@@ -1,4 +1,4 @@
-//! Compare the common construction path with the original controller API.
+//! Validate configuration and scheduling options across controller motion modes.
 
 use boundless_cnc::{
     Axis, AxisOwnership, Configuration, Controller, Error, Limits, Mode, MotionConfig,
@@ -72,48 +72,43 @@ fn complete(cnc: &Controller) {
 /**
  * Execute the same path with full or partial ownership and return feedback.
  */
-fn planned(legacy: bool, partial: bool) -> [f64; 3] {
+fn planned(observe_first: bool, partial: bool) -> [f64; 3] {
     let ownership = AxisOwnership::new(3, &[2, 0]).unwrap();
-    let cnc = if legacy {
-        if partial {
-            Controller::new_with_independent_planned_axes(
-                configuration(),
-                VirtualBus::default(),
-                ownership,
-            )
-        } else {
-            Controller::new(configuration(), VirtualBus::default())
+    let motion = if partial {
+        MotionConfig::Planned {
+            axes: Some(ownership),
         }
     } else {
-        let motion = if partial {
-            MotionConfig::Planned {
-                axes: Some(ownership),
-            }
-        } else {
-            MotionConfig::default()
-        };
-        let ticks = Arc::new(AtomicUsize::new(0));
-        let observed = Arc::clone(&ticks);
-        let builder = Controller::builder(configuration(), VirtualBus::default(), motion);
-        let observe = move |_| {
-            observed.fetch_add(1, Ordering::Relaxed);
-        };
-        let result = if partial {
-            builder
-                .cycle_timing(observe)
-                .scheduler(PortableScheduler)
-                .build()
-        } else {
-            builder
-                .scheduler(PortableScheduler)
-                .cycle_timing(observe)
-                .build()
-        };
-        let cnc = result.unwrap();
-        wait_until(&cnc, || ticks.load(Ordering::Relaxed) > 0);
-        Ok(cnc)
-    }
-    .unwrap();
+        MotionConfig::default()
+    };
+    let ticks = Arc::new(AtomicUsize::new(0));
+    let observed = Arc::clone(&ticks);
+    let expected = if partial {
+        vec!["X", "Y"]
+    } else {
+        vec!["X", "U", "Y"]
+    };
+    let builder =
+        Controller::builder(configuration(), VirtualBus::default(), motion).dialect(move |names| {
+            assert_eq!(names, expected);
+            boundless_runtime::Runtime::new(names, boundless_standard::dialects::standard)
+        });
+    let observe = move |_| {
+        observed.fetch_add(1, Ordering::Relaxed);
+    };
+    let result = if observe_first {
+        builder
+            .cycle_timing(observe)
+            .scheduler(PortableScheduler)
+            .build()
+    } else {
+        builder
+            .scheduler(PortableScheduler)
+            .cycle_timing(observe)
+            .build()
+    };
+    let cnc = result.unwrap();
+    wait_until(&cnc, || ticks.load(Ordering::Relaxed) > 0);
     if partial {
         assert!(cnc.compile("G01 U1 F600".into()).is_err());
     }
@@ -136,7 +131,7 @@ fn planned(legacy: bool, partial: bool) -> [f64; 3] {
  * Check both scheduling option orders and both planned ownership policies.
  */
 #[test]
-fn planned_matches_legacy() {
+fn planned_option_order_and_ownership() {
     for (partial, expected) in [(false, [1., 3., -2.]), (true, [1., 0., -2.])] {
         assert_eq!(planned(false, partial), expected);
         assert_eq!(planned(true, partial), expected);
@@ -146,17 +141,13 @@ fn planned_matches_legacy() {
 /**
  * Run an independent axis and sample tracking and stopped velocities.
  */
-fn reactive(legacy: bool) -> [f64; 2] {
-    let cnc = if legacy {
-        Controller::new_reactive(configuration(), VirtualBus::default(), 1)
-    } else {
-        Controller::builder(
-            configuration(),
-            VirtualBus::default(),
-            MotionConfig::Reactive { axis: 1 },
-        )
-        .build()
-    }
+fn reactive() -> [f64; 2] {
+    let cnc = Controller::builder(
+        configuration(),
+        VirtualBus::default(),
+        MotionConfig::Reactive { axis: 1 },
+    )
+    .build()
     .unwrap();
     assert!(matches!(cnc.mode(Mode::Mdi), Err(Error::Inhibited)));
     cnc.set_velocity(2.).unwrap();
@@ -171,20 +162,19 @@ fn reactive(legacy: bool) -> [f64; 2] {
 }
 
 /**
- * Compare the bounded target and final rest across construction paths.
+ * Reactive motion can execute without a dialect.
  */
 #[test]
-fn reactive_matches_legacy() {
-    let built = reactive(false);
-    let legacy = reactive(true);
-    assert!((built[0] - 2.).abs() < 0.02 && (legacy[0] - 2.).abs() < 0.02);
-    assert_eq!(built[1], legacy[1]);
+fn reactive_without_dialect() {
+    let [moving, stopped] = reactive();
+    assert!((moving - 2.).abs() < 0.02);
+    assert_eq!(stopped, 0.);
 }
 
 /**
  * Replay a relative program and exercise the reactive axis on the second run.
  */
-fn composite(legacy: bool) -> [[f64; 2]; 2] {
+fn composite() -> [[f64; 2]; 2] {
     let ownership = AxisOwnership::new(3, &[2, 0]).unwrap();
     let calls = Cell::new(0);
     let check = |planned, reactive: AxisOwnership| {
@@ -193,16 +183,16 @@ fn composite(legacy: bool) -> [[f64; 2]; 2] {
         assert!(reactive.indices().eq([1]));
         true
     };
-    let cnc = if legacy {
-        Controller::new_composite(configuration(), VirtualBus::default(), ownership, 1, check)
-    } else {
-        Controller::builder(
-            configuration(),
-            VirtualBus::default(),
-            MotionConfig::composite(ownership, 1, check),
-        )
-        .build()
-    }
+    let cnc = Controller::builder(
+        configuration(),
+        VirtualBus::default(),
+        MotionConfig::composite(ownership, 1, check),
+    )
+    .dialect(|names| {
+        assert_eq!(names, ["X", "Y"]);
+        boundless_runtime::Runtime::new(names, boundless_standard::dialects::standard)
+    })
+    .build()
     .unwrap();
     assert_eq!(calls.get(), 1);
     assert!(cnc.compile("G01 U1 F600".into()).is_err());
@@ -235,10 +225,9 @@ fn composite(legacy: bool) -> [[f64; 2]; 2] {
  * Check cumulative planned endpoints and a single mechanical check per controller.
  */
 #[test]
-fn composite_replay_matches_legacy() {
+fn composite_replay() {
     let expected = [[1., -2.], [2., -4.]];
-    assert_eq!(composite(false), expected);
-    assert_eq!(composite(true), expected);
+    assert_eq!(composite(), expected);
 }
 
 /**
@@ -259,7 +248,12 @@ fn rejects_invalid_motion_and_limits() {
         MotionConfig::composite(ownership, 1, |_, _| false),
     ] {
         assert!(matches!(
-            Controller::builder(configuration(), VirtualBus::default(), motion).build(),
+            Controller::builder(configuration(), VirtualBus::default(), motion)
+                .dialect(|names| boundless_runtime::Runtime::new(
+                    names,
+                    boundless_standard::dialects::standard
+                ))
+                .build(),
             Err(Error::Configuration)
         ));
     }
@@ -290,6 +284,10 @@ fn rejects_invalid_motion_and_limits() {
                 VirtualBus::default(),
                 MotionConfig::default(),
             )
+            .dialect(|names| boundless_runtime::Runtime::new(
+                names,
+                boundless_standard::dialects::standard
+            ))
             .build(),
             Err(Error::Configuration)
         ));

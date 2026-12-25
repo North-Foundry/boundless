@@ -19,6 +19,7 @@ sha2 = "0.11"
 [dev-dependencies]
 boundless-benchmark = { path = "../boundless-benchmark" }
 boundless-primitives.workspace = true
+boundless-standard.workspace = true
 serde_json.workspace = true
 
 [[bench]]
