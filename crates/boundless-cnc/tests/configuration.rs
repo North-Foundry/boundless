@@ -1,6 +1,6 @@
 use boundless_cnc::{Axis, Bus, Configuration, Controller, Error, Limits, Mode};
 use boundless_hal::{DriveFault, DriveState, Feedback, Setpoint};
-use boundless_standard::VirtualBus;
+use boundless_primitives::VirtualBus;
 use std::{
     sync::{
         Arc,

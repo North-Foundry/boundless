@@ -4,8 +4,8 @@ use std::fmt::{Debug, Formatter};
 
 use boundless_compiler::{CompileError, CompiledProgram, Invocation, compile_with_validation};
 use boundless_gcode::{Block, Dialect, Parser, ResolveErrorKind};
+use boundless_primitives::gcode::{ProgrammableCoordinates, standard_dialect};
 use boundless_sdk::AxisSpace;
-use boundless_standard::gcode::{ProgrammableCoordinates, standard_dialect};
 use boundless_vm::{HostRegistry, LinkedHost};
 
 use crate::{

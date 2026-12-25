@@ -1,6 +1,6 @@
 use boundless_cnc::{Axis, Bus, Configuration, Controller, Error, Limits, Mode, ShutdownError};
 use boundless_hal::{DriveFault, Feedback, Setpoint};
-use boundless_standard::VirtualBus;
+use boundless_primitives::VirtualBus;
 use serde_json::Value;
 use std::time::{Duration, Instant};
 

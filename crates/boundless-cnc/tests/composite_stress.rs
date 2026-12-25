@@ -8,7 +8,7 @@ use boundless_cnc::{
     Feedback, Limits, Mode, MotionConfig, ProcessInputs, SchedulingError, SchedulingStatus,
     Setpoint, StartInputs,
 };
-use boundless_standard::VirtualBus;
+use boundless_primitives::VirtualBus;
 use std::{
     sync::{
         Arc,

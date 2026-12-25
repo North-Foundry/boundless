@@ -6,6 +6,7 @@ edition.workspace = true
 authors.workspace = true
 
 [dependencies]
+boundless-primitives.workspace = true
 boundless-gcode.workspace = true
 boundless-kinematics.workspace = true
 boundless-sdk.workspace = true

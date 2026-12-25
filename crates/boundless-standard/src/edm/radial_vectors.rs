@@ -1,8 +1,6 @@
 //! Prepare independent lines from one origin to an ordered ring of targets.
 
-use super::{circular_arc::rotate, circular_path::is_linear_millimeter_space};
-use crate::{LinearPath, Position};
-use boundless_math::Scalar;
+use boundless_sdk::{CircularArc, LinearPath, Path, Position, Scalar};
 use std::{collections::HashSet, f64::consts::TAU};
 use thiserror::Error;
 
@@ -63,8 +61,7 @@ pub fn generate_radial_vectors(
     {
         return Err(InvalidParameters);
     }
-    if !is_linear_millimeter_space(origin)
-        || x == y
+    if x == y
         || x >= start.len()
         || y >= start.len()
         || match config.axial_axis {
@@ -74,6 +71,15 @@ pub fn generate_radial_vectors(
     {
         return Err(InvalidAxes);
     }
+    // A unit circle reuses the SDK's plane, unit and phase validation.
+    // Its samples are directions only. Output consists entirely of lines.
+    let center = origin
+        .axis_space()
+        .position(vec![0.; start.len()])
+        .map_err(|_| InvalidAxes)?;
+    let circle =
+        CircularArc::new(center, config.plane, 1., config.phase, TAU).map_err(|_| InvalidAxes)?;
+    let mut direction = vec![0.; start.len()];
     let mut template = start.to_vec();
     if let Some(axis) = config.axial_axis
         && config.axial_offset != 0.
@@ -96,19 +102,15 @@ pub fn generate_radial_vectors(
     let mut seen = HashSet::new();
     seen.try_reserve(count).map_err(|_| Capacity)?;
 
-    // Rotate a fixed basis so even a huge finite phase retains the index step.
-    let initial = if config.phase.abs() <= TAU {
-        rotate([1., 0.], [0.; 2], config.phase, 1.).0
-    } else {
-        let (sin, cos) = config.phase.sin_cos();
-        [cos, sin]
-    };
     for i in 0..count {
         let index = match config.direction {
             RadialDirection::Clockwise if i != 0 => count - i,
             _ => i,
         };
-        let [cos, sin] = rotate(initial, [0.; 2], TAU, index as Scalar / count as Scalar).0;
+        circle
+            .sample(index as Scalar / count as Scalar, &mut direction)
+            .map_err(|_| Unrepresentable)?;
+        let [cos, sin] = [direction[x], direction[y]];
         let mut end = template.clone();
         end[x] = config.radius.mul_add(cos, start[x]);
         end[y] = config.radius.mul_add(sin, start[y]);

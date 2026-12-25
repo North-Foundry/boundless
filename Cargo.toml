@@ -14,6 +14,7 @@ members = [
     "crates/boundless-gcode",
     "crates/boundless-compiler",
     "crates/boundless-runtime",
+    "crates/boundless-primitives",
     "crates/boundless-standard",
     "crates/boundless-sim",
     "crates/boundless-sdk",
@@ -36,6 +37,7 @@ boundless-vm = { path = "crates/boundless-vm" }
 boundless-gcode = { path = "crates/boundless-gcode" }
 boundless-compiler = { path = "crates/boundless-compiler" }
 boundless-runtime = { path = "crates/boundless-runtime" }
+boundless-primitives = { path = "crates/boundless-primitives" }
 boundless-standard = { path = "crates/boundless-standard" }
 boundless-math = { path = "crates/boundless-math" }
 boundless-kinematics = { path = "crates/boundless-kinematics" }

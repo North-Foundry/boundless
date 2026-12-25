@@ -25,7 +25,7 @@
 //!
 //! ```
 //! use boundless_gcode::{Interpreter, Parser};
-//! use boundless_standard::gcode::{
+//! use boundless_primitives::gcode::{
 //!     standard_dialect, ProgrammableCoordinates, ProgrammedMotion,
 //! };
 //! use boundless_sdk::prelude::*;
@@ -44,7 +44,7 @@
 //! machine supports, optionally alongside proprietary handlers:
 //!
 //! ```
-//! use boundless_standard::gcode::{
+//! use boundless_primitives::gcode::{
 //!     standard_dialect, ProgrammableCoordinates, ProgrammedMotion,
 //! };
 //! use boundless_sdk::prelude::*;

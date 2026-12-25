@@ -4,7 +4,7 @@ use boundless_cnc::{
     Axis, AxisOwnership, Configuration, Controller, Error, Limits, Mode, MotionConfig,
     PortableScheduler,
 };
-use boundless_standard::VirtualBus;
+use boundless_primitives::VirtualBus;
 use std::{
     cell::Cell,
     sync::{

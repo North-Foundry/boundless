@@ -1,10 +1,10 @@
 use std::{sync::Arc, time::Duration};
 
+use boundless_primitives::{AdaptiveWindow, ForwardBackwardLookAhead, SCurveMotionLaw};
 use boundless_sdk::{
     AxisKinematicLimit, AxisKinematicLimits, ExecutionCapacities, MotionExecutor, MotionPlanner,
     PreparedOutcome, StreamingConfig, StreamingPlanner,
 };
-use boundless_standard::{AdaptiveWindow, ForwardBackwardLookAhead, SCurveMotionLaw};
 use boundless_vm::{LinkedVirtualMachine, StopReason, VmConfig};
 
 use crate::{Program, RuntimeError, context::Context};

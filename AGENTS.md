@@ -18,6 +18,7 @@ This is the single project instruction entry point. Read the applicable document
 - [streaming.md](.agents/docs/streaming.md) — bounded affine windows, incremental selection, certification, and publication.
 - [execution.md](.agents/docs/execution.md) — executor lifecycle, states, time accounting, and snapshots.
 - [prepared-execution.md](.agents/docs/prepared-execution.md) — prepared workspace, capacities, borrowed observations, event continuation, and verified allocation boundaries.
+- [strategy-interfaces.md](.agents/docs/strategy-interfaces.md) — external geometry strategies and the proposed CNC traversal boundary.
 - [primitives.md](.agents/docs/primitives.md) — execution contracts, lifecycle, and standard primitive crate boundary.
 - [cursors.md](.agents/docs/cursors.md) — reusable bidirectional path cursors and distance advancement.
 - [trajectories.md](.agents/docs/trajectories.md) — connected segments, trajectory construction, and traversal.

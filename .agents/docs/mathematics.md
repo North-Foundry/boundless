@@ -138,7 +138,10 @@ several different scalar distances. Neither is sufficient to confirm a stop.
 The published distance at an accepted bound may round upward. Compare it
 with the trigger when a programmed retreat requires a distinct position.
 
-## Radial line targets
+## Standard EDM radial line targets
+
+`boundless_standard::edm` samples a public SDK unit `CircularArc` at zero
+center to obtain directions before applying scale and translation.
 
 For ordered axes (u, v), index i in [0, N) has angle phase ± 2πi/N radians.
 Positive rotation goes from u towards v. Add r times the cosine and sine

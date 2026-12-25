@@ -57,9 +57,9 @@ version = "0.1.0"
 dependencies = [
  "boundless-benchmark",
  "boundless-hal",
+ "boundless-primitives",
  "boundless-runtime",
  "boundless-scheduling",
- "boundless-standard",
  "boundless-state",
  "crossbeam-channel",
  "serde",
@@ -118,6 +118,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "boundless-primitives"
+version = "0.1.0"
+dependencies = [
+ "boundless-gcode",
+ "boundless-sdk",
+ "thiserror",
+]
+
+[[package]]
 name = "boundless-protocol"
 version = "0.1.0"
 dependencies = [
@@ -133,8 +142,8 @@ dependencies = [
  "boundless-bytecode",
  "boundless-compiler",
  "boundless-gcode",
+ "boundless-primitives",
  "boundless-sdk",
- "boundless-standard",
  "boundless-vm",
  "thiserror",
 ]
@@ -175,6 +184,7 @@ version = "0.1.0"
 dependencies = [
  "boundless-gcode",
  "boundless-kinematics",
+ "boundless-primitives",
  "boundless-sdk",
  "thiserror",
 ]

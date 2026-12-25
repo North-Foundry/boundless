@@ -4,7 +4,7 @@ use boundless_cnc::{
     Axis, Bus, Configuration, Controller, CycleScheduler, DriveFault, DriveState, Error, Feedback,
     Limits, SchedulingError, SchedulingStatus, Setpoint, ShutdownError,
 };
-use boundless_standard::VirtualBus;
+use boundless_primitives::VirtualBus;
 use std::{
     sync::{
         Arc, Mutex,

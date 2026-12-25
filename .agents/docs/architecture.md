@@ -10,10 +10,20 @@
 | `boundless-kinematics` | Generic mechanical links, joints, frames, actuators, transmissions, constraints, graph compilation, forward evaluation, tasks, numerical Jacobians, and bounded inverse solving with configurable mathematical solvers. Independent of the motion kernel. | `boundless-math` |
 | `boundless-core` | Axis model, path geometry and contracts, temporal motion profiles, profile generation and sample validation, motion programming and constrained planning, per-axis kinematic limits and normalized projection, behavioral execution, validation contracts and typed limits, temporal interpolation, analytical kinematics, and the shared Euclidean linear-length measurement. | `boundless-math` |
 | `boundless-sdk` | Public extension API, deliberate re-exports, prelude, profile and kinematic contracts, execution, validation, diagnostics, bytecode host linking, and reusable geometry toolkits. | `boundless-math`, `boundless-core`, `boundless-bytecode`, `boundless-vm` |
-| `boundless-standard` | Standard machine models and first-party implementations of SDK contracts: constant-velocity, trapezoidal and S-curve profiles, constrained generation, linear and timed movement primitives, dwell, position-limit validator, and Euclidean metric. | `boundless-kinematics`, `boundless-sdk` |
+| `boundless-primitives` | Shared implementations for runtime and standard, including the program dialect, motion primitives, profiles, look-ahead, streaming and virtual bus. | `boundless-sdk`, `boundless-gcode` |
+| `boundless-runtime` | Program execution and planning bridge. | `boundless-primitives`, `boundless-sdk`, compiler, G-code, bytecode and VM |
+| `boundless-cnc` | Generic cyclic execution, ownership, traversal, retry, settlement and lifecycle. | runtime, HAL, scheduling and state |
+| `boundless-standard` | Standard machine models, validators, metrics, path strategies and EDM geometry. Reexports the shared primitives under their original names. | `boundless-primitives`, `boundless-kinematics`, `boundless-gcode`, `boundless-sdk` |
 | `boundless-sim` | Simulation configuration, bounded virtual observation, trace recording, and export. Uses SDK execution APIs and the standard borrowed timed primitive. | `boundless-sdk`, `boundless-standard` |
 | `boundless-cli` | Argument handling, simulation orchestration, export, and user-facing summaries. | `boundless-sdk`, `boundless-sim` |
 | `boundless-benchmark` | Benchmarking toolkit (`.blb` parsing/discovery, timing, allocation/memory primitives, metrics, reports, history, replay) and Git-aware external runner. | No application crates |
+
+Core defines geometry and scalar motion. CNC applies timing and execution policy
+to independent paths with a common origin. Standard EDM and third parties
+choose destinations through the same public SDK geometry constructors.
+Neither the runtime nor CNC imports application strategies. See the
+[external strategy plan](strategy-interfaces.md) for the remaining public
+sequence submission and observation boundary.
 
 Keep dependencies acyclic and directed inward as shown above. The SDK exposes
 the public extension contracts over core, math, bytecode, and VM host linking.

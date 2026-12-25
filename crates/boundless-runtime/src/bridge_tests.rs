@@ -1,6 +1,6 @@
 use std::sync::Arc;
 
-use boundless_standard::gcode::MotionContext;
+use boundless_primitives::gcode::MotionContext;
 use boundless_vm::{StopReason, VmConfig};
 
 use crate::{compile, context::Context};

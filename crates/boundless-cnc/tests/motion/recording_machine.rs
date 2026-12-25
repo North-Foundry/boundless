@@ -2,7 +2,7 @@
 
 use boundless_cnc::{Axis, Bus, Configuration, Controller, Limits, Mode};
 use boundless_hal::{DriveFault, Feedback, Setpoint};
-use boundless_standard::VirtualBus;
+use boundless_primitives::VirtualBus;
 use crossbeam_channel::{Receiver, Sender, bounded};
 use std::{
     sync::{

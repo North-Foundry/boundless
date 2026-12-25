@@ -79,7 +79,7 @@ impl Controller {
      *
      * ```
      * use boundless_cnc::{Axis, Configuration, Controller, Limits, MotionConfig};
-     * use boundless_standard::VirtualBus;
+     * use boundless_primitives::VirtualBus;
      * use std::time::Duration;
      *
      * let machine = Configuration {

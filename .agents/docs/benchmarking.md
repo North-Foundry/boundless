@@ -856,10 +856,26 @@ Compare unmodified historical scenarios independently of these new metrics.
 
 ## Radial vector geometry
 
-Run `cargo run --release --locked -p boundless-benchmark -- run --crate boundless-core --benchmark radial_vectors --head-only`
+The standard strategy benchmark is now `boundless-standard:radial_vectors`.
+Run `cargo run --release --locked -p boundless-benchmark -- run --crate boundless-standard --benchmark radial_vectors --head-only`
 on clean committed sources. The fixture generates 8, 32, 128 and 1,024
 independent lines in a translated XYZ cone. The per-vector cost is the
 generation time divided by the count. Fixture setup and result destruction
 are outside the measurement. Separate fixed passes report allocator calls,
 requested bytes, retained bytes and peak bytes. These measurements describe
 preparation only. No worker or hardware exchange runs in this benchmark.
+
+The original report pair remains in
+`crates/boundless-core/benches/performance/radial_vectors/logs/` under its
+original `boundless-core:radial_vectors` identity. The move creates a new
+identity; the core reports are not automatic baselines for the standard
+benchmark. Do not edit historical reports or move them to the new log directory.
+
+To replay the core report, use a checkout containing the original core benchmark
+definition and runner, then run `cargo run --release --locked -p boundless-benchmark -- replay crates/boundless-core/benches/performance/radial_vectors/logs/2026-12-25T15-39-52Z.json`.
+The current replay planner first looks up the report's identity in the checkout;
+a checkout containing only the standard definition cannot replay the core report.
+Replay restores the recorded implementation, toolkit and subject commits from Git.
+
+The external harness builds its origin with the SDK's `AxisSpace` reexported
+by `boundless_standard::edm`. The harness needs only the subject and toolkit.

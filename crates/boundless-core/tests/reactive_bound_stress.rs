@@ -1,7 +1,7 @@
 //! Deterministic temporary-bound stress on all four reactive geometries.
 
 #[allow(dead_code)]
-#[path = "../../boundless-standard/tests/streaming_execution/heap.rs"]
+#[path = "support/heap.rs"]
 mod heap;
 
 use boundless_core::{

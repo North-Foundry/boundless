@@ -3,7 +3,7 @@
 use boundless_cnc::{
     Axis, Bus, Configuration, DriveFault, Feedback, Limits, SchedulingError, Setpoint,
 };
-use boundless_standard::VirtualBus;
+use boundless_primitives::VirtualBus;
 use std::{
     sync::{
         Arc,

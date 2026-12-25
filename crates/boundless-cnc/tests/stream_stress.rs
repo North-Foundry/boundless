@@ -7,7 +7,7 @@ use boundless_benchmark::measurement::{
     duration_ns,
 };
 use boundless_cnc::{Axis, Configuration, Controller, Limits};
-use boundless_standard::VirtualBus;
+use boundless_primitives::VirtualBus;
 use std::{
     sync::{
         Arc,

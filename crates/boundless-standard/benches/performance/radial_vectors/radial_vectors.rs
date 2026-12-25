@@ -17,7 +17,9 @@ use boundless_benchmark::{
         MetricTolerance, MetricUnit, MetricValue,
     },
 };
-use boundless_core::{AxisSpace, RadialDirection, RadialVectorConfig, generate_radial_vectors};
+use boundless_standard::edm::{
+    AxisSpace, RadialDirection, RadialVectorConfig, generate_radial_vectors,
+};
 
 #[global_allocator]
 static ALLOCATOR: CountingAllocator = CountingAllocator;
@@ -32,7 +34,7 @@ impl ExternalBenchmark for RadialVectorsBenchmark {
      */
     fn identity(&self) -> ExternalBenchmarkIdentity {
         ExternalBenchmarkIdentity {
-            benchmark_id: "boundless-core:radial_vectors".into(),
+            benchmark_id: "boundless-standard:radial_vectors".into(),
             benchmark_version: 1,
             implementation_version: 1,
             supported_modes: vec![

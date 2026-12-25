@@ -4,7 +4,7 @@ use boundless_cnc::{
     Axis, Bus, Configuration, Controller, DriveFault, Error, Feedback, Limits, MotionConfig,
     ProcessInputs, Setpoint, StartInputs,
 };
-use boundless_standard::VirtualBus;
+use boundless_primitives::VirtualBus;
 use crossbeam_channel::{Receiver, Sender, bounded};
 use std::{
     sync::{

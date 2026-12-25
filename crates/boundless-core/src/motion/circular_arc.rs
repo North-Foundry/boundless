@@ -151,7 +151,7 @@ impl CircularArc {
  * four cardinal directions and the exact identity at either full turn.
  * Return the rotated radius, its quadrant origin and local displacement.
  */
-pub(super) fn rotate(
+fn rotate(
     initial: [Scalar; 2],
     low: [Scalar; 2],
     sweep: Scalar,

@@ -1,11 +1,11 @@
 use std::{sync::Arc, time::Duration};
 
+use boundless_primitives::{ForwardBackwardLookAhead, SCurveMotionLaw};
 use boundless_runtime::{Limits, compile, run};
 use boundless_sdk::{
     AxisKinematicLimit, AxisKinematicLimits, AxisSpace, FeedRate, LinearPath, MotionBlock,
     MotionPlanner,
 };
-use boundless_standard::{ForwardBackwardLookAhead, SCurveMotionLaw};
 
 /**
  * Compare the streaming runtime against finite sequence planning at the exact

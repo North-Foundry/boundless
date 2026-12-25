@@ -16,7 +16,6 @@ mod planning;
 mod primitive;
 mod profile;
 mod progress;
-mod radial_vectors;
 mod reactive_circular_path;
 mod reactive_geometric_path;
 mod reactive_linear_path;
@@ -61,9 +60,6 @@ pub use primitive::{
 pub use profile::{
     MotionProfile, MotionProfileGenerator, ProfileDerivative, ProfileError, ProfileSample,
     validate_profile_sample,
-};
-pub use radial_vectors::{
-    RadialDirection, RadialVectorConfig, RadialVectorError, generate_radial_vectors,
 };
 pub use reactive_circular_path::ReactiveCircularPath;
 pub use reactive_geometric_path::{PathElement, ReactiveGeometricPath};

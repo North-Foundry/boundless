@@ -11,7 +11,7 @@ boundless-bytecode = { path = "../boundless-bytecode" }
 boundless-vm = { path = "../boundless-vm" }
 boundless-gcode = { path = "../boundless-gcode" }
 boundless-sdk = { path = "../boundless-sdk" }
-boundless-standard = { path = "../boundless-standard" }
+boundless-primitives.workspace = true
 thiserror.workspace = true
 
 [dev-dependencies]

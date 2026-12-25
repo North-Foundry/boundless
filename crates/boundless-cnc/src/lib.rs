@@ -10,7 +10,7 @@
  *
  * ```
  * use boundless_cnc::{Axis, Configuration, Controller, Limits, Mode};
- * use boundless_standard::VirtualBus;
+ * use boundless_primitives::VirtualBus;
  * use std::time::Duration;
  *
  * let cnc = Controller::new(

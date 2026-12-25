@@ -4,7 +4,7 @@
 mod fitting_failure;
 #[path = "streaming_execution/fixtures.rs"]
 mod fixtures;
-#[path = "streaming_execution/heap.rs"]
+#[path = "../../boundless-core/tests/support/heap.rs"]
 mod heap;
 #[path = "streaming_execution/publication.rs"]
 mod publication;

@@ -486,9 +486,13 @@ N elements. Clearing takes O(1). Tick complexity and the number of visited
 runs per tick are unchanged. See [the stop proof](mathematics.md#temporary-lower-travel-bound).
 The core has no fallback, automatic completion or CNC policy for these calls.
 
-## Radial vector preparation
+## Standard EDM radial vector geometry
 
-`boundless_core::generate_radial_vectors(&config)` prepares independent
+A planar vector orbit uses zero axial offset. A conical vector orbit adds
+a signed axial displacement. Both use the same public SDK paths as the
+[third-party square fixture](../../crates/boundless-sdk/tests/square_strategy.rs).
+
+`boundless_standard::edm::generate_radial_vectors(&config)` prepares independent
 `LinearPath` values in angular order. Each starts at an exact clone of the
 supplied position. No line connects adjacent targets. Configure a homogeneous
 linear millimeter space, including stationary axes, as for `CircularArc`.
@@ -496,7 +500,8 @@ Plane indices are ordered and may be noncontiguous. A distinct optional
 axial axis carries the signed offset. All other coordinates remain unchanged.
 
 ```rust
-use boundless_core::{AxisSpace, RadialDirection, RadialVectorConfig, generate_radial_vectors};
+use boundless_sdk::AxisSpace;
+use boundless_standard::edm::{RadialDirection, RadialVectorConfig, generate_radial_vectors};
 
 let space = AxisSpace::builder().linear("X").linear("Y").linear("Z").build()?;
 let mut config = RadialVectorConfig {

@@ -1,6 +1,4 @@
-//! Thread-local System allocator accounting, adapted from the benchmark allocator.
-//! The benchmark crate depends on standard, so this test uses its counting
-//! approach without adding a dependency back to the benchmark crate.
+//! Thread-local System allocator accounting shared by motion integration tests.
 
 use std::{
     alloc::{GlobalAlloc, Layout, System},

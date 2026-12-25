@@ -1,9 +1,11 @@
 use std::{collections::HashSet, time::Duration};
 
-use boundless_core::{
+use boundless_sdk::{
     AxisConfig, AxisKind, AxisKinematicLimit, AxisKinematicLimits, AxisSpace, AxisUnit,
-    RadialDirection, RadialVectorConfig, RadialVectorError, ReactiveLinearPath,
-    generate_radial_vectors,
+    ReactiveLinearPath,
+};
+use boundless_standard::edm::{
+    RadialDirection, RadialVectorConfig, RadialVectorError, generate_radial_vectors,
 };
 
 /**

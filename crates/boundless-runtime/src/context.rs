@@ -1,8 +1,8 @@
 use std::sync::Arc;
 
 use boundless_bytecode::Value;
+use boundless_primitives::gcode::{MotionContext, MotionContextError};
 use boundless_sdk::{DistanceMode, FeedRate, FeedUnit, LinearPath, MotionBlock, Position};
-use boundless_standard::gcode::{MotionContext, MotionContextError};
 use boundless_vm::{HostError, HostOutcome};
 
 use crate::{Diagnostic, Program};

@@ -2,7 +2,7 @@
 
 use super::*;
 use crate::{Axis, AxisOwnership, Bus, Configuration, DriveFault, Feedback, Limits, Setpoint};
-use boundless_standard::VirtualBus;
+use boundless_primitives::VirtualBus;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
