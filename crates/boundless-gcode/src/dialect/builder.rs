@@ -5,7 +5,7 @@ use super::modal::{ModalGroup, ModalGroupInfo, ModalState};
 use super::{Dialect, RegisteredInstruction};
 use crate::{Instruction, InstructionSelector, ModalGroupId, SchemaError};
 
-/// Append-only dialect builder.
+/// Dialect composition builder.
 pub struct DialectBuilder<C> {
     name: Result<String, SchemaError>,
     instructions: Vec<Arc<dyn Instruction<C>>>,
@@ -38,6 +38,27 @@ impl<C> DialectBuilder<C> {
      */
     pub fn instruction(mut self, instruction: impl Instruction<C> + 'static) -> Self {
         self.instructions.push(Arc::new(instruction));
+        self
+    }
+
+    /// Replace the handler registered for exactly this selector.
+    /// Missing selectors are rejected when the dialect is built.
+    pub fn replace(mut self, instruction: impl Instruction<C> + 'static) -> Self {
+        let selector = instruction.definition().selector();
+        let mut matches = self
+            .instructions
+            .iter_mut()
+            .filter(|entry| entry.definition().selector() == selector);
+        if let Some(entry) = matches.next() {
+            if matches.next().is_some() {
+                self.remember(SchemaError::DuplicateSelector(selector.to_string()));
+            } else {
+                *entry = Arc::new(instruction);
+            }
+        } else {
+            let error = SchemaError::UnknownReplacement(selector.to_string());
+            self.remember(error);
+        }
         self
     }
 

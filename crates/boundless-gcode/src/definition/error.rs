@@ -6,6 +6,12 @@ use crate::{Address, AddressError};
 /// Invalid instruction or dialect declaration.
 #[derive(Clone, Debug, Error, PartialEq)]
 pub enum SchemaError {
+    /// An instruction was configured with invalid coordinates.
+    #[error("invalid coordinates")]
+    InvalidCoordinates,
+    /// A replacement selector was not registered.
+    #[error("unknown replacement instruction: {0}")]
+    UnknownReplacement(String),
     /// A word address was invalid.
     #[error("invalid address {value:?}: {source}")]
     InvalidAddress {

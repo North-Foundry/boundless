@@ -255,7 +255,11 @@ pub(super) fn resolve_block<C>(
                         instruction: definition.selector().to_string(),
                     },
                     span,
-                    binding.order_source(),
+                    block
+                        .words()
+                        .iter()
+                        .position(|word| word.span() == span)
+                        .unwrap_or(binding.order_source()),
                     Some(definition.selector()),
                 ));
             }
@@ -267,13 +271,29 @@ pub(super) fn resolve_block<C>(
                 word_index: binding.first_parameter_word.unwrap_or(0),
             }
         };
+        let arguments = Arguments::new(
+            values,
+            binding.inline,
+            definition.parameter_groups().to_vec(),
+        );
+        dialect
+            .instruction_at(binding.index)
+            .validate(&arguments, block)
+            .map_err(|(code, span)| {
+                ResolveError::at_word(
+                    ResolveErrorKind::InstructionValidation { code },
+                    span,
+                    block
+                        .words()
+                        .iter()
+                        .position(|word| word.span() == span)
+                        .unwrap_or(binding.order_source()),
+                    Some(definition.selector()),
+                )
+            })?;
         resolved.push(ResolvedInstruction::new(
             definition.selector().clone(),
-            Arguments::new(
-                values,
-                binding.inline,
-                definition.parameter_groups().to_vec(),
-            ),
+            arguments,
             origin,
             binding.index,
             definition.execution_priority(),

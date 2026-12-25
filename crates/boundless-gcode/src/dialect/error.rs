@@ -82,6 +82,11 @@ impl Display for ResolveError {
 /// Semantic error categories with source word ownership.
 #[derive(Clone, Debug, PartialEq)]
 pub enum ResolveErrorKind {
+    /// An instruction rejected its resolved arguments.
+    InstructionValidation {
+        /// Stable instruction diagnostic code.
+        code: &'static str,
+    },
     /// No registered selector claimed a word that looks like an instruction.
     UnknownInstruction {
         /// Rendered offending word.
@@ -160,6 +165,9 @@ impl Display for ResolveErrorKind {
      */
     fn fmt(&self, formatter: &mut Formatter<'_>) -> std::fmt::Result {
         match self {
+            Self::InstructionValidation { code } => {
+                write!(formatter, "instruction validation failed: {code}")
+            }
             Self::UnknownInstruction { word } => {
                 write!(formatter, "unknown instruction word {word}")
             }

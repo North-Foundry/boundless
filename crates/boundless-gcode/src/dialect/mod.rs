@@ -45,6 +45,30 @@ impl<C> Dialect<C> {
         DialectBuilder::new(name)
     }
 
+    /// Consume this dialect to compose a new one, retaining modal policies and initial selections.
+    pub fn into_builder(self) -> DialectBuilder<C> {
+        let mut builder = DialectBuilder::new(self.name);
+        for registered in self.instructions {
+            builder = builder.instruction_arc(registered.instruction);
+        }
+        for group in self.modal_groups {
+            builder = builder
+                .modal_group(ModalGroup::new(group.id().as_str()).implicit(group.implicit()));
+            if let Some(selector) = group.initial() {
+                builder = builder.initial_selector(selector.clone());
+            }
+        }
+        builder
+    }
+
+    /// Iterate over the handlers selected by the initial modal state.
+    pub fn initial_instructions(&self) -> impl Iterator<Item = &dyn Instruction<C>> {
+        self.modal_groups
+            .iter()
+            .filter_map(|group| group.initial())
+            .filter_map(|selector| self.instruction(selector))
+    }
+
     /**
      * Borrow the dialect name.
      */

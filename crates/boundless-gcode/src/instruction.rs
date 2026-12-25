@@ -1,6 +1,6 @@
 use std::fmt::{Display, Formatter};
 
-use crate::{Arguments, InstructionDefinition};
+use crate::{Arguments, Block, InstructionDefinition, SourceSpan};
 
 /// Consumer-defined execution behavior for one registered instruction.
 ///
@@ -13,6 +13,21 @@ pub trait Instruction<C>: Send + Sync {
      */
     fn definition(&self) -> &InstructionDefinition;
 
+    /// Contribute state declarations and requirements without receiving authority.
+    fn declare_states(&self, _component: &mut boundless_state::Component) {}
+
+    /// Validate instruction-specific arguments before execution.
+    fn validate(
+        &self,
+        _arguments: &Arguments,
+        _block: &Block,
+    ) -> Result<(), (&'static str, SourceSpan)> {
+        Ok(())
+    }
+
+    /// Initialize this handler's context when its modal selection is initially active.
+    fn initialize(&self, _context: &mut C) {}
+
     /**
      * Execute a fully resolved and validated instruction.
      */
@@ -22,7 +37,7 @@ pub trait Instruction<C>: Send + Sync {
 /// Structured failure raised by an instruction handler.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct InstructionError {
-    code: String,
+    code: &'static str,
     message: String,
     source: Option<String>,
 }
@@ -31,9 +46,9 @@ impl InstructionError {
     /**
      * Create a handler failure with a stable diagnostic code.
      */
-    pub fn new(code: impl Into<String>, message: impl Into<String>) -> Self {
+    pub fn new(code: &'static str, message: impl Into<String>) -> Self {
         Self {
-            code: code.into(),
+            code,
             message: message.into(),
             source: None,
         }
@@ -50,8 +65,8 @@ impl InstructionError {
     /**
      * Borrow the stable diagnostic code.
      */
-    pub fn code(&self) -> &str {
-        &self.code
+    pub fn code(&self) -> &'static str {
+        self.code
     }
 
     /**
