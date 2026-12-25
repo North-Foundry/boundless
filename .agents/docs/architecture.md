@@ -12,7 +12,7 @@
 | `boundless-sdk` | Public extension API, deliberate re-exports, prelude, profile and kinematic contracts, execution, validation, diagnostics, bytecode host linking, and reusable geometry toolkits. | `boundless-math`, `boundless-core`, `boundless-bytecode`, `boundless-vm` |
 | `boundless-primitives` | Shared implementations for runtime and standard, including the program dialect, motion primitives, profiles, look-ahead, streaming and virtual bus. | `boundless-sdk`, `boundless-gcode` |
 | `boundless-runtime` | Program execution and planning bridge. | `boundless-primitives`, `boundless-sdk`, compiler, G-code, bytecode and VM |
-| `boundless-cnc` | Generic cyclic execution, ownership, traversal, retry, settlement and lifecycle. | runtime, HAL, scheduling and state |
+| `boundless-cnc` | Generic cyclic execution, ownership, traversal, retry, settlement and lifecycle. | SDK, runtime, HAL, scheduling and state |
 | `boundless-standard` | Standard machine models, validators, metrics, path strategies and EDM geometry. Reexports the shared primitives under their original names. | `boundless-primitives`, `boundless-kinematics`, `boundless-gcode`, `boundless-sdk` |
 | `boundless-sim` | Simulation configuration, bounded virtual observation, trace recording, and export. Uses SDK execution APIs and the standard borrowed timed primitive. | `boundless-sdk`, `boundless-standard` |
 | `boundless-cli` | Argument handling, simulation orchestration, export, and user-facing summaries. | `boundless-sdk`, `boundless-sim` |
@@ -22,8 +22,8 @@ Core defines geometry and scalar motion. CNC applies timing and execution policy
 to independent paths with a common origin. Standard EDM and third parties
 choose destinations through the same public SDK geometry constructors.
 Neither the runtime nor CNC imports application strategies. See the
-[external strategy plan](strategy-interfaces.md) for the remaining public
-sequence submission and observation boundary.
+[public traversal API](strategy-interfaces.md) for sequence submission and
+observation. Simulation integration tests depend on CNC through a dev dependency.
 
 Keep dependencies acyclic and directed inward as shown above. The SDK exposes
 the public extension contracts over core, math, bytecode, and VM host linking.
@@ -169,7 +169,10 @@ operations touch a bounded number of slots regardless of sequence length.
 No entry is dropped or cloned at the handoff. The worker releases the
 prepared collection on teardown.
 
-The sequence certifies the union of axes once. Each entry retains origin
+The SDK owns traversal configuration and status values. CNC prepares these
+paths via `MotionConfig::traversals` and delivers sparse, preallocated updates
+to the actor through existing reports. Only the actor and external readers
+share the snapshot lock. The sequence certifies the union of axes once. Each entry retains origin
 references on inactive slots and settles the same union in composition.
 Setup stores ordered machine identifiers to reject incompatible bindings
 even when the two position batches happen to coincide. See
@@ -178,8 +181,8 @@ even when the two position batches happen to coincide. See
 ### Timed reactive traversal
 
 [TimedTraversal](../../crates/boundless-cnc/src/cycle/reactive/traversal.rs)
-is a single-use velocity authority on `Reactive<MappedPath>`. It borrows
-a result slot and observes the existing scalar state after each successful
+is a single-use velocity authority on `Reactive<MappedPath>`. It owns
+its current attempt status and observes the existing scalar state after each successful
 running step. The same generator and static ownership survive reversals,
 protected joins and the transfer to programmed return. The mathematical
 tracker, HAL, worker and composite coordinator have no timer policy.

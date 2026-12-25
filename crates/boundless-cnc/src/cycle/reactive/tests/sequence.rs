@@ -435,6 +435,7 @@ fn sequence_only_emits_completion_after_final_confirmation() {
                 sequence.settle(&sample, 3, period.as_secs_f64());
                 assert_eq!(sequence.status(), (Execution::Completed, None));
                 assert_eq!(sequence.evaluate(context), MotionOutput::Completed);
+                drop(sequence);
                 assert_eq!(status.completed, 1);
                 return;
             }

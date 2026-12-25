@@ -6,7 +6,8 @@ use crate::{
         Action, MotionExecution,
         reactive::traversal::{
             InfeasibleRetractionPolicy, PeriodicRetractionConfig, RetractionDestination,
-            TimedTraversalConfig, TraversalOutcome, TraversalPhase, TraversalStatus,
+            RetractionPolicyExt, TimedTraversalConfig, TraversalOutcome, TraversalPhase,
+            TraversalStatus,
         },
     },
     external_control_workload::{initial, run, signal},

@@ -60,6 +60,7 @@ dependencies = [
  "boundless-primitives",
  "boundless-runtime",
  "boundless-scheduling",
+ "boundless-sdk",
  "boundless-state",
  "crossbeam-channel",
  "serde",
@@ -171,6 +172,7 @@ dependencies = [
 name = "boundless-sim"
 version = "0.1.0"
 dependencies = [
+ "boundless-cnc",
  "boundless-sdk",
  "boundless-standard",
  "serde_json",

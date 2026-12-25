@@ -36,6 +36,13 @@ pub(crate) trait MotionExecution: MotionSource {
     type Start;
 
     /**
+     * Optional sparse observations transferred with exchanged commands.
+     */
+    fn traversal_publisher(&mut self) -> Option<&mut super::reactive::observation::Publisher> {
+        None
+    }
+
+    /**
      * Return the current state and any latched fault. A fault may be latched
      * during braking and must be present when the state becomes faulted.
      */

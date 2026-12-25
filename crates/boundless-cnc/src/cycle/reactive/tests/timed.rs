@@ -34,7 +34,11 @@ fn config(max_duration: Duration) -> TimedTraversalConfig {
 #[test]
 fn validate_timed_setup() {
     let sample = stationary();
-    let mut status = TraversalStatus::default();
+    let sentinel = TraversalStatus {
+        elapsed: Duration::from_secs(3),
+        ..Default::default()
+    };
+    let mut status = sentinel;
     let base = config(Duration::MAX);
     let mut reject = |settings| {
         assert!(
@@ -71,6 +75,7 @@ fn validate_timed_setup() {
         let _mailbox = path.connect(channel);
         assert!(path.with_timed_traversal(base, &mut status).is_err());
     }
+    assert_eq!(status, sentinel);
     let source = geometric::source(&sample)
         .with_timed_traversal(
             TimedTraversalConfig {

@@ -8,6 +8,7 @@ use crate::{
 use boundless_runtime::{OnlineMotion, OnlineMotionState};
 
 pub(crate) mod control;
+pub(crate) mod observation;
 pub(crate) mod sequence;
 pub(crate) mod traversal;
 use control::{Authority, Cyclic, VelocityInput};

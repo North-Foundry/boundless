@@ -17,6 +17,8 @@ pub(crate) use execution::{Action, MotionExecution};
 use std::time::{Duration, Instant};
 use timing::CycleTiming;
 
+pub(crate) const REPORT_CAPACITY: usize = 8;
+
 /** Fault published when the cyclic worker loses its deadline wait. */
 pub(crate) const SCHEDULER_FAULT: &str = "SCHEDULER_FAULT";
 
@@ -151,6 +153,7 @@ impl Sample {
  * Snapshot sent from the hardware owner to the controller.
  */
 pub(crate) struct Report {
+    pub traversals: Option<Box<reactive::observation::Changes>>,
     /**
      * Cyclic commands, feedback and timing counters.
      */
@@ -239,8 +242,12 @@ pub(crate) fn drive<const OBSERVE_TIMING: bool, E: MotionExecution>(
         if let Err(error) = scheduler.wait_until(deadline) {
             drop(bus);
             // Revoke any streaming publisher before reporting the terminal fault.
+            let traversals = execution
+                .traversal_publisher()
+                .map(|updates| updates.take());
             drop(execution);
             let _ = reports.send(Report {
+                traversals,
                 sample: last_exchange,
                 state: Execution::Faulted,
                 fault: Some(SCHEDULER_FAULT),
@@ -293,13 +300,23 @@ pub(crate) fn drive<const OBSERVE_TIMING: bool, E: MotionExecution>(
         }
         changed |= state != previous_state;
         if changed || sample.cycles.is_multiple_of(cadence) {
-            changed = reports
-                .try_send(Report {
-                    sample,
-                    state,
-                    fault: None,
-                })
-                .is_err();
+            let traversals = execution
+                .traversal_publisher()
+                .map(|updates| updates.take());
+            changed = match reports.try_send(Report {
+                sample,
+                state,
+                fault: None,
+                traversals,
+            }) {
+                Ok(()) => false,
+                Err(error) => {
+                    if let Some(changes) = error.into_inner().traversals {
+                        execution.traversal_publisher().unwrap().restore(changes);
+                    }
+                    true
+                }
+            };
         }
         last_exchange = sample;
         previous_state = state;
@@ -331,9 +348,13 @@ pub(crate) fn drive<const OBSERVE_TIMING: bool, E: MotionExecution>(
     };
     drop(bus);
     drop(rejected);
+    let traversals = execution
+        .traversal_publisher()
+        .map(|updates| updates.take());
     drop(execution);
     if !closing {
         let _ = reports.send(Report {
+            traversals,
             sample,
             state,
             fault,

@@ -11,3 +11,6 @@ boundless-sdk.workspace = true
 thiserror.workspace = true
 serde_json.workspace = true
 tempfile.workspace = true
+
+[dev-dependencies]
+boundless-cnc.workspace = true

@@ -36,6 +36,7 @@ pub(crate) type Reply = Sender<Result<(), Error>>;
 enum Input {
     Program(Stream, Option<f64>),
     Velocity(f64),
+    Traversal,
 }
 
 /** A short path may finish before the actor receives the running report. */
@@ -54,6 +55,10 @@ pub(crate) enum Actions {
         retired: Receiver<Stream>,
     },
     Reactive(Sender<Action<f64>>),
+    Traversals {
+        tx: Sender<Action<()>>,
+        reader: crate::cycle::reactive::observation::Reader,
+    },
     Composite {
         tx: Sender<Action<PairInput>>,
         planned: AxisOwnership,
@@ -86,10 +91,15 @@ impl Actions {
                 Input::Velocity(value) => Ok(value),
                 _ => Err(Error::Inhibited),
             }),
+            Self::Traversals { tx, .. } => dispatch(tx, action, |input| match input {
+                Input::Traversal => Ok(()),
+                _ => Err(Error::Inhibited),
+            }),
             Self::Composite { tx, .. } => dispatch(tx, action, |input| {
                 Ok(match input {
                     Input::Program(stream, target) => (Some(stream), Some(target.unwrap_or(0.))),
                     Input::Velocity(value) => (None, Some(value)),
+                    Input::Traversal => return Err(Error::Inhibited),
                 })
             }),
         }
@@ -156,13 +166,21 @@ impl Actor {
      * then the three mode selections. Admission uses the same flags.
      */
     pub fn availability(&self) -> [bool; 7] {
-        let can_load = !matches!(self.actions, Actions::Reactive(_));
+        let traversals = matches!(self.actions, Actions::Traversals { .. });
+        let can_load = !matches!(
+            self.actions,
+            Actions::Reactive(_) | Actions::Traversals { .. }
+        );
         let idle =
             can_load && !self.execution.active() && self.fault.is_none() && self.pending.is_none();
         let running = self.execution == Execution::Running && self.pending.is_none();
         let held = self.execution == Execution::Paused && self.pending.is_none();
         [
-            held || idle && self.selected().is_some(),
+            held || idle && self.selected().is_some()
+                || traversals
+                    && self.execution == Execution::Empty
+                    && self.fault.is_none()
+                    && self.pending.is_none(),
             running,
             running || held || self.execution == Execution::Pausing,
             idle,
@@ -246,6 +264,11 @@ impl Actor {
      * the matching feedback and availability before releasing its caller.
      */
     fn receive(&mut self, report: Report, publication: &Publication) -> Result<(), Error> {
+        if let Actions::Traversals { reader, .. } = &self.actions
+            && let Some(changes) = report.traversals
+        {
+            reader.publish(changes);
+        }
         if report.sample.sequence < self.sequence && report.fault.is_none() {
             return Ok(());
         }
@@ -325,6 +348,7 @@ impl Actor {
             }
             Request::UpdateVelocity(value) | Request::Velocity(value)
                 if self.execution == Execution::Running
+                    && !matches!(self.actions, Actions::Traversals { .. })
                     && self.pending.is_none()
                     && self.fault.is_none() =>
             {
@@ -336,6 +360,13 @@ impl Actor {
                     return Err(Error::Configuration);
                 }
                 (Action::Start(Input::Velocity(value)), Execution::Running)
+            }
+            Request::Start(None) | Request::Play(None)
+                if matches!(self.actions, Actions::Traversals { .. })
+                    && self.execution == Execution::Empty
+                    && play =>
+            {
+                (Action::Start(Input::Traversal), Execution::Running)
             }
             Request::Mode(value) if mode => {
                 self.mode = value;

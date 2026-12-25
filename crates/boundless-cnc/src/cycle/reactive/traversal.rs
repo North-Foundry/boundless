@@ -9,78 +9,10 @@ use crate::{CycleContext, Error};
 use boundless_runtime::ReactivePathError;
 use std::time::Duration;
 
-#[derive(Clone, Copy, Debug)]
-pub(crate) enum RetractionDestination {
-    Origin,
-    Distance(f64),
-}
-
-#[derive(Clone, Copy, Debug)]
-pub(crate) enum InfeasibleRetractionPolicy {
-    Fault,
-    ReturnToOrigin,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) struct RetractionStatus {
-    pub trigger: f64,
-    pub nominal: f64,
-    pub effective: f64,
-    pub fallback: bool,
-    pub dwell_complete: bool,
-}
-
-#[derive(Clone, Copy, Debug)]
-pub(crate) struct PeriodicRetractionConfig {
-    pub destination: RetractionDestination,
-    pub infeasible: InfeasibleRetractionPolicy,
-    pub interval: Duration,
-    pub dwell: Duration,
-    pub return_velocity: f64,
-}
-
-#[derive(Clone, Copy, Debug)]
-pub(crate) struct TimedTraversalConfig {
-    pub periodic: Option<PeriodicRetractionConfig>,
-    pub channel: usize,
-    pub max_duration: Duration,
-    pub max_advance_velocity: f64,
-    pub max_retract_velocity: f64,
-    pub return_velocity: f64,
-}
-
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(crate) enum TraversalPhase {
-    #[default]
-    Idle,
-    Reactive,
-    PeriodicReturning,
-    Settling,
-    Dwell,
-    Returning,
-    Completed,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum TraversalOutcome {
-    ReachedEnd,
-    TimedOut,
-}
-
-/**
- * Caller-owned result retained after the worker releases its source.
- * Phase describes the generated reference. CNC state separately confirms
- * feedback settlement and reports interruptions or faults.
- */
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub(crate) struct TraversalStatus {
-    pub retraction: Option<RetractionStatus>,
-    pub phase: TraversalPhase,
-    pub outcome: Option<TraversalOutcome>,
-    pub elapsed: Duration,
-    pub periodic_elapsed: Duration,
-    pub dwell_elapsed: Duration,
-}
+pub(crate) use boundless_sdk::{
+    InfeasibleRetractionPolicy, PeriodicRetractionConfig, RetractionDestination, RetractionStatus,
+    TraversalConfig as TimedTraversalConfig, TraversalOutcome, TraversalPhase, TraversalStatus,
+};
 
 pub(crate) struct TimedTraversal<'a> {
     channel: usize,
@@ -89,15 +21,40 @@ pub(crate) struct TimedTraversal<'a> {
     periodic: Option<PeriodicRetractionConfig>,
     return_velocity: f64,
     length: f64,
-    status: &'a mut TraversalStatus,
+    status: TraversalStatus,
+    output: Option<&'a mut TraversalStatus>,
 }
 
-impl PeriodicRetractionConfig {
+/// Controller operations for a periodic retraction policy.
+pub(crate) trait RetractionPolicyExt {
+    /**
+     * Resolve the nominal lower bound from the trigger position.
+     */
+    fn target(&self, trigger: f64) -> Result<f64, &'static str>;
+    /**
+     * Apply the lower bound to the tracker or apply the configured fallback.
+     */
+    fn start(
+        &self,
+        motion: &mut MappedPath,
+        trigger: f64,
+    ) -> Result<RetractionStatus, &'static str>;
+    /**
+     * Charge a period and report whether retraction is due.
+     */
+    fn due(&self, elapsed: &mut Duration, period: Duration) -> bool;
+    /**
+     * Check retraction settings against the logical cycle period.
+     */
+    fn validate(self, period: Duration) -> Result<(), Error>;
+}
+
+impl RetractionPolicyExt for PeriodicRetractionConfig {
     /**
      * Measure once from the last reactive reference, before any braking.
      * Reject a positive displacement lost to rounding at this scale.
      */
-    pub(crate) fn target(&self, trigger: f64) -> Result<f64, &'static str> {
+    fn target(&self, trigger: f64) -> Result<f64, &'static str> {
         match self.destination {
             RetractionDestination::Origin => Ok(0.),
             RetractionDestination::Distance(distance) if distance >= trigger => Ok(0.),
@@ -147,7 +104,7 @@ impl PeriodicRetractionConfig {
     /**
      * Charge one successful reactive step and test the temporary deadline.
      */
-    pub(crate) fn due(&self, elapsed: &mut Duration, period: Duration) -> bool {
+    fn due(&self, elapsed: &mut Duration, period: Duration) -> bool {
         *elapsed = charge(*elapsed, period);
         *elapsed >= self.interval
     }
@@ -173,11 +130,19 @@ impl PeriodicRetractionConfig {
     }
 }
 
-impl TimedTraversalConfig {
+/// Controller validation for traversal configuration.
+pub(crate) trait TraversalConfigExt {
+    /**
+     * Validate the configuration and construct directional velocity scales.
+     */
+    fn scale(self, period: Duration) -> Result<Scale, Error>;
+}
+
+impl TraversalConfigExt for TimedTraversalConfig {
     /**
      * Validate the logical budget and all velocity magnitudes at setup.
      */
-    pub(super) fn scale(self, period: Duration) -> Result<Scale, Error> {
+    fn scale(self, period: Duration) -> Result<Scale, Error> {
         if self.max_duration.is_zero()
             || !self.return_velocity.is_finite()
             || self.return_velocity <= 0.
@@ -202,14 +167,35 @@ impl TimedTraversal<'_> {
 
 impl ReactivePath {
     /**
-     * Bind external demand and programmed return to the same tracker.
-     * Reserve the output slot only after all setup checks have succeeded.
+     * Prepare a traversal and copy its final status to the caller on drop.
      */
     pub(crate) fn with_timed_traversal(
         self,
         config: TimedTraversalConfig,
         status: &mut TraversalStatus,
     ) -> Result<Reactive<MappedPath, TimedTraversal<'_>>, Error> {
+        self.prepare_traversal(config, Some(status))
+    }
+
+    /**
+     * Prepare a traversal whose observation is owned by the worker.
+     */
+    pub(crate) fn with_owned_traversal(
+        self,
+        config: TimedTraversalConfig,
+    ) -> Result<Reactive<MappedPath, TimedTraversal<'static>>, Error> {
+        self.prepare_traversal(config, None)
+    }
+
+    /**
+     * Validate the configuration and bind its process channel to the tracker.
+     * An optional output receives the final status when the source is dropped.
+     */
+    fn prepare_traversal<'a>(
+        self,
+        config: TimedTraversalConfig,
+        output: Option<&'a mut TraversalStatus>,
+    ) -> Result<Reactive<MappedPath, TimedTraversal<'a>>, Error> {
         let policy = TimedTraversal {
             channel: config.channel,
             scale: config.scale(self.period)?,
@@ -217,11 +203,23 @@ impl ReactivePath {
             limit: config.max_duration,
             return_velocity: config.return_velocity,
             length: self.motion.length,
-            status,
+            status: TraversalStatus::default(),
+            output: None,
         };
-        let source = self.bind_input(config.channel, policy)?;
-        *source.input.status = TraversalStatus::default();
+        let mut source = self.bind_input(config.channel, policy)?;
+        source.input.output = output;
         Ok(source)
+    }
+}
+
+impl Drop for TimedTraversal<'_> {
+    /**
+     * Copy the final observation to the legacy output slot when present.
+     */
+    fn drop(&mut self) {
+        if let Some(output) = self.output.as_deref_mut() {
+            *output = self.status;
+        }
     }
 }
 
@@ -376,7 +374,7 @@ impl Reactive<MappedPath, TimedTraversal<'_>> {
      * Read the current logical progress without waiting for worker teardown.
      */
     pub(crate) fn traversal_status(&self) -> TraversalStatus {
-        *self.input.status
+        self.input.status
     }
 }
 
@@ -404,7 +402,7 @@ impl Reactive<MappedPath, TimedTraversal<'_>> {
             self.fault = Some(self.fault.unwrap_or("TRAVERSAL_STATE"));
             return false;
         }
-        *self.input.status = TraversalStatus::default();
+        self.input.status = TraversalStatus::default();
         self.input.begin();
         self.target = 0.;
         self.composed = composed;

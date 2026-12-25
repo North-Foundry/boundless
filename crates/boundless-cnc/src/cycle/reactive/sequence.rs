@@ -4,40 +4,61 @@ use super::{
     Action, AxisOwnership, AxisOwnershipError, CycleContext, Error, Execution, MotionExecution,
     MotionOutput, MotionSource, Reactive, ReactivePath, Sample,
     control::Authority,
+    observation::Publisher,
     path::MappedPath,
-    traversal::{TimedTraversal, TimedTraversalConfig, TraversalOutcome, TraversalStatus},
+    traversal::{TimedTraversal, TimedTraversalConfig, TraversalConfigExt, TraversalOutcome},
 };
 use std::collections::VecDeque;
 use std::time::Duration;
 
-#[derive(Default, Debug)]
-pub(crate) struct ItemStatus {
-    pub completed: bool,
-    pub attempts: u64,
-    pub attempt: TraversalStatus,
+pub(crate) use boundless_sdk::{
+    TraversalItemStatus as ItemStatus, TraversalSequenceStatus as SequenceStatus,
+};
+
+struct Entry {
+    source: Reactive<MappedPath, TimedTraversal<'static>>,
+    completed: bool,
+    attempts: u64,
 }
 
-#[derive(Default, Debug)]
-pub(crate) struct SequenceStatus {
-    pub active: Option<usize>,
-    pub completed: usize,
-    pub last_outcome: Option<TraversalOutcome>,
-    pub items: Vec<ItemStatus>,
-}
-
-struct Entry<'a> {
-    source: Reactive<MappedPath, TimedTraversal<'a>>,
-    completed: &'a mut bool,
-    attempts: &'a mut u64,
+impl Entry {
+    /**
+     * Copy one current observation without borrowing the running tracker.
+     */
+    fn status(&self) -> ItemStatus {
+        ItemStatus {
+            completed: self.completed,
+            attempts: self.attempts,
+            attempt: self.source.traversal_status(),
+        }
+    }
 }
 
 pub(crate) struct ReactiveTraversalSequence<'a> {
-    entries: Vec<Entry<'a>>,
+    entries: Vec<Entry>,
     pending: VecDeque<usize>,
     current: usize,
-    active: &'a mut Option<usize>,
-    completed: &'a mut usize,
-    last_outcome: &'a mut Option<TraversalOutcome>,
+    active: Option<usize>,
+    completed: usize,
+    last_outcome: Option<TraversalOutcome>,
+    output: Option<&'a mut SequenceStatus>,
+    publisher: Option<Publisher>,
+}
+
+impl Drop for ReactiveTraversalSequence<'_> {
+    /**
+     * Direct worker fixtures retain their final observations at teardown.
+     */
+    fn drop(&mut self) {
+        if let Some(output) = self.output.as_deref_mut() {
+            output.active = self.active;
+            output.completed = self.completed;
+            output.last_outcome = self.last_outcome;
+            for (slot, entry) in output.items.iter_mut().zip(&self.entries) {
+                *slot = entry.status();
+            }
+        }
+    }
 }
 
 /**
@@ -67,6 +88,32 @@ impl<'a> ReactiveTraversalSequence<'a> {
         status: &'a mut SequenceStatus,
         compatible: impl FnOnce(AxisOwnership) -> bool,
     ) -> Result<Self, Error> {
+        let mut sequence = Self::prepare(paths, compatible)?;
+        status.items = vec![ItemStatus::default(); sequence.entries.len()];
+        sequence.output = Some(status);
+        Ok(sequence)
+    }
+
+    /**
+     * Bind owned sequence entries to the controller's observation channel.
+     */
+    pub(crate) fn observed(
+        paths: Vec<(ReactivePath, TimedTraversalConfig)>,
+        compatible: impl FnOnce(AxisOwnership) -> bool,
+        publisher: Publisher,
+    ) -> Result<Self, Error> {
+        let mut sequence = Self::prepare(paths, compatible)?;
+        sequence.publisher = Some(publisher);
+        Ok(sequence)
+    }
+
+    /**
+     * Validate the entire sequence and certify its ownership union once.
+     */
+    fn prepare(
+        paths: Vec<(ReactivePath, TimedTraversalConfig)>,
+        compatible: impl FnOnce(AxisOwnership) -> bool,
+    ) -> Result<Self, Error> {
         let (first, config) = paths.first().ok_or(Error::Configuration)?;
         let count = first.ownership.axis_count();
         for (path, settings) in &paths {
@@ -89,28 +136,26 @@ impl<'a> ReactiveTraversalSequence<'a> {
         }
 
         let pending = (0..paths.len()).collect();
-        *status = SequenceStatus {
-            items: (0..paths.len()).map(|_| ItemStatus::default()).collect(),
-            ..SequenceStatus::default()
-        };
         let mut entries = Vec::with_capacity(paths.len());
-        for ((path, config), item) in paths.into_iter().zip(&mut status.items) {
-            let mut source = path.with_timed_traversal(config, &mut item.attempt)?;
+        for (path, config) in paths {
+            let mut source = path.with_owned_traversal(config)?;
             // Settlement includes stationary slots reserved for later paths.
             source.ownership = ownership;
             entries.push(Entry {
                 source,
-                completed: &mut item.completed,
-                attempts: &mut item.attempts,
+                completed: false,
+                attempts: 0,
             });
         }
         Ok(Self {
             entries,
             pending,
             current: 0,
-            active: &mut status.active,
-            completed: &mut status.completed,
-            last_outcome: &mut status.last_outcome,
+            active: None,
+            completed: 0,
+            last_outcome: None,
+            output: None,
+            publisher: None,
         })
     }
 
@@ -118,9 +163,9 @@ impl<'a> ReactiveTraversalSequence<'a> {
      * Record only accepted attempts, including the first external activation.
      */
     fn activated(&mut self) {
-        *self.active = Some(self.current);
+        self.active = Some(self.current);
         let attempts = &mut self.entries[self.current].attempts;
-        **attempts = attempts.saturating_add(1);
+        *attempts = attempts.saturating_add(1);
     }
 
     /**
@@ -131,14 +176,14 @@ impl<'a> ReactiveTraversalSequence<'a> {
         let entry = &mut self.entries[self.current];
         let composed = entry.source.composed;
         let outcome = entry.source.traversal_status().outcome;
-        *self.last_outcome = outcome;
+        self.last_outcome = outcome;
         self.current = match outcome {
             Some(TraversalOutcome::TimedOut) => rotate(&mut self.pending),
             Some(TraversalOutcome::ReachedEnd) => {
-                mark(entry.completed, self.completed);
+                mark(&mut entry.completed, &mut self.completed);
                 self.pending.pop_front();
                 let Some(&next) = self.pending.front() else {
-                    *self.active = None;
+                    self.active = None;
                     return;
                 };
                 next
@@ -180,6 +225,13 @@ impl MotionSource for ReactiveTraversalSequence<'_> {
 
 impl MotionExecution for ReactiveTraversalSequence<'_> {
     type Start = ();
+
+    /**
+     * Only the standalone controller publishes sequence observations.
+     */
+    fn traversal_publisher(&mut self) -> Option<&mut Publisher> {
+        self.publisher.as_mut()
+    }
 
     /**
      * Keep the last settled child as the terminal execution state.
@@ -238,9 +290,17 @@ impl MotionExecution for ReactiveTraversalSequence<'_> {
             source.fault = Some(code);
             source.state = Execution::Stopping;
         }
+        let previous = self.current;
         source.settle(sample, count, seconds);
         if source.state == Execution::Completed && !self.pending.is_empty() {
             self.confirmed();
+        }
+        if let Some(publisher) = &mut self.publisher {
+            publisher.record(previous, self.entries[previous].status());
+            if previous != self.current {
+                publisher.record(self.current, self.entries[self.current].status());
+            }
+            publisher.summary(self.active, self.completed, self.last_outcome);
         }
     }
 }

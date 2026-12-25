@@ -35,7 +35,10 @@ impl Controller {
         let full = AxisOwnership::all(count).map_err(|_| Error::Configuration)?;
         if process_velocity.is_some_and(|channel| {
             channel >= crate::ProcessInputs::NUMERIC_COUNT
-                || matches!(motion, MotionConfig::Planned { .. })
+                || matches!(
+                    motion,
+                    MotionConfig::Planned { .. } | MotionConfig::Traversals { .. }
+                )
         }) || configuration.id.is_empty()
             || !(Duration::from_micros(100)..=Duration::from_millis(50)).contains(&limits.cycle)
             || [limits.velocity, limits.acceleration, limits.jerk]
@@ -44,7 +47,10 @@ impl Controller {
         {
             return Err(Error::Configuration);
         }
-        if !matches!(motion, MotionConfig::Reactive { .. }) {
+        if matches!(
+            motion,
+            MotionConfig::Planned { .. } | MotionConfig::Composite { .. }
+        ) {
             ramp_width(limits)?;
         }
         let single = |axis| AxisOwnership::new(count, &[axis]).map_err(|_| Error::Configuration);
@@ -82,6 +88,28 @@ impl Controller {
                         Ok((reactive, mailbox))
                     },
                     Actions::Reactive,
+                )
+            }
+            MotionConfig::Traversals {
+                sequence,
+                limits: physical,
+                compatible,
+            } => {
+                let (publisher, reader) =
+                    cycle::reactive::observation::prepare(sequence.items.len());
+                let axes = configuration.axes.clone();
+                Self::launch::<OBSERVE_TIMING, _>(
+                    configuration,
+                    bus,
+                    scheduler,
+                    observe,
+                    |sample| {
+                        let execution = super::traversals::prepare(
+                            sequence, physical, limits, &axes, sample, compatible, publisher,
+                        )?;
+                        Ok((execution, None))
+                    },
+                    |tx| Actions::Traversals { tx, reader },
                 )
             }
             MotionConfig::Composite {
@@ -160,10 +188,15 @@ impl Controller {
                 .map(|axis| names[axis].clone())
                 .collect()
         };
-        let (reports, receive_reports) = bounded(8);
+        let (reports, receive_reports) = bounded(cycle::REPORT_CAPACITY);
         let (sender, requests) = bounded(16);
         let (lifetime, actor_exit) = bounded(0);
-        let program_execution = !matches!(actions, Actions::Reactive(_));
+        let traversals = match &actions {
+            Actions::Traversals { reader, .. } => Some(reader.snapshot.clone()),
+            _ => None,
+        };
+        let program_execution =
+            matches!(actions, Actions::Planned { .. } | Actions::Composite { .. });
         let actor = Actor::new(actions, limits, ownership, sample);
         publication.publish(&actor, true)?;
         let actor_publication = publication.clone();
@@ -221,6 +254,7 @@ impl Controller {
             publication,
             scheduling,
             program_execution,
+            traversals,
             velocity,
         };
         if let Err(error) = controller.publication.publish_scheduling(scheduling) {

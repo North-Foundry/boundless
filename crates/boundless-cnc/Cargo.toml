@@ -6,6 +6,7 @@ autobenches = false
 
 [dependencies]
 boundless-hal.workspace = true
+boundless-sdk.workspace = true
 boundless-runtime.workspace = true
 boundless-scheduling.workspace = true
 boundless-state.workspace = true

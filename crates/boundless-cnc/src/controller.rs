@@ -6,6 +6,7 @@ mod commands;
 mod composite_tests;
 mod constructors;
 mod startup;
+mod traversals;
 
 pub use builder::{ControllerBuilder, MotionConfig};
 pub use commands::{ReactiveCommands, StartInputs};
@@ -42,6 +43,7 @@ pub struct Controller {
     publication: Publication,
     scheduling: SchedulingStatus,
     program_execution: bool,
+    traversals: Option<crate::cycle::reactive::observation::Snapshot>,
     velocity: Option<Arc<crate::velocity_stream::Mailbox>>,
 }
 
@@ -114,6 +116,19 @@ impl Controller {
                 result
             }
         }
+    }
+
+    /**
+     * Copy the latest actor-published sequence, or return `None` for other
+     * modes. Reports follow lifecycle changes and the normal reporting cadence.
+     * Intermediate phases can be skipped. This read allocates on the caller
+     * and shares no lock with the cyclic worker. The last status remains
+     * available after a fault. Consult the registry for the machine lifecycle.
+     */
+    pub fn traversal_status(&self) -> Option<boundless_sdk::TraversalSequenceStatus> {
+        self.traversals
+            .as_ref()
+            .map(|status| status.lock().unwrap_or_else(|e| e.into_inner()).clone())
     }
 
     /**
@@ -243,7 +258,9 @@ impl Controller {
      * Start the selected program or resume a held path or reactive target.
      * Use [`Self::start`] and [`Self::resume`] to require a specific transition.
      * A new composite run starts with zero software velocity. Resume restores
-     * a synchronous target. A process-controlled axis reads the current exchange. A settled stop or completion permits replay.
+     * a synchronous target. A process-controlled axis reads the current exchange.
+     * Traversal sequences also accept play from idle and resume from a
+     * settled hold. Stop or completion consumes a traversal sequence.
      *
      * Success means the cyclic worker acknowledged running or the program
      * already completed. Feedback and command availability are published

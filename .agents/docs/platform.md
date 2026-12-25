@@ -36,7 +36,9 @@ Choose `MotionConfig::default()` for planned execution on every slot,
 `MotionConfig::Reactive { axis }` for one velocity axis, or
 `MotionConfig::composite(planned, axis, check)` for the persistent pair.
 The one-time mechanical check may borrow startup data. It runs after
-checking disjointness and before initializing hardware.
+checking disjointness and before initializing hardware for this pair.
+For `MotionConfig::traversals(sequence, limits, check)` the check instead
+runs after mapping the stationary bus reference and before worker startup.
 
 Call `.scheduler(backend)` and `.cycle_timing(observer)` in either order,
 or omit either. The defaults are portable scheduling and no timing observer.
@@ -54,7 +56,7 @@ a software-controlled reactive axis is configured. Each update requires a runnin
 
 | Execution | Accepted explicit operations |
 | --- | --- |
-| Empty | Standalone reactive start. Program controllers require a loaded, selected buffer. |
+| Empty | Standalone reactive start or single-use traversal start. Program controllers require a loaded, selected buffer. |
 | Ready | Start the selected program, including any composite initial target. |
 | Running | Pause, stop, and reactive updates if configured. |
 | Pausing | Stop can supersede the pause. |
@@ -365,7 +367,9 @@ fault inhibit further transitions and preserve confirmed flags. After the
 last confirmation the sequence holds home and reports completion. A new
 sequence requires fresh preparation.
 
-Read the borrowed `SequenceStatus` after worker teardown. `items.len()` is
+Use [public sequence activation and observations](strategy-interfaces.md)
+for standalone controllers. Internal fixtures can also read a borrowed
+`SequenceStatus` after worker teardown. `items.len()` is
 the total. Each item retains a completion flag, saturating count of accepted
 attempts and latest `TraversalStatus`. `active` identifies the selected item
 even when interrupted and is empty before activation and after success.
@@ -392,8 +396,8 @@ let source = path.with_timed_traversal(TimedTraversalConfig {
 
 Pass the source to the worker or a compatible composite and activate once
 with `Action::Start(())`. Use `source.traversal_status()` while holding the
-source or read `result` after the worker releases its borrow. No concurrent
-status publication or public controller command is added. Only an unused
+source or read `result` after the worker releases its borrow. Standalone public
+execution wraps each timed source in a sequence with owned observations. Only an unused
 command source with a valid numerical channel can bind. The two external
 scales must be finite and nonnegative. Duration and finite return speed
 must be strictly positive.

@@ -4,6 +4,7 @@ use super::Controller;
 use crate::{
     AxisOwnership, Bus, Configuration, CycleScheduler, CycleTiming, Error, PortableScheduler,
 };
+use boundless_sdk::{AxisKinematicLimits, TraversalSequence};
 
 /**
  * Fixed control strategy in the axis order of [`Configuration`].
@@ -21,6 +22,15 @@ pub enum MotionConfig<'a> {
     Reactive {
         /// Zero-based machine index.
         axis: usize,
+    },
+    /// Execute a single prepared sequence. See [`Self::traversals`].
+    Traversals {
+        /// Ordered paths sharing the initial stationary reference.
+        sequence: TraversalSequence,
+        /// Physical drive limits in geometry axis order.
+        limits: AxisKinematicLimits,
+        /// Setup-only approval for direct motion on the union of commanded slots.
+        compatible: Box<dyn FnOnce(AxisOwnership) -> bool + 'a>,
     },
     /// Plan and control velocity concurrently. See [`Self::composite`].
     Composite {
@@ -43,6 +53,64 @@ impl Default for MotionConfig<'_> {
 }
 
 impl<'a> MotionConfig<'a> {
+    /**
+     * Select a nonempty, single-use traversal sequence. The callback certifies
+     * independent direct millimeter mapping for the complete commanded union
+     * after bus initialization. Per-axis limits cannot exceed machine limits.
+     * Each item starts at the measured origin and uses the same normalized
+     * numerical process channel. Use [`Controller::start`] to activate it.
+     *
+     * ```
+     * use boundless_cnc::{Axis, Configuration, Controller, Limits, MotionConfig, ProcessInputs};
+     * use boundless_primitives::VirtualBus;
+     * use boundless_sdk::{AxisKinematicLimit, AxisKinematicLimits, AxisSpace, LinearPath,
+     *     TraversalConfig, TraversalItem, TraversalPath, TraversalSequence};
+     * use std::time::Duration;
+     *
+     * let axes = AxisSpace::builder().linear("X").build().unwrap();
+     * let origin = axes.position([0.]).unwrap();
+     * let config = TraversalConfig {
+     *     channel: 0, max_duration: Duration::from_secs(2),
+     *     max_advance_velocity: 2., max_retract_velocity: 1.,
+     *     return_velocity: 3., periodic: None,
+     * };
+     * let items = [1., -1.].into_iter().map(|x| TraversalItem {
+     *     path: TraversalPath::Line(LinearPath::new(
+     *         origin.clone(), axes.position([x]).unwrap()).unwrap()),
+     *     config,
+     * }).collect();
+     * let limit = AxisKinematicLimit::new(Some(4.), Some(40.), Some(40.), Some(400.)).unwrap();
+     * let bounds = AxisKinematicLimits::new(axes, [limit]).unwrap();
+     * let motion = MotionConfig::traversals(TraversalSequence { items }, bounds,
+     *     |slots| slots.indices().eq([0]));
+     * let machine = Configuration {
+     *     id: "demo".into(), axes: vec![Axis { id: "X".into(), initial: 0. }],
+     *     limits: Limits { velocity: 4., acceleration: 40., jerk: 400.,
+     *                      cycle: Duration::from_millis(1) },
+     * };
+     * let bus = VirtualBus::default().with_process_inputs(|exchange| {
+     *     let mut inputs = ProcessInputs::new(exchange);
+     *     inputs.numeric[0] = Some(1.);
+     *     inputs
+     * });
+     * let cnc = Controller::builder(machine, bus, motion).build().unwrap();
+     * cnc.start().unwrap();
+     * assert_eq!(cnc.traversal_status().unwrap().items.len(), 2);
+     * cnc.try_shutdown().unwrap();
+     * ```
+     */
+    pub fn traversals(
+        sequence: TraversalSequence,
+        limits: AxisKinematicLimits,
+        compatible: impl FnOnce(AxisOwnership) -> bool + 'a,
+    ) -> Self {
+        Self::Traversals {
+            sequence,
+            limits,
+            compatible: Box::new(compatible),
+        }
+    }
+
     /**
      * Supply a machine-specific check for independent linear motion.
      * It receives the planned and reactive ownership sets after disjointness

@@ -87,8 +87,10 @@ impl Controller {
     }
 
     /**
-     * Start from idle or after a settled stop or completion. The initial
-     * inputs and any selected program stream travel in one worker action.
+     * Start from idle or after a settled stop or completion for replayable
+     * modes. A traversal sequence accepts only one start, without velocity
+     * overrides, and requires fresh preparation after stop or completion.
+     * Initial inputs and any program stream travel in one worker action.
      * A composite's reactive axis may move while the planner buffers samples.
      *
      * # Errors

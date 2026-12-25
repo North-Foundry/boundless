@@ -118,3 +118,10 @@ pub use boundless_vm::{
     HostRegistrationError, HostRegistry, LinkedHost, LinkedVirtualMachine, RunOutcome, StepOutcome,
     StopReason, VirtualMachine, VmConfig, VmError, VmInitError, VmResource, VmStatus,
 };
+
+mod traversal;
+pub use traversal::{
+    InfeasibleRetractionPolicy, PeriodicRetractionConfig, RetractionDestination, RetractionStatus,
+    TraversalConfig, TraversalItem, TraversalItemStatus, TraversalOutcome, TraversalPath,
+    TraversalPhase, TraversalSequence, TraversalSequenceStatus, TraversalStatus,
+};
