@@ -1,6 +1,7 @@
 //! Cyclic bus ownership, deadline scheduling and sample reporting.
 
 mod execution;
+pub(crate) mod operations;
 pub(crate) mod path_clock;
 pub(crate) mod reactive;
 #[cfg(test)]

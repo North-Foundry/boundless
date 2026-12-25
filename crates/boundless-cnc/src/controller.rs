@@ -6,7 +6,7 @@ mod commands;
 mod composite_tests;
 mod constructors;
 mod startup;
-mod traversals;
+pub(crate) mod traversals;
 
 pub use builder::{ControllerBuilder, MotionConfig};
 pub use commands::{ReactiveCommands, StartInputs};
@@ -119,16 +119,33 @@ impl Controller {
     }
 
     /**
-     * Copy the latest actor-published sequence, or return `None` for other
+     * Copy the latest started traversal in a mixed program, the configured
+     * sequence in standalone traversal mode, or return `None` for other
      * modes. Reports follow lifecycle changes and the normal reporting cadence.
      * Intermediate phases can be skipped. This read allocates on the caller
      * and shares no lock with the cyclic worker. The last status remains
      * available after a fault. Consult the registry for the machine lifecycle.
      */
     pub fn traversal_status(&self) -> Option<boundless_sdk::TraversalSequenceStatus> {
+        self.traversals.as_ref().and_then(|status| {
+            status
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .traversal
+                .clone()
+        })
+    }
+
+    /**
+     * Copy the latest reported operation and lifecycle together. Only mixed
+     * programs have an operation status. Reports may skip brief transitions.
+     */
+    pub fn operation_status(&self) -> Option<crate::OperationStatus> {
         self.traversals
-            .as_ref()
-            .map(|status| status.lock().unwrap_or_else(|e| e.into_inner()).clone())
+            .as_ref()?
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .operation
     }
 
     /**

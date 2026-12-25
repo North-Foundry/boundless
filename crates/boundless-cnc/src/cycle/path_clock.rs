@@ -164,6 +164,26 @@ impl Clock {
             fault: None,
         }
     }
+    /**
+     * Bind a prebuffered operation at the last commanded stationary origin.
+     */
+    pub(crate) fn start_prepared(&mut self, stream: Stream, sample: &Sample) {
+        // Keep even an invalid stream alive until the clock is retired outside
+        // the cycle. Admission normally checks ownership before this call.
+        if stream.ownership != self.ownership {
+            self.source = Some(stream);
+            self.retained = true;
+            self.state = Execution::Faulted;
+            self.fault = Some("AXIS_OWNERSHIP");
+            return;
+        }
+        self.begin(stream, sample, true);
+        for (coordinate, axis) in self.ownership.indices().enumerate() {
+            for point in &mut self.history {
+                point[coordinate] = sample.command[axis].position;
+            }
+        }
+    }
 }
 
 impl MotionExecution for Clock {
@@ -405,3 +425,47 @@ fn interpolate(a: f64, b: f64, c: f64, d: f64, t: f64) -> f64 {
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod prepared_tests {
+    use super::*;
+    use crate::ramp::Ramp;
+    use crossbeam_channel::bounded;
+
+    /**
+     * Keep the original finite difference until a stationary batch is exchanged.
+     */
+    #[test]
+    fn prepared_clock_uses_command_and_retains_the_stopped_endpoint() {
+        let ownership = AxisOwnership::all(1).unwrap();
+        let (sender, points) = bounded(1);
+        let (done, terminal) = bounded(1);
+        let mut point = [0.; MAX_AXES];
+        point[0] = 4.;
+        sender.send(point).unwrap();
+        done.send(Ok(())).unwrap();
+        let mut sample = Sample::default();
+        sample.command[0].position = 3.;
+        sample.feedback[0].position = 2.;
+        let mut clock = Clock::new(ownership);
+        clock.start_prepared(
+            Stream {
+                ownership,
+                points,
+                terminal,
+                ramp: Ramp::new(2),
+            },
+            &sample,
+        );
+        assert_eq!(clock.history[1][0], 3.);
+        clock.prepare(&mut sample, 1, Duration::from_millis(1));
+        assert_eq!(sample.command[0].position, 4.);
+        assert_eq!(sample.command[0].velocity, 1000.);
+        clock.prepare(&mut sample, 1, Duration::from_millis(1));
+        assert_eq!(sample.command[0].velocity, 0.);
+        sample.feedback[0].position = 4.;
+        clock.settle(&sample, 1, 0.001);
+        assert_eq!(clock.state, Execution::Completed);
+        assert!(clock.source.is_some());
+    }
+}

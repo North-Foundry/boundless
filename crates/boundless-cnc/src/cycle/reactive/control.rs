@@ -86,6 +86,13 @@ pub(crate) trait Authority<G> {
     }
 
     /**
+     * Check any input required while a terminal reference settles.
+     */
+    fn validate_settlement(&self, _inputs: &crate::ProcessInputs) -> Result<(), &'static str> {
+        Ok(())
+    }
+
+    /**
      * A nonterminal reference can also need confirmation from the drives.
      */
     fn awaiting_reference(&self) -> bool {

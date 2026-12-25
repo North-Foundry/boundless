@@ -100,10 +100,10 @@ impl<'a> ReactiveTraversalSequence<'a> {
     pub(crate) fn observed(
         paths: Vec<(ReactivePath, TimedTraversalConfig)>,
         compatible: impl FnOnce(AxisOwnership) -> bool,
-        publisher: Publisher,
+        publisher: Option<Publisher>,
     ) -> Result<Self, Error> {
         let mut sequence = Self::prepare(paths, compatible)?;
-        sequence.publisher = Some(publisher);
+        sequence.publisher = publisher;
         Ok(sequence)
     }
 
@@ -282,6 +282,23 @@ impl MotionExecution for ReactiveTraversalSequence<'_> {
      * The worker calls this once per exchange before handling new actions.
      */
     fn settle(&mut self, sample: &Sample, count: usize, seconds: f64) {
+        let mut publisher = self.publisher.take();
+        self.settle_observed(sample, count, seconds, publisher.as_mut());
+        self.publisher = publisher;
+    }
+}
+
+impl ReactiveTraversalSequence<'_> {
+    /**
+     * A mixed program lends its report buffer to the active traversal only.
+     */
+    pub(crate) fn settle_observed(
+        &mut self,
+        sample: &Sample,
+        count: usize,
+        seconds: f64,
+        publisher: Option<&mut Publisher>,
+    ) {
         let source = &mut self.entries[self.current].source;
         if source.state == Execution::Running
             && source.input.complete()
@@ -295,7 +312,7 @@ impl MotionExecution for ReactiveTraversalSequence<'_> {
         if source.state == Execution::Completed && !self.pending.is_empty() {
             self.confirmed();
         }
-        if let Some(publisher) = &mut self.publisher {
+        if let Some(publisher) = publisher {
             publisher.record(previous, self.entries[previous].status());
             if previous != self.current {
                 publisher.record(self.current, self.entries[self.current].status());

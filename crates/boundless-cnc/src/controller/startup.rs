@@ -37,7 +37,9 @@ impl Controller {
             channel >= crate::ProcessInputs::NUMERIC_COUNT
                 || matches!(
                     motion,
-                    MotionConfig::Planned { .. } | MotionConfig::Traversals { .. }
+                    MotionConfig::Planned { .. }
+                        | MotionConfig::Traversals { .. }
+                        | MotionConfig::Operations { .. }
                 )
         }) || configuration.id.is_empty()
             || !(Duration::from_micros(100)..=Duration::from_millis(50)).contains(&limits.cycle)
@@ -90,6 +92,26 @@ impl Controller {
                     Actions::Reactive,
                 )
             }
+            MotionConfig::Operations {
+                operations,
+                compatible,
+            } => {
+                let (publisher, reader) = cycle::reactive::observation::mixed(&operations)?;
+                let axes = configuration.axes.clone();
+                Self::launch::<OBSERVE_TIMING, _>(
+                    configuration,
+                    bus,
+                    scheduler,
+                    observe,
+                    |sample| {
+                        let execution = cycle::operations::Operations::prepare(
+                            operations, compatible, &axes, limits, sample, publisher,
+                        )?;
+                        Ok((execution, None))
+                    },
+                    |tx| Actions::Traversals { tx, reader },
+                )
+            }
             MotionConfig::Traversals {
                 sequence,
                 limits: physical,
@@ -105,7 +127,13 @@ impl Controller {
                     observe,
                     |sample| {
                         let execution = super::traversals::prepare(
-                            sequence, physical, limits, &axes, sample, compatible, publisher,
+                            sequence,
+                            physical,
+                            limits,
+                            &axes,
+                            sample,
+                            compatible,
+                            Some(publisher),
                         )?;
                         Ok((execution, None))
                     },

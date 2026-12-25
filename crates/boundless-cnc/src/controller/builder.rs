@@ -32,6 +32,13 @@ pub enum MotionConfig<'a> {
         /// Setup-only approval for direct motion on the union of commanded slots.
         compatible: Box<dyn FnOnce(AxisOwnership) -> bool + 'a>,
     },
+    /// Run one finite program. See [`Self::operations`].
+    Operations {
+        /// Ordered operations prepared before starting the worker.
+        operations: Vec<boundless_sdk::MotionOperation>,
+        /// Setup-only approval for each source in order.
+        compatible: Box<dyn FnMut(AxisOwnership) -> bool + 'a>,
+    },
     /// Plan and control velocity concurrently. See [`Self::composite`].
     Composite {
         /// Exclusive planned slots in machine order.
@@ -53,6 +60,28 @@ impl Default for MotionConfig<'_> {
 }
 
 impl<'a> MotionConfig<'a> {
+    /**
+     * Prepare a nonempty single-use program. Certify the machine mapping and
+     * independence from held slots for each successive operation. Planned
+     * programs reserve every axis. Successive operations may reuse any slot.
+     * Each transition requires identical stationary commands and settled feedback.
+     * Each planned source must move and fit within 262,144 samples. Setup
+     * keeps all streams and trackers until teardown. There is no modal state
+     * transfer between source programs. Reactive and traversal operations
+     * read their own normalized HAL channel only while active.
+     * Call [`Controller::start`] or [`Controller::play`] after building.
+     * Read [`Controller::operation_status`] to observe progress.
+     */
+    pub fn operations(
+        operations: Vec<boundless_sdk::MotionOperation>,
+        compatible: impl FnMut(AxisOwnership) -> bool + 'a,
+    ) -> Self {
+        Self::Operations {
+            operations,
+            compatible: Box::new(compatible),
+        }
+    }
+
     /**
      * Select a nonempty, single-use traversal sequence. The callback certifies
      * independent direct millimeter mapping for the complete commanded union

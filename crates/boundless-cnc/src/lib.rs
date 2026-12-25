@@ -52,6 +52,7 @@ pub use boundless_scheduling::{
     SchedulingStatus,
 };
 pub use controller::{Controller, ControllerBuilder, MotionConfig, ReactiveCommands, StartInputs};
+pub use cycle::operations::OperationStatus;
 pub use cycle::timing::CycleTiming;
 pub use machine::OperatingMode as Mode;
 pub use machine::{Configuration, Error, Execution, OperatingMode, ShutdownError};

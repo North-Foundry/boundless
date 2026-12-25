@@ -42,6 +42,28 @@ pub(crate) enum PathStatus {
 }
 
 impl ReactivePath {
+    /**
+     * Scatter a validated geometry endpoint into the next setup reference.
+     * Held axes retain their previous commands.
+     */
+    pub(crate) fn project_end(&self, end: &[f64], sample: &mut Sample) -> Result<(), Error> {
+        if end.len() > MAX_AXES || end.iter().any(|v| !v.is_finite()) {
+            return Err(Error::Configuration);
+        }
+        for (i, &position) in end.iter().enumerate() {
+            let slot = self.motion.slots[i];
+            if self.ownership.owns(slot) {
+                sample.command[slot] = Setpoint {
+                    position,
+                    velocity: 0.,
+                };
+                sample.feedback[slot].position = position;
+                sample.feedback[slot].velocity = 0.;
+            }
+        }
+        Ok(())
+    }
+
     /** Copy the primed tracker for untimed benchmark diagnostics. */
     pub(crate) fn benchmark_tracker(&self) -> Option<ReactiveLinearPath> {
         let Tracker::Line(line) = &self.motion.tracker else {

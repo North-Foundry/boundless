@@ -267,7 +267,7 @@ impl Actor {
         if let Actions::Traversals { reader, .. } = &self.actions
             && let Some(changes) = report.traversals
         {
-            reader.publish(changes);
+            reader.publish(changes, report.fault);
         }
         if report.sample.sequence < self.sequence && report.fault.is_none() {
             return Ok(());

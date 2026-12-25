@@ -16,6 +16,8 @@ use std::{
     time::Duration,
 };
 
+mod finite;
+
 /**
  * One compact path sample. Its used prefix follows `Stream::ownership.indices()`.
  */
@@ -60,6 +62,16 @@ pub(crate) struct Stream {
     pub ramp: Ramp,
 }
 
+/**
+ * Reserve identical path-clock braking headroom for streamed and fully
+ * prebuffered planned motion.
+ */
+fn planning_limits(mut limits: Limits) -> Limits {
+    limits.acceleration *= 0.5;
+    limits.jerk *= 0.25;
+    limits
+}
+
 impl Drop for Producer {
     /**
      * Cancel even modal-only input when the actor retires the execution.
@@ -97,7 +109,7 @@ impl Producer {
     pub fn start(
         program: &Prepared,
         initial: Vec<f64>,
-        mut limits: Limits,
+        limits: Limits,
         ownership: AxisOwnership,
     ) -> Result<(Self, Stream), Error> {
         let dimensions = ownership.indices().count();
@@ -110,8 +122,7 @@ impl Producer {
         let (done, terminal) = bounded(1);
         let mut control = Self(Arc::new(AtomicU8::new(RUN)), None);
         let gate = control.0.clone();
-        limits.acceleration *= 0.5;
-        limits.jerk *= 0.25;
+        let limits = planning_limits(limits);
         let worker = thread::Builder::new()
             .name("planner".into())
             .spawn(move || {

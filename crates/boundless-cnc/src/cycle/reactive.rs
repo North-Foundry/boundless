@@ -8,6 +8,8 @@ use crate::{
 use boundless_runtime::{OnlineMotion, OnlineMotionState};
 
 pub(crate) mod control;
+mod finite;
+pub(crate) use finite::FinitePath;
 pub(crate) mod observation;
 pub(crate) mod sequence;
 pub(crate) mod traversal;
@@ -417,6 +419,13 @@ impl<G: Generator, I: Authority<G>> MotionExecution for Reactive<G, I> {
      * A zero crossing with nonzero acceleration is still moving.
      */
     fn settle(&mut self, sample: &Sample, count: usize, seconds: f64) {
+        if self.state == Execution::Running
+            && self.input.complete()
+            && let Err(code) = self.input.validate_settlement(&sample.inputs)
+        {
+            self.fault = Some(code);
+            self.state = Execution::Stopping;
+        }
         let completing = self.state == Execution::Running && self.input.complete();
         let temporary = self.state == Execution::Running && self.input.awaiting_reference();
         if !temporary
