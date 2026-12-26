@@ -2,8 +2,8 @@
 
 [Continuous motion](../../crates/boundless-standard/examples/continuous_motion.rs)
 is a complete application using the SDK and standard implementations.
-[Sequence simulation](../../crates/boundless-standard/examples/sequence_planning.rs)
-compares both strategies on the existing virtual clock.
+[Sequence planning](../../crates/boundless-standard/examples/sequence_planning.rs)
+compares both strategies at movement midpoints and block boundaries.
 
 ## Geometry and synchronization
 

@@ -41,7 +41,7 @@ fn main() -> ExampleResult {
 }
 
 /**
- * Drive the protected plan on the existing virtual clock. Check every
+ * Run the protected plan with 1 ms executor ticks. Check every
  * observed position against independent random access by logical time.
  */
 fn run(label: &str, points: &[[Scalar; 3]], control: PathControl) -> ExampleResult {

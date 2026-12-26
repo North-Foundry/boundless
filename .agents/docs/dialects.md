@@ -98,8 +98,8 @@ preparation. Reactive and traversal-only configurations need no G-code.
 - Use `boundless_standard::gcode` for conventional handlers and
   `boundless_standard::dialects` for factories. Motion capability types
   live in `boundless_sdk::motion_context`. The primitives crate keeps
-  reusable planning, profiles, streaming policies, timed primitives and
-  the virtual bus.
+  reusable planning, profiles, streaming policies and timed primitives. Import
+  `VirtualBus` from `boundless_sim`.
 - Use static codes with `InstructionError::new`. Handle the new schema
   and resolution variants. Invalid conventional F now fails during
   resolution with `InstructionValidation` at the F word, including for

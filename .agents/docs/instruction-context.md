@@ -116,7 +116,7 @@ execution boundary; it does not directly operate a discharge generator.
 
 See [platform](platform.md) for current HAL inputs and cyclic execution, and
 [strategy interfaces](strategy-interfaces.md) for public traversal configuration
-and observation. Ordered I/O operations and the complete
-instruction-level permission and linking integration remain future work.
+and observation. Programmed state is linked and authorized per instruction. Ordered physical
+I/O and symbolic process channel mappings remain future work.
 
 See [future process mapping](simulation.md#future-process-mapping) for channel resolution and ownership.
