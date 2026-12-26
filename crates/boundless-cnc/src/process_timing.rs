@@ -25,10 +25,14 @@ pub enum Event {
         /// Successfully transmitted output version.
         version: u64,
     },
-    /// An exchange's input image becomes operationally observable.
-    InputAvailable {
+    /// The registry commit for an acquired input image is about to begin.
+    /// The timestamp is captured before the commit and is a lower bound on
+    /// operational availability.
+    InputCommitStart {
         /// Source HAL exchange ordinal.
         exchange: u64,
+        /// Time immediately before the atomic registry commit.
+        at: std::time::Instant,
     },
     /// The worker reaches the cutoff for acquiring output updates.
     Cutoff {

@@ -994,3 +994,9 @@ that runner need remeasurement before reuse, even if marked Valid. Single
 checkpoint measurements do not revisit a replaced binary. The end-to-end
 test checks both passes using two implementations with known distinct return
 values and verifies replay.
+
+The process-latency workload records input availability as a lower bound: its
+probe timestamp precedes the atomic registry commit. A worker tick can wake a
+macro between the commit and any later observer probe, so a post-commit
+timestamp is not a safe ordering boundary. The total HAL-to-macro interval
+does not depend on this decomposition.

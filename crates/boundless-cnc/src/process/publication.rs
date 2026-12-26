@@ -107,7 +107,14 @@ impl Publisher {
         for (writer, value) in self.writers.iter().zip(&mut frame.inputs) {
             writer.stage(&mut transaction, value)?;
         }
+        #[cfg(feature = "process-timing")]
+        let commit_started = std::time::Instant::now();
         transaction.commit()?;
+        #[cfg(feature = "process-timing")]
+        crate::process_timing::record(crate::process_timing::Event::InputCommitStart {
+            exchange: frame.acquired_for,
+            at: commit_started,
+        });
         for ((_, value), sample) in view.inputs.iter_mut().zip(&frame.inputs) {
             *value = *sample;
         }
@@ -124,10 +131,6 @@ impl Publisher {
             } = &mut *view;
             transmitted.clone_from(acquired);
         }
-        #[cfg(feature = "process-timing")]
-        crate::process_timing::record(crate::process_timing::Event::InputAvailable {
-            exchange: frame.acquired_for,
-        });
         drop(view);
         if !self.writers.is_empty()
             && let Some(wake) = self.wake.get()
