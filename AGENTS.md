@@ -22,6 +22,7 @@ This is the single project instruction entry point. Read the applicable document
 - [executable-macros.md](.agents/docs/executable-macros.md) — executable instruction policies, authority and lifecycle.
 - [mixed-operations.md](.agents/docs/mixed-operations.md) — bounded mixed operation streams, ownership, transitions and observation.
 - [process-mapping.md](.agents/docs/process-mapping.md) — symbolic HAL mapping, bounded output handoff, input observations and lifecycle projection.
+- [process-io-results.md](.agents/docs/process-io-results.md) — operational latency, exchange counts, regressions and measurement limits.
 - [state-schema.md](.agents/docs/state-schema.md) — typed state declarations, dependency linking, grants, write phases and filtered observation.
 - [instruction-context.md](.agents/docs/instruction-context.md) — programmed state, handler authority, admission, retries and ordered process effects.
 - [dialects.md](.agents/docs/dialects.md) — G-code extension contracts, dialect composition and runtime selection.

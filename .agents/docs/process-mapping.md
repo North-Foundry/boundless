@@ -37,6 +37,9 @@ through authorized bindings at their execution fence; see
 
 ## Timing and ownership
 
+See [process I/O measurements](process-io-results.md) for the reporting delay diagnosis,
+exchange counts, scheduling tails and worker costs.
+
 The worker starts with initialized outputs. A registry commit validates mapped
 scalars and reserves one pending update per registration under the registry
 write lock. All mapped updates in a transaction become visible at one
