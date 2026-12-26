@@ -405,3 +405,33 @@ fn application_providers_must_agree_and_belong_to_this_machine() {
     setup.allow_write("M1", VALUE).unwrap();
     assert!(matches!(setup.link(), Err(State(Error::ForeignHandle))));
 }
+
+/**
+ * Program values survive chunk and settlement boundaries and reset for
+ * the next independent producer after release.
+ */
+#[test]
+fn session_owns_program_state_across_drains() {
+    let runtime = runtime();
+    let mut session = boundless_runtime::PlanningSession::new();
+    for chunks in [vec!["M1", "G7"], vec!["M2"]] {
+        session
+            .run(
+                &runtime,
+                chunks.into_iter().map(String::from),
+                &[0.0],
+                limits(),
+                || true,
+                |_| true,
+            )
+            .unwrap();
+    }
+    assert_eq!(runtime.external().read(SEEN).unwrap(), 11);
+    assert!(matches!(
+        execute(&runtime, "M2"),
+        Err(boundless_runtime::RuntimeError::Busy)
+    ));
+    drop(session);
+    execute(&runtime, "M2").unwrap();
+    assert_eq!(runtime.external().read(SEEN).unwrap(), 7);
+}

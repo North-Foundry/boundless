@@ -18,5 +18,5 @@ pub use boundless_sdk::{
 pub use context::InstructionContext;
 pub use diagnostic::{Diagnostic, RuntimeError};
 pub use program::Program;
-pub use runner::{Limits, run, run_controlled};
+pub use runner::{Limits, PlanningSession, run, run_controlled};
 pub use setup::{Runtime, RuntimeBuilder, SetupError};

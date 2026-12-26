@@ -3,7 +3,7 @@ use std::{convert::Infallible, sync::Arc};
 use boundless_bytecode::{
     HostFunctionSignature, Instruction, Program, ProgramBuilder, ValidationError, Value, ValueType,
 };
-use boundless_gcode::{Block, Dialect, ResolveError, ResolvedInstruction, SourceSpan};
+use boundless_gcode::{Block, Dialect, ModalState, ResolveError, ResolvedInstruction, SourceSpan};
 use thiserror::Error;
 
 /// One resolved invocation indexed by the program's host calls.
@@ -94,9 +94,29 @@ pub fn compile_with_validation<Context, InvocationError>(
     source_program: &boundless_gcode::Program,
     dialect: &Dialect<Context>,
     host_import_name: &str,
+    validate_invocation: impl FnMut(&Block, &Invocation) -> Result<(), InvocationError>,
+) -> Result<CompiledProgram, CompileError<InvocationError>> {
+    compile_from_state(
+        source_program,
+        dialect,
+        host_import_name,
+        &mut dialect.initial_state().clone(),
+        validate_invocation,
+    )
+}
+
+/**
+ * Compile a complete source chunk with the preceding modal selections.
+ * Advance the caller's selections only after successful bytecode construction.
+ */
+pub fn compile_from_state<Context, InvocationError>(
+    source_program: &boundless_gcode::Program,
+    dialect: &Dialect<Context>,
+    host_import_name: &str,
+    state: &mut ModalState,
     mut validate_invocation: impl FnMut(&Block, &Invocation) -> Result<(), InvocationError>,
 ) -> Result<CompiledProgram, CompileError<InvocationError>> {
-    let mut modal_state = dialect.initial_state().clone();
+    let mut modal_state = state.clone();
     let mut bytecode_builder = ProgramBuilder::new();
     let host_signature = HostFunctionSignature::new(vec![ValueType::Integer], vec![]);
     let host_import_index = bytecode_builder.add_host_import(host_import_name, host_signature)?;
@@ -121,8 +141,10 @@ pub fn compile_with_validation<Context, InvocationError>(
     }
 
     bytecode_builder.push(Instruction::Halt)?;
+    let bytecode = Arc::new(bytecode_builder.build()?);
+    *state = modal_state;
     Ok(CompiledProgram {
-        bytecode: Arc::new(bytecode_builder.build()?),
+        bytecode,
         invocations,
     })
 }

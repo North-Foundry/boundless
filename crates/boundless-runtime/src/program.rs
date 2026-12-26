@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use crate::{Runtime, setup::Environment};
 use boundless_compiler::{CompileError, CompiledProgram};
-use boundless_gcode::{Parser, ResolveErrorKind};
+use boundless_gcode::{ModalState, Parser, ResolveErrorKind};
 use boundless_sdk::AxisSpace;
 use boundless_vm::{HostRegistry, LinkedHost};
 
@@ -44,11 +44,26 @@ impl Runtime {
      * downloading a snapshot runs an instruction or resets programmed state.
      */
     pub fn compile(&self, source: &str) -> Result<Program, Diagnostic> {
+        self.compile_chunk(source, &mut self.inner.dialect.initial_state().clone())
+    }
+
+    /** Link one chunk with the session's active instruction selectors. */
+    pub(crate) fn compile_chunk(
+        &self,
+        source: &str,
+        state: &mut ModalState,
+    ) -> Result<Program, Diagnostic> {
         let syntax = Parser::new()
             .parse(source)
             .map_err(|error| Diagnostic::at("gcode.syntax", error.span()))?;
-        let compiled = boundless_compiler::compile(&syntax, &self.inner.dialect, DISPATCH)
-            .map_err(diagnostic)?;
+        let compiled = boundless_compiler::compile_from_state(
+            &syntax,
+            &self.inner.dialect,
+            DISPATCH,
+            state,
+            |_, _| Ok(()),
+        )
+        .map_err(diagnostic)?;
         let [dispatch_import] = compiled.bytecode().host_imports() else {
             return Err(Diagnostic::configuration("runtime.bytecode"));
         };

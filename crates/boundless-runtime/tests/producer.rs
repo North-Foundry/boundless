@@ -201,3 +201,74 @@ fn compile_standard(axes: &[String], source: &str) -> Result<Program, Diagnostic
         .expect("valid test axes")
         .compile(source)
 }
+
+/**
+ * A chunk boundary preserves the full cycle trace, including nonzero
+ * junction speed, across more moves than fit in the lookahead window.
+ */
+#[test]
+fn chunked_trace_matches_linked_program_and_starts_before_exhaustion() {
+    let runtime = Runtime::new(&["X".into()], standard).unwrap();
+    let source = format!("G91\nG01 F600\n{}", "X1\n".repeat(65));
+    let mut expected = Vec::new();
+    run(
+        Arc::new(runtime.compile(&source).unwrap()),
+        &[0.0],
+        limits(),
+        |point| {
+            expected.push(point[0]);
+            true
+        },
+    )
+    .unwrap();
+    let consumed = std::cell::Cell::new(0);
+    let sources = source.lines().map(|line| {
+        consumed.set(consumed.get() + 1);
+        line.to_owned()
+    });
+    let mut actual = Vec::new();
+    boundless_runtime::PlanningSession::new()
+        .run(
+            &runtime,
+            sources,
+            &[0.0],
+            limits(),
+            || true,
+            |point| {
+                if actual.is_empty() {
+                    assert!(consumed.get() < 67);
+                }
+                actual.push(point[0]);
+                true
+            },
+        )
+        .unwrap();
+    assert_eq!(actual, expected);
+}
+
+/**
+ * Reactive settlement changes the origin while G91, implicit G01 and feed
+ * survive the preceding planner drain.
+ */
+#[test]
+fn settled_run_resumes_from_updated_initial() {
+    let runtime = Runtime::new(&["X".into()], standard).unwrap();
+    let mut session = boundless_runtime::PlanningSession::default();
+    for (initial, source, expected) in [(0.0, "G91\nG01 F600 X2", 2.0), (10.0, "X3", 13.0)] {
+        let mut last = None;
+        session
+            .run(
+                &runtime,
+                std::iter::once(source.to_owned()),
+                &[initial],
+                limits(),
+                || true,
+                |point| {
+                    last = Some(point[0]);
+                    true
+                },
+            )
+            .unwrap();
+        assert_eq!(last, Some(expected));
+    }
+}

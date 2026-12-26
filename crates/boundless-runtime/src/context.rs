@@ -185,12 +185,17 @@ impl Context {
         if let Some(error) = initial.failure {
             return Err(Diagnostic::configuration(error.code()).into());
         }
-        Ok(Self {
+        Ok(Self::resume(program, initial.modal))
+    }
+
+    /** Bind fresh invocation indices while retaining committed modal fields. */
+    pub fn resume(program: Arc<Program>, modal: Modal) -> Self {
+        Self {
             program,
-            modal: initial.modal,
+            modal,
             pending: None,
             failure: None,
-        })
+        }
     }
 
     /** Publish the state batch before the infallible modal replacement. */

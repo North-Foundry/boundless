@@ -29,5 +29,5 @@ mod compilation;
 /// Input types for parsing source and defining custom G-code dialects.
 pub use boundless_gcode as gcode;
 pub use compilation::{
-    CompileError, CompiledProgram, Invocation, compile, compile_with_validation,
+    CompileError, CompiledProgram, Invocation, compile, compile_from_state, compile_with_validation,
 };

@@ -2,7 +2,7 @@
 
 use std::{
     collections::HashMap,
-    sync::{Arc, Mutex, MutexGuard},
+    sync::{Arc, Mutex, MutexGuard, Weak},
 };
 
 use boundless_gcode::{Dialect, InstructionSelector, SchemaError};
@@ -123,7 +123,7 @@ impl RuntimeBuilder {
                 bindings,
                 state,
                 registry: self.registry,
-                run: Mutex::new(()),
+                run: Mutex::new(Weak::new()),
             }),
         })
     }
@@ -210,7 +210,7 @@ pub(crate) struct Environment {
     pub bindings: HashMap<InstructionSelector, Bindings>,
     registry: Registry,
     state: LinkedState,
-    run: Mutex<()>,
+    run: Mutex<Weak<()>>,
 }
 
 impl Environment {
@@ -219,23 +219,35 @@ impl Environment {
      * retain concurrent execution with completely independent modal fields.
      */
     pub fn start(&self) -> Result<Option<RunGuard<'_>>, RuntimeError> {
+        self.enter(&Arc::new(()))
+    }
+
+    /** Reserve program values between settled runs until the session drops. */
+    pub fn enter(&self, owner: &Arc<()>) -> Result<Option<RunGuard<'_>>, RuntimeError> {
         if self.state.is_empty() {
             return Ok(None);
         }
         let lock = self.run.try_lock().map_err(|_| RuntimeError::Busy)?;
+        let resume = lock.upgrade().is_some();
+        if resume && !lock.ptr_eq(&Arc::downgrade(owner)) {
+            return Err(RuntimeError::Busy);
+        }
         self.registry.set_phase(Phase::Active)?;
-        let guard = RunGuard {
+        let mut guard = RunGuard {
             registry: &self.registry,
             _lock: lock,
         };
-        self.state.reset(StateLifetime::Program)?;
+        if !resume {
+            self.state.reset(StateLifetime::Program)?;
+            *guard._lock = Arc::downgrade(owner);
+        }
         Ok(Some(guard))
     }
 }
 
 pub(crate) struct RunGuard<'a> {
     registry: &'a Registry,
-    _lock: MutexGuard<'a, ()>,
+    _lock: MutexGuard<'a, Weak<()>>,
 }
 
 impl Drop for RunGuard<'_> {
