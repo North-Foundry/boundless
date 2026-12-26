@@ -11,6 +11,9 @@ use std::sync::{
 };
 use std::time::Duration;
 
+/**
+ * Describe the configured typed channel counts.
+ */
 fn layout() -> ProcessLayout {
     ProcessLayout {
         inputs: Channels {
@@ -26,6 +29,9 @@ fn layout() -> ProcessLayout {
     }
 }
 
+/**
+ * Establish initial stationary feedback in machine order.
+ */
 fn initialize(bus: &mut VirtualBus) -> [Feedback; 1] {
     let mut feedback = [Feedback::default()];
     bus.initialize(
@@ -40,6 +46,9 @@ fn initialize(bus: &mut VirtualBus) -> [Feedback; 1] {
     feedback
 }
 
+/**
+ * Exercise stateful output response, invalid and stale data.
+ */
 #[test]
 fn automatic_device_reacts_to_current_outputs_and_preserves_sample_quality() {
     let mut count = 0;
@@ -76,6 +85,9 @@ fn automatic_device_reacts_to_current_outputs_and_preserves_sample_quality() {
     assert_eq!(inputs.numeric(0).unwrap(), Sample::Stale);
 }
 
+/**
+ * Sample an external atomic request without sharing the bus.
+ */
 #[test]
 fn manual_device_reads_atomic_external_request() {
     let request = Arc::new(AtomicU64::new(1.0_f64.to_bits()));
@@ -100,6 +112,9 @@ fn manual_device_reads_atomic_external_request() {
     }
 }
 
+/**
+ * Reject incorrect image shapes and propagate device failure.
+ */
 #[test]
 fn rejects_layout_mismatch_and_propagates_device_fault() {
     let mut bus = VirtualBus::default()

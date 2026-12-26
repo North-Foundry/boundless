@@ -68,6 +68,7 @@ fn unsuccessful_runs() {
     let dir = tempfile::tempdir().unwrap();
     for (source, timeout, message) in [
         ("G99", "1000", "compilation failed"),
+        ("G04 P0.5", "1000", "execution"),
         ("G90 G01 X100 F600", "5", "timed out"),
         ("G01 X1 F600", "1000001", "trace"),
     ] {

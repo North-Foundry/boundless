@@ -67,10 +67,16 @@ impl VirtualBus {
 }
 
 impl Bus for VirtualBus {
+    /**
+     * Describe the configured typed channel counts.
+     */
     fn layout(&self) -> ProcessLayout {
         self.layout
     }
 
+    /**
+     * Establish initial stationary feedback in machine order.
+     */
     fn initialize(
         &mut self,
         axes: &[Axis],
@@ -106,6 +112,9 @@ impl Bus for VirtualBus {
         Ok(())
     }
 
+    /**
+     * Process one batch through the simulated hardware.
+     */
     fn exchange(
         &mut self,
         commands: &[Setpoint],
@@ -163,6 +172,9 @@ impl Bus for VirtualBus {
         Ok(())
     }
 
+    /**
+     * Disable the virtual drives without an additional exchange.
+     */
     fn shutdown(&mut self) {
         for drive in &mut self.drives {
             drive.state = DriveState::Disabled;

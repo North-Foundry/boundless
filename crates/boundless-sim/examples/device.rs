@@ -5,6 +5,9 @@ use boundless_hal::{
 use boundless_sim::VirtualBus;
 use std::time::Duration;
 
+/**
+ * Echo a floating-point command through an ideal device.
+ */
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let channels = Channels {
         numeric: 1,

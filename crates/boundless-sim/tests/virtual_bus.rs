@@ -6,9 +6,15 @@ use std::time::Duration;
 
 // Test fixture for buses with an empty process layout.
 trait Step {
+    /**
+     * Exercise an axis-only exchange with empty process images.
+     */
     fn step(&mut self, commands: &[Setpoint], feedback: &mut [Feedback]) -> Result<(), DriveFault>;
 }
 impl Step for VirtualBus {
+    /**
+     * Exercise an axis-only exchange with empty process images.
+     */
     fn step(&mut self, commands: &[Setpoint], feedback: &mut [Feedback]) -> Result<(), DriveFault> {
         self.exchange(
             commands,

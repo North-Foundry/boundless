@@ -28,10 +28,16 @@ struct ObservedBus {
 }
 
 impl Bus for ObservedBus {
+    /**
+     * Describe the configured typed channel counts.
+     */
     fn layout(&self) -> ProcessLayout {
         self.inner.layout()
     }
 
+    /**
+     * Establish initial stationary feedback in machine order.
+     */
     fn initialize(
         &mut self,
         axes: &[Axis],
@@ -41,6 +47,9 @@ impl Bus for ObservedBus {
         self.inner.initialize(axes, cycle, feedback)
     }
 
+    /**
+     * Process one batch through the simulated hardware.
+     */
     fn exchange(
         &mut self,
         commands: &[Setpoint],
@@ -56,12 +65,18 @@ impl Bus for ObservedBus {
         result
     }
 
+    /**
+     * Disable the virtual drives without an additional exchange.
+     */
     fn shutdown(&mut self) {
         self.inner.shutdown();
         self.observations.shutdowns.fetch_add(1, Ordering::Release);
     }
 }
 
+/**
+ * Configure one independent linear axis.
+ */
 fn configuration() -> Configuration {
     Configuration {
         id: "output-lifecycle".into(),
@@ -78,6 +93,9 @@ fn configuration() -> Configuration {
     }
 }
 
+/**
+ * Describe the configured typed channel counts.
+ */
 fn layout() -> ProcessLayout {
     let channels = Channels {
         numeric: 1,
@@ -90,6 +108,9 @@ fn layout() -> ProcessLayout {
     }
 }
 
+/**
+ * Wait for three complete exchanges with a wall-clock deadline.
+ */
 fn wait_for_exchanges(observations: &Observations) {
     let target = observations.exchanges.load(Ordering::Acquire) + 3;
     let deadline = Instant::now() + Duration::from_secs(5);
@@ -99,6 +120,9 @@ fn wait_for_exchanges(observations: &Observations) {
     }
 }
 
+/**
+ * Verify retained references and exactly one shutdown on communication failure.
+ */
 #[test]
 fn configured_outputs_survive_pause_resume_stop_and_fault() {
     let observations = Arc::new(Observations::default());
@@ -148,6 +172,9 @@ fn configured_outputs_survive_pause_resume_stop_and_fault() {
     assert!(!observations.invalid.load(Ordering::Acquire));
 }
 
+/**
+ * Reject an incompatible output shape at startup.
+ */
 #[test]
 fn mismatched_output_layout_is_rejected_before_exchange() {
     let bus = VirtualBus::default().with_layout(layout());
@@ -155,4 +182,50 @@ fn mismatched_output_layout_is_rejected_before_exchange() {
         .process_outputs(ProcessOutputs::default())
         .build();
     assert!(result.is_err());
+}
+
+/**
+ * A retained output drives a high-index sensor only after explicit start.
+ */
+#[test]
+fn loopback_drives_configured_velocity_after_start() {
+    let shape = ProcessLayout {
+        inputs: Channels {
+            numeric: 33,
+            ..Default::default()
+        },
+        outputs: Channels {
+            numeric: 1,
+            ..Default::default()
+        },
+    };
+    let mut outputs = ProcessOutputs::new(shape.outputs).unwrap();
+    outputs.set_numeric(0, -0.75).unwrap();
+    let bus = VirtualBus::default()
+        .with_layout(shape)
+        .with_device(|sent, received| received.set_numeric(32, Sample::Value(sent.numeric(0)?)));
+    let cnc = Controller::builder(configuration(), bus, MotionConfig::Reactive { axis: 0 })
+        .process_outputs(outputs)
+        .process_velocity(32)
+        .build()
+        .unwrap();
+    let registry = cnc.registry();
+    let velocity = || {
+        registry
+            .read("/motion/axes/X/velocity")
+            .unwrap()
+            .as_f64()
+            .unwrap()
+    };
+    assert_eq!(velocity(), 0.);
+    cnc.start().unwrap();
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while (velocity() + 0.75).abs() > 1e-8 {
+        assert!(Instant::now() < deadline, "no response to loopback");
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    cnc.pause().unwrap();
+    assert_eq!(velocity(), 0.);
+    cnc.stop().unwrap();
+    cnc.try_shutdown().unwrap();
 }
