@@ -1,6 +1,7 @@
 mod capabilities;
 mod definition;
 mod linking;
+mod output;
 mod view;
 
 pub use capabilities::{
@@ -8,6 +9,7 @@ pub use capabilities::{
 };
 pub use definition::{Access, Authority, Phase, StateDefinition, StateLifetime, WritePolicy};
 pub use linking::{Bindings, Component, ComponentId, LinkedState, StateSchema};
+pub use output::{OutputReader, OutputReceipt};
 pub use view::ExternalView;
 
 use serde::Serialize;
@@ -16,7 +18,7 @@ use std::any::Any;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::marker::PhantomData;
 use std::ops::Bound;
-use std::sync::{Arc, Mutex, RwLock};
+use std::sync::{Arc, Mutex, RwLock, Weak};
 use thiserror::Error as ThisError;
 
 struct Entry {
@@ -143,6 +145,7 @@ impl<T: Send + Sync + 'static> Publication for SchemaValue<T> {
 struct Store {
     // Equal writes still identify separate process requests.
     update_id: u64,
+    output: Weak<output::Handoff>,
     phase: Phase,
     entries: BTreeMap<Arc<str>, u64>,
     by_id: HashMap<u64, Entry>,
@@ -272,6 +275,12 @@ pub enum Error {
     /// An earlier staging error invalidated this restricted transaction.
     #[error("authorized transaction was aborted")]
     TransactionAborted,
+    /// An output already has an unconfirmed update, or a handoff is already bound.
+    #[error("state output is busy")]
+    OutputBusy,
+    /// A mapped output can no longer be delivered because the reader shut down.
+    #[error("state output handoff is closed")]
+    OutputClosed,
     /// The internal synchronization primitive was poisoned.
     #[error("state registry lock was poisoned")]
     Poisoned,
@@ -517,7 +526,9 @@ impl Registry {
         let (removed, empty_indexes) = {
             let mut store = self.shared.store.write().map_err(|_| Error::Poisoned)?;
             let mut removed = Vec::new();
-            if let Some(id) = store.entries.remove(path) {
+            if let Some(&id) = store.entries.get(path) {
+                store.check_output_removal(id)?;
+                store.entries.remove(path);
                 let entry = store.by_id.remove(&id).expect("registered id");
                 store.revisions.remove(&(entry.version, id));
                 removed.push(entry);
@@ -531,6 +542,9 @@ impl Registry {
                     .collect();
                 if ids.is_empty() {
                     return Err(Error::MissingPath(path.into()));
+                }
+                for &id in &ids {
+                    store.check_output_removal(id)?;
                 }
                 removed.reserve(ids.len());
                 for id in ids {
@@ -697,7 +711,7 @@ impl Transaction {
                 return Ok(());
             }
         }
-        commit_locked(&mut store, &mut staged);
+        commit_locked(&mut store, &mut staged, None)?;
         drop(store);
         Ok(())
     }
@@ -731,7 +745,7 @@ fn commit_after_refresh(shared: &Shared, staged: &mut [Staged]) -> Result<(), Er
             staged_entry.changed = entry.publication.json() != staged_entry.publication.json();
         }
     }
-    commit_locked(&mut store, staged);
+    commit_locked(&mut store, staged, None)?;
     drop(store);
     Ok(())
 }
@@ -760,8 +774,20 @@ fn current_entry<'a>(store: &'a Store, staged: &Staged) -> Result<&'a Entry, Err
  * Publish all validated staged values under an existing write lock.
  */
 #[inline(always)]
-fn commit_locked(store: &mut Store, staged: &mut [Staged]) {
-    store.update_id += 1;
+fn commit_locked(
+    store: &mut Store,
+    staged: &mut [Staged],
+    closed: Option<&output::Handoff>,
+) -> Result<(), Error> {
+    let handoff = store.output.upgrade();
+    let handoff = output::validate_commit(handoff.as_deref(), staged, closed)?;
+    let version = store.update_id + 1;
+    if let Some(handoff) = handoff {
+        handoff.publish_batch(staged, version)?;
+    }
+    // Admission of mapped versions has succeeded. Registry readers cannot
+    // observe the following mutations until the same write lock is released.
+    store.update_id = version;
     if staged.iter().any(|staged_entry| staged_entry.changed) {
         store.generation += 1;
     }
@@ -786,6 +812,7 @@ fn commit_locked(store: &mut Store, staged: &mut [Staged]) {
             store.revisions.insert((generation, registration_id));
         }
     }
+    Ok(())
 }
 
 /**

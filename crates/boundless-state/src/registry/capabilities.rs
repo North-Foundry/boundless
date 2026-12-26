@@ -442,7 +442,13 @@ impl AuthorizedTransaction {
         cancelled: Option<&std::sync::atomic::AtomicBool>,
     ) -> Result<u64, Error> {
         let transaction = self.0.ok_or(Error::TransactionAborted)?;
-        publish(&transaction.shared, transaction.staged, false, cancelled)
+        publish(
+            &transaction.shared,
+            transaction.staged,
+            false,
+            cancelled,
+            None,
+        )
     }
 }
 
@@ -456,6 +462,7 @@ pub(super) fn publish(
     mut staged: Vec<Staged>,
     reset: bool,
     cancelled: Option<&std::sync::atomic::AtomicBool>,
+    closed: Option<&output::Handoff>,
 ) -> Result<u64, Error> {
     if staged.is_empty() {
         return Ok(0);
@@ -476,9 +483,41 @@ pub(super) fn publish(
     if cancelled.is_some_and(|flag| flag.load(std::sync::atomic::Ordering::Acquire)) {
         return Err(Error::TransactionAborted);
     }
-    commit_locked(&mut store, &mut staged);
+    commit_locked(&mut store, &mut staged, closed)?;
     if topology {
         store.topology = store.generation;
     }
     Ok(store.update_id)
+}
+
+impl OutputReceipt {
+    /**
+     * Publish a uniquely owned, externally read-only runtime integer locally
+     * after its mapped handoff has closed. The ordinary validation and phase
+     * rules still apply. The update receives no transmission acknowledgement.
+     */
+    pub fn write_closed(&self, writer: &WriteHandle<i64>, value: i64) -> Result<(), Error> {
+        let metadata = writer.contract.metadata();
+        if metadata.lifetime != StateLifetime::Runtime
+            || metadata.access != Access::ReadOnly
+            || metadata.writers.len() != 1
+            || metadata.policy != WritePolicy::Anytime
+        {
+            return Err(Error::AccessDenied(writer.target.handle.path.to_string()));
+        }
+        if self.handoff.registry_id() != writer.target.registry.shared.id {
+            return Err(Error::ForeignHandle);
+        }
+        let mut transaction = AuthorizedTransaction::new(&writer.target.registry);
+        transaction.set(writer, value)?;
+        let transaction = transaction.0.expect("successfully staged write");
+        publish(
+            &transaction.shared,
+            transaction.staged,
+            false,
+            None,
+            Some(&self.handoff),
+        )
+        .map(|_| ())
+    }
 }

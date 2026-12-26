@@ -38,6 +38,17 @@ mod serializer;
 
 pub use registry::{
     Access, Authority, AuthorizedTransaction, Batch, Bindings, Component, ComponentId, Error,
-    ExternalView, Handle, LinkedState, Observer, Phase, ReadHandle, ReadSnapshot, ReadWriteHandle,
-    Registry, StateDefinition, StateLifetime, StateSchema, Transaction, WriteHandle, WritePolicy,
+    ExternalView, Handle, LinkedState, Observer, OutputReader, OutputReceipt, Phase, ReadHandle,
+    ReadSnapshot, ReadWriteHandle, Registry, StateDefinition, StateLifetime, StateSchema,
+    Transaction, WriteHandle, WritePolicy,
 };
+
+#[cfg(feature = "process-timing")]
+static OUTPUT_OBSERVER: std::sync::OnceLock<fn(u64)> = std::sync::OnceLock::new();
+
+/// Benchmark-only observation immediately before releasing a mapped update.
+/// The observer runs under the store lock and must never reenter the registry.
+#[cfg(feature = "process-timing")]
+pub fn set_output_observer(observer: fn(u64)) -> Result<(), fn(u64)> {
+    OUTPUT_OBSERVER.set(observer)
+}

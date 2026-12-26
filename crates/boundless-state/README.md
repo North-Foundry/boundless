@@ -116,6 +116,46 @@ same path does not make an older handle valid again. Non-finite `f32` or `f64`
 values are rejected recursively, including inside optional or structured
 serializable values.
 
+## Cyclic scalar output handoff
+
+`Bindings::output_handoff` resolves initialized, externally readable Runtime
+or Configuration states of type `bool`, `i64`, or `f64` into a single
+`OutputReader` and an off-worker `OutputReceipt`. Repeated paths share one
+pending slot but retain their destination indices. An empty handoff is valid.
+
+Each ordinary authorized write, including external writes and resets, checks
+all its mapped registrations under the store write lock. `Error::OutputBusy`
+rejects the entire batch if any mapped slot is still pending. Independent
+slots can be written separately. Every accepted mapped write receives its own
+registry write ID, including writes of equal values. The store stages the
+whole mapped transaction and admits it with one release operation before
+updating the registry under the same write lock. Readers of registry values
+therefore still observe the whole transaction. The handoff adds no heap
+allocations to the commit path.
+
+The consumer applies `initial(index)` during setup. Before each exchange it
+captures `cutoff()` once and reads `pending(index, cutoff)` for every
+destination. After a successful exchange it confirms that cutoff with
+`confirm(cutoff)`. Failed exchanges leave pending values in place. The
+worker uses only indexed scalar loads and atomic operations. The receipt's
+`transmitted(index, version)` reports confirmation for an accepted write ID
+of that mapped state, including older accepted writes. Initial values and
+unconfirmed writes do not qualify. Receipt queries require the version of a
+successful commit to the requested state; write IDs are shared across the
+registry and can have gaps for that state.
+
+Call `OutputReader::close` after the final successful confirmation. Dropping
+the reader also closes admission to its mapped registrations. Closure and
+mapped publication are atomically ordered. If closure wins, the commit returns
+`Error::OutputClosed` without changing registry values. If publication wins,
+the accepted commit completes and any unconfirmed delivery is cancelled.
+Receipts retain historical successful transmissions. The owner retains a
+receipt until the worker has shut down so cyclic teardown does not free the
+handoff. `OutputReceipt::write_closed`
+permits a validated local-only write to a mapped, uniquely owned, externally
+read-only runtime integer once closed. Mapped registration removal and a new
+handoff require teardown of both endpoints (including receipt clones).
+
 ## Benchmark
 
 The crate-owned benchmarks live in `benches/performance/`:

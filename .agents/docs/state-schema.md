@@ -267,3 +267,10 @@ Registry operations use locks and serialize values. Resolve paths and
 permissions outside the cyclic worker. The [process mapping](process-mapping.md)
 guide describes the preallocated exchange boundary and input ownership.
 Ordinary state handles remain outside the worker.
+
+Mapped scalar writes reserve one pending slot per registration under the
+existing store write lock. A transaction checks all slots before changing
+state and publishes them with one cutoff. Saturation returns `OutputBusy`
+without partial commit; a closed consumer returns `OutputClosed`. Successful
+HAL confirmation releases capacity independently of the actor. Fan-out shares
+the registration slot. See [process mapping](process-mapping.md).

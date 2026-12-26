@@ -153,3 +153,51 @@ fn contended_refresh_commit_does_not_allocate() {
         assert_eq!(refresh.counters.allocated_bytes, 0, "{refresh:?}");
     }
 }
+
+#[test]
+/**
+ * Verify an equal-value mapped commit adds no allocation to the locked commit,
+ * and the cyclic reader acquires and confirms without heap activity.
+ */
+fn output_handoff_acquisition_and_confirmation_do_not_allocate() {
+    use boundless_state::{Access, Component, StateDefinition, StateLifetime, StateSchema};
+
+    let registry = Registry::new();
+    let authority = registry.authority();
+    let mut component = Component::default();
+    component.declare(
+        StateDefinition::new("/output", true)
+            .lifetime(StateLifetime::Runtime)
+            .external_access(Access::ReadOnly)
+            .allow_read(&authority)
+            .allow_write(&authority),
+    );
+    component.require_read_write::<bool>("/output");
+    let mut schema = StateSchema::default();
+    let id = schema.add(&authority, component);
+    let linked = registry.link(schema).unwrap();
+    let bindings = linked.bindings(id).unwrap();
+    let writer = bindings.write::<bool>("/output").unwrap();
+    let (mut reader, receipt) = bindings.output_handoff(&["/output", "/output"]).unwrap();
+    for _ in 0..1_000 {
+        let mut batch = bindings.transaction();
+        batch.set(&writer, true).unwrap();
+        let (version, commit) = measure(|| batch.commit_versioned().unwrap());
+        assert_eq!(commit.counters.allocation_count, 0, "{commit:?}");
+        assert_eq!(commit.counters.allocated_bytes, 0, "{commit:?}");
+        let (_, exchange) = measure(|| {
+            let cutoff = reader.cutoff();
+            assert_eq!(reader.pending(0, cutoff), Some((1, version)));
+            assert_eq!(reader.pending(1, cutoff), Some((1, version)));
+            reader.confirm(cutoff);
+            assert_eq!(reader.pending(0, cutoff), None);
+            black_box(receipt.transmitted(0, version));
+        });
+        assert_no_heap_activity(exchange, "mapped reader exchange");
+    }
+    let (_, closure) = measure(|| reader.close());
+    assert_no_heap_activity(closure, "reader close");
+    let (_, shutdown) = measure(|| drop(reader));
+    assert_no_heap_activity(shutdown, "reader teardown with live receipt");
+    assert!(receipt.closed());
+}

@@ -6,6 +6,9 @@ edition.workspace = true
 authors.workspace = true
 autobenches = false
 
+[features]
+process-timing = []
+
 [dependencies]
 serde.workspace = true
 serde_json.workspace = true
