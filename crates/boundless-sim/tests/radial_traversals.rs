@@ -1,17 +1,18 @@
 //! Public CNC integration of standard radial geometry.
 
 use boundless_cnc::{
-    Axis, Bus, Configuration, Controller, CycleScheduler, DriveFault, Feedback, Limits,
-    MotionConfig, ProcessInputs, SchedulingError, SchedulingStatus, Setpoint,
+    Axis, Bus, Configuration, Controller, CycleScheduler, Limits, MotionConfig, SchedulingError,
+    SchedulingStatus,
+};
+use boundless_sdk::hal::{
+    Channels, DriveFault, Feedback, ProcessInputs, ProcessLayout, ProcessOutputs, Sample, Setpoint,
 };
 use boundless_sdk::{
     AxisKinematicLimit, AxisKinematicLimits, AxisSpace, TraversalConfig, TraversalItem,
     TraversalPath, TraversalSequence,
 };
-use boundless_standard::{
-    VirtualBus,
-    edm::{RadialDirection, RadialVectorConfig, generate_radial_vectors},
-};
+use boundless_sim::VirtualBus;
+use boundless_standard::edm::{RadialDirection, RadialVectorConfig, generate_radial_vectors};
 use std::{
     sync::{
         Arc,
@@ -67,26 +68,23 @@ impl Bus for ControlledBus {
     }
 
     /**
-     * Mirror each outgoing batch on the virtual drives.
+     * Advertise the demand channel used by the traversal controller.
      */
-    fn cycle(
-        &mut self,
-        commands: &[Setpoint],
-        feedback: &mut [Feedback],
-    ) -> Result<(), DriveFault> {
-        self.bus.cycle(commands, feedback)
+    fn layout(&self) -> ProcessLayout {
+        self.bus.layout()
     }
 
     /**
      * Supply slow forward, reverse and recovery requests at observed positions.
      */
-    fn cycle_with_inputs(
+    fn exchange(
         &mut self,
         commands: &[Setpoint],
+        outputs: &ProcessOutputs,
         feedback: &mut [Feedback],
-        exchange: u64,
-    ) -> Result<ProcessInputs, DriveFault> {
-        self.bus.cycle(commands, feedback)?;
+        inputs: &mut ProcessInputs,
+    ) -> Result<(), DriveFault> {
+        self.bus.exchange(commands, outputs, feedback, inputs)?;
         let x = commands[0];
         match self.stage {
             0 if x.velocity < -0.0001 => {
@@ -102,13 +100,14 @@ impl Bus for ControlledBus {
             }
             _ => {}
         }
-        let mut inputs = ProcessInputs::new(exchange);
-        inputs.numeric[0] = Some(match self.stage {
-            0 => 0.01,
-            2 => -1.,
-            _ => 1.,
-        });
-        Ok(inputs)
+        inputs.set_numeric(
+            0,
+            Sample::Value(match self.stage {
+                0 => 0.01,
+                2 => -1.,
+                _ => 1.,
+            }),
+        )
     }
 
     /**
@@ -177,7 +176,13 @@ fn radial_vectors_timeout_reverse_and_complete_at_origin() {
     };
     let observations = Arc::new(AtomicU8::new(0));
     let bus = ControlledBus {
-        bus: VirtualBus::default(),
+        bus: VirtualBus::default().with_layout(ProcessLayout {
+            inputs: Channels {
+                numeric: 1,
+                ..Default::default()
+            },
+            ..Default::default()
+        }),
         stage: 0,
         observations: Arc::clone(&observations),
     };

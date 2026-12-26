@@ -14,7 +14,7 @@ pub use boundless_primitives::{
     AdaptiveWindow, ConstantVelocityProfile, Dwell, ExactStopLookAhead, FixedWindow,
     ForwardBackwardLookAhead, LinearMovement, LinearMovementBuilder, SCurveMotionLaw,
     SCurveProfile, TimedMovementPrimitive, TrapezoidalProfileGenerator, TrapezoidalVelocityProfile,
-    VirtualBus, look_ahead, primitives, profiles, streaming,
+    look_ahead, primitives, profiles, streaming,
 };
 pub use metrics::EuclideanMetric;
 pub use path_strategy::{CircularBlendingStrategy, ExactPathStrategy};

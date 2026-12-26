@@ -1,16 +1,14 @@
 [package]
 name = "boundless-sim"
-description = "Deterministic virtual motion and commanded position traces"
+description = "Virtual machines and process devices for Boundless"
 version.workspace = true
 edition.workspace = true
 authors.workspace = true
 
 [dependencies]
-boundless-standard.workspace = true
-boundless-sdk.workspace = true
-thiserror.workspace = true
-serde_json.workspace = true
-tempfile.workspace = true
+boundless-hal.workspace = true
 
 [dev-dependencies]
 boundless-cnc.workspace = true
+boundless-sdk.workspace = true
+boundless-standard.workspace = true

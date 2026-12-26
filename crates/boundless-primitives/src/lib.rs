@@ -14,6 +14,3 @@ pub use profiles::{
 
 pub mod streaming;
 pub use streaming::{AdaptiveWindow, FixedWindow};
-
-mod virtual_bus;
-pub use virtual_bus::VirtualBus;
