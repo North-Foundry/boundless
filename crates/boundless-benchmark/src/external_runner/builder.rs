@@ -355,12 +355,9 @@ impl ExternalBuildManager {
             }
         }
         let bin_directory = self.bin_directory.as_ref().expect("reserved above");
-        let binary_name = format!(
-            "harness-{}-{}",
-            definition.crate_name,
-            implementation_fingerprint_safe(definition)
-        );
-        let binary = bin_directory.join(binary_name);
+        // A balanced comparison revisits cached builds in reverse order.
+        // Each cache miss owns a distinct file until the manager is dropped.
+        let binary = bin_directory.join(format!("harness-{}", self.cache.len()));
         if let Err(error) = fs::copy(&executable, &binary) {
             self.cleanup_workspace(worktree, &container);
             return ExternalBuildOutcome::Failed(
@@ -507,12 +504,6 @@ impl Drop for ExternalBuildManager {
     fn drop(&mut self) {
         let _ = self.finish();
     }
-}
-
-fn implementation_fingerprint_safe(definition: &BlbDefinition) -> String {
-    definition
-        .implementation_fingerprint()
-        .unwrap_or_else(|_| definition.fingerprint.clone())
 }
 
 /**

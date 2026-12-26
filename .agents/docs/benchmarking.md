@@ -983,3 +983,14 @@ harness enables the requested features on the subject dependency. The
 definition fingerprint includes each directive and replay uses the recorded
 build features. A historical revision without the feature cannot supply these
 observations. Use an unchanged shared workload for historical comparison.
+
+## Balanced build isolation
+
+The build manager retains a separate executable per cache entry for the
+entire forward and reverse comparison. An earlier runner keyed the binary
+filename by the workload alone. Building a candidate could replace the file
+referenced by the baseline cache entry. Historical balanced comparisons from
+that runner need remeasurement before reuse, even if marked Valid. Single
+checkpoint measurements do not revisit a replaced binary. The end-to-end
+test checks both passes using two implementations with known distinct return
+values and verifies replay.

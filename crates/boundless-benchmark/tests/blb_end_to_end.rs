@@ -68,7 +68,14 @@ impl ExternalBenchmark for DemoBenchmark {
         )
         .expect("definition");
         let value = MetricValue::from_samples(definition, &samples).expect("metric");
-        ExternalResult::passed(&self.identity(), vec![value]).expect("result")
+        // Preserve the actual implementation result for each pass so that
+        // timing noise cannot conceal a binary reused for the wrong revision.
+        let answer = MetricDefinition::new(
+            "answer", "Computed value", MetricUnit::Count, MetricDirection::Neutral,
+            MetricTolerance::noisy(0.05), value.definition.comparability.clone(),
+        ).unwrap();
+        let answer = MetricValue::from_samples(answer, &[demo::compute(7) as f64]).unwrap();
+        ExternalResult::passed(&self.identity(), vec![value, answer]).expect("result")
     }
 }
 
@@ -262,8 +269,19 @@ fn clean_historical_comparison_dirty_policy_logs_and_replay_work_end_to_end() {
             .iter()
             .all(|checkpoint| checkpoint.status == ReportCheckpointStatus::Measured)
     );
-    assert_eq!(report.checkpoints[0].metrics.len(), 1);
-    assert_eq!(report.checkpoints[1].metrics.len(), 1);
+    assert_eq!(report.checkpoints[0].metrics.len(), 2);
+    assert_eq!(report.checkpoints[1].metrics.len(), 2);
+    for (checkpoint, expected) in report.checkpoints.iter().zip([8., 9.]) {
+        let answers = checkpoint
+            .metrics
+            .iter()
+            .find(|m| m.definition.id == "answer")
+            .unwrap();
+        assert_eq!(
+            answers.observations.as_deref(),
+            Some([expected, expected].as_slice())
+        );
+    }
     assert_eq!(report.execution.settings.warmup_operations, 100);
     assert_eq!(report.execution.settings.iterations, 1_000);
     assert_eq!(report.execution.settings.repetitions, 1);
@@ -283,7 +301,7 @@ fn clean_historical_comparison_dirty_policy_logs_and_replay_work_end_to_end() {
     );
     assert_eq!(report.comparisons.len(), 1);
     assert!(report.comparisons[0].comparable);
-    assert_eq!(report.comparisons[0].metrics.len(), 1);
+    assert_eq!(report.comparisons[0].metrics.len(), 2);
     assert_ne!(
         report.comparisons[0].status,
         OverallComparisonStatus::Failed
