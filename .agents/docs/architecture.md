@@ -166,9 +166,11 @@ retain their existing contracts. See [cyclic control](platform.md#cyclic-reactiv
 
 ### Sequential motion operations
 
-The SDK defines the ordered operation descriptions. CNC binds their machine
-references and dispatches one active source on the existing worker. See
-[mixed programs](mixed-operations.md) for admission, handoff and observation.
+The SDK defines ordered operation descriptions and lazy input. A producer
+binds and prepares sources outside the worker; CNC dispatches one active
+source on the existing worker. See
+[streaming mixed programs](mixed-operations.md) for producer ownership, bounded
+queues, admission, handoff and observation.
 The [instruction context](instruction-context.md) describes the
 separate runtime boundary for typed shared state and ordered process effects.
 
@@ -255,3 +257,6 @@ This signal stays outside the cyclic worker.
 The SDK collects associations, CNC resolves and publishes them, and HAL owns
 typed channel layouts. State owns permissions and transactions; simulation
 provides signal devices. See [process mapping](process-mapping.md).
+
+The future [executable macro contract](executable-macros.md) belongs at the
+ordered execution boundary. It does not move proprietary code into the worker.

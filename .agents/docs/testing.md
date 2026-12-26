@@ -489,3 +489,13 @@ cover full turns, crossing branches, knots and local rounding at large offsets.
 The stress test covers 1,044,000 ticks across the four path families with
 the heap guard enabled. It independently evaluates axis frames, derivatives,
 jerk-based Taylor bounds, stationary holds and rejection atomicity.
+
+## Streaming mixed operations
+
+Exercise lazy sources larger than the queue, prolonged backpressure,
+planned continuity across chunks, modal state, source transitions and
+controlled starvation. Cover explicit end, pause/resume, stop and fault
+while work is pending. Check that the producer reclaims resources and the
+worker performs no heap activity. Stress at least one million cycles across
+multiple windows and include an external SDK fixture for lazy construction.
+See [mixed operations](mixed-operations.md) for the public contracts.

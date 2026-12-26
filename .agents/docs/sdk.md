@@ -305,3 +305,11 @@ to create private per-session state or `certified_prefix` to prove a finite
 selection. Incremental strategies return their own proof length. Zero always
 declines certification. Opt into `MotionLaw::deterministic` only for repeatable
 bounds, durations, fits and endpoint derivatives under unchanged inputs.
+
+## Mixed operation sources
+
+The SDK exports `MotionOperation`, `OperationKind` and `OperationStream`
+for ordered CNC programs. `OperationStream::new` accepts a sendable exact-size
+iterator and the maximum item count of any traversal. The producer pulls
+items outside the cyclic worker; adjacent planned chunks share a span. See
+[mixed operations](mixed-operations.md) for admission and lifecycle.

@@ -13,6 +13,8 @@ Prepared standard movements use reusable command and diagnostic storage,
 bounded events and deferred reclamation. The caller supplies logical time
 and handles capacity stops. [Streaming](streaming.md) admits resolved affine
 blocks into a bounded window and replaces future motion between ticks.
+[Mixed operations](mixed-operations.md) use bounded producer and consumer
+handoffs for planned, reactive and traversal sources.
 
 An independent `boundless-kinematics` crate provides generic mechanical graphs,
 joint models, frames, transmissions, constraints, forward frame evaluation,

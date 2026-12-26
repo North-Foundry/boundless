@@ -37,6 +37,8 @@ calls, sent commands or side effects outside this API.
 
 Compilation and download leave values alone. Each new producer run resets
 Program values, preserves Configuration, and creates fresh modal fields.
+Adjacent planned chunks in a [mixed stream](mixed-operations.md) share a
+planning span and modal context.
 A stateful runtime rejects overlapping producers with `RuntimeError::Busy`.
 Separate machine runtimes have independent environments. Stateless runs
 can proceed concurrently. A hold inside the producer gate retains the run.
@@ -51,7 +53,7 @@ supported by preparation handlers.
 lead physical motion. Do not infer machine position, safety permission or
 output application from that view. The separate process mapping publishes selected runtime values and samples
 outputs asynchronously; it does not synchronize programmed state to motion.
-The future mixed execution boundary must acquire fresh physical values at
+Future executable macros must acquire fresh physical values at
 execution and apply ordered effects there. See [conical orbit](conical-orbit.md).
 
 ## Shared state and validation
@@ -120,3 +122,5 @@ and observation. Programmed state is linked and authorized per instruction. Orde
 Symbolic channel mapping is available independently.
 
 See [process mapping](process-mapping.md) for channel resolution and ownership.
+
+The planned execution-time macro contract is documented in [executable macros](executable-macros.md).

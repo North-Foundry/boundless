@@ -35,6 +35,7 @@ Choose `MotionConfig::default()` for planned execution on every slot,
 `MotionConfig::Planned { axes: Some(ownership) }` for a planned subset,
 `MotionConfig::Reactive { axis }` for one velocity axis, or
 `MotionConfig::composite(planned, axis, check)` for the persistent pair.
+For sequential sources use the bounded [mixed operation stream](mixed-operations.md).
 The one-time mechanical check may borrow startup data. It runs after
 checking disjointness and before initializing hardware for this pair.
 For `MotionConfig::traversals(sequence, limits, check)` the check instead

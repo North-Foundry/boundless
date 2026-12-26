@@ -98,6 +98,11 @@ Acceleration is zero at every temporal join.
 conditional prefix proofs, adaptive publication, and prepared continuation
 replacement under one exclusive owner.
 
+[Mixed operation streaming](mixed-operations.md) connects bounded production
+to the existing CNC worker and preserves planned lookahead across adjacent
+chunks. [Executable macros](executable-macros.md) and ordered macro process
+effects remain future work.
+
 Deferred temporal work includes acceleration-state look-ahead, concurrent publication, streamed blending, dynamic feed override, active-motion replanning, constrained fixed-duration planning, arbitrary-parameter curve projection, and independent runtime kinematic validation compatible with arbitrary custom primitives. Deferred mechanical work includes motion-executor integration, closed-chain execution and general hard-constraint solving, dedicated gantry/CoreXY/robot/hexapod models, and dynamic plugin loading. Deferred mathematical work includes a measured review of the default solver, broader column-scaling experiments, and larger-matrix performance work if industrial workloads require it. Curvature-continuous blending, explicit mixed-unit metric policies, PLC and process integration, hardware drivers, real-time execution and visualization remain out of scope. Dedicated performance hardware, persistent historical artifact services, and automated GitHub performance baselines remain future infrastructure work.
 
 ## Bidirectional HAL and simulation

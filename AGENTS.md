@@ -19,7 +19,8 @@ This is the single project instruction entry point. Read the applicable document
 - [execution.md](.agents/docs/execution.md) — executor lifecycle, states, time accounting, and snapshots.
 - [prepared-execution.md](.agents/docs/prepared-execution.md) — prepared workspace, capacities, borrowed observations, event continuation, and verified allocation boundaries.
 - [strategy-interfaces.md](.agents/docs/strategy-interfaces.md) — SDK traversal contracts, public CNC activation and observations.
-- [mixed-operations.md](.agents/docs/mixed-operations.md) — finite CNC programs, settled transitions and observation.
+- [executable-macros.md](.agents/docs/executable-macros.md) — future executable macro boundaries, authority and lifecycle.
+- [mixed-operations.md](.agents/docs/mixed-operations.md) — bounded mixed operation streams, ownership, transitions and observation.
 - [process-mapping.md](.agents/docs/process-mapping.md) — symbolic HAL mapping, permissions, publication timing and lifecycle projection.
 - [state-schema.md](.agents/docs/state-schema.md) — typed state declarations, dependency linking, grants, write phases and filtered observation.
 - [instruction-context.md](.agents/docs/instruction-context.md) — programmed state, handler authority, admission, retries and future process I/O.

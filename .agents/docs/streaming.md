@@ -1,5 +1,8 @@
 # Incremental affine streaming
 
+For the producer, queue and source handoffs above this planner, see
+[streaming mixed operations](mixed-operations.md).
+
 Use the [simulation example](../../crates/boundless-standard/examples/streaming.rs)
 for a complete host loop and the [report](../../STREAMING_LOOK_AHEAD_REPORT.md)
 for the propagation proof, numerical limits and cost measurements.
