@@ -1,6 +1,6 @@
 use boundless_hal::{
-    Axis, Bus, DriveFault, DriveState, Feedback, ProcessInputs, ProcessLayout, ProcessOutputs,
-    Setpoint,
+    Axis, Bus, ChannelLayout, DriveFault, DriveState, Feedback, ProcessInputs, ProcessLayout,
+    ProcessOutputs, Setpoint,
 };
 use std::time::Duration;
 
@@ -18,7 +18,10 @@ pub struct VirtualBus {
     cycles: u64,
     fault: Option<(u64, usize)>,
     layout: ProcessLayout,
+    channels: Option<ChannelLayout>,
+    device_layout: Option<boundless_hal::LayoutId>,
     devices: Vec<Box<Device>>,
+    writers: Option<boundless_hal::InputWriters>,
     observer: Option<Box<Observer>>,
 }
 
@@ -26,6 +29,16 @@ impl VirtualBus {
     /// Configure the process image dimensions before initialization.
     pub fn with_layout(mut self, layout: ProcessLayout) -> Self {
         self.layout = layout;
+        self.channels = None;
+        self
+    }
+
+    /**
+     * Configure symbolic channels and their corresponding process image dimensions.
+     */
+    pub fn with_channels(mut self, layout: ChannelLayout) -> Self {
+        self.layout = layout.layout();
+        self.channels = Some(layout);
         self
     }
 
@@ -39,6 +52,9 @@ impl VirtualBus {
         + Send
         + 'static,
     ) -> Self {
+        if self.device_layout.is_none() {
+            self.device_layout = self.channels.as_ref().map(ChannelLayout::id);
+        }
         self.devices.push(Box::new(device));
         self
     }
@@ -75,6 +91,13 @@ impl Bus for VirtualBus {
     }
 
     /**
+     * Return the symbolic layout when one was configured.
+     */
+    fn channel_layout(&self) -> Option<&ChannelLayout> {
+        self.channels.as_ref()
+    }
+
+    /**
      * Establish initial stationary feedback in machine order.
      */
     fn initialize(
@@ -84,7 +107,10 @@ impl Bus for VirtualBus {
         feedback: &mut [Feedback],
     ) -> Result<(), DriveFault> {
         self.layout.validate()?;
-        if cycle.is_zero()
+        if self
+            .device_layout
+            .is_some_and(|id| self.channels.as_ref().map(ChannelLayout::id) != Some(id))
+            || cycle.is_zero()
             || axes.is_empty()
             || axes.len() != feedback.len()
             || axes.iter().enumerate().any(|(index, axis)| {
@@ -98,6 +124,9 @@ impl Bus for VirtualBus {
         {
             return Err(DriveFault::Configuration);
         }
+        self.writers = (self.devices.len() > 1)
+            .then(|| boundless_hal::InputWriters::new(self.layout.inputs))
+            .transpose()?;
         self.axes = axes.to_vec();
         self.cycles = 0;
         self.drives = axes
@@ -153,9 +182,13 @@ impl Bus for VirtualBus {
                 feedback.copy_from_slice(&self.drives);
                 return Err(DriveFault::Axis(index));
             }
-            for device in &mut self.devices {
+            for (id, device) in self.devices.iter_mut().enumerate() {
                 let exchange = inputs.exchange();
-                device(outputs, inputs)?;
+                if let Some(writers) = &mut self.writers {
+                    writers.write(id, inputs, |image| device(outputs, image))?;
+                } else {
+                    device(outputs, inputs)?;
+                }
                 if inputs.channels() != self.layout.inputs || inputs.exchange() != exchange {
                     return Err(DriveFault::Batch);
                 }

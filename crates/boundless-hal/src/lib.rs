@@ -2,5 +2,7 @@
 #![forbid(unsafe_code)]
 mod bus;
 pub use bus::{Axis, Bus, DriveFault, DriveState, Feedback, Setpoint};
+mod channel;
+pub use channel::{ChannelLayout, ChannelValue, Input, LayoutBuilder, LayoutId, Output};
 mod process;
-pub use process::{Channels, ProcessInputs, ProcessLayout, ProcessOutputs, Sample};
+pub use process::{Channels, InputWriters, ProcessInputs, ProcessLayout, ProcessOutputs, Sample};

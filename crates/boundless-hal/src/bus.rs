@@ -1,4 +1,4 @@
-use crate::{ProcessInputs, ProcessLayout, ProcessOutputs};
+use crate::{ChannelLayout, ProcessInputs, ProcessLayout, ProcessOutputs};
 use std::time::Duration;
 use thiserror::Error;
 
@@ -125,6 +125,14 @@ pub trait Bus: Send + 'static {
      */
     fn layout(&self) -> ProcessLayout {
         ProcessLayout::default()
+    }
+
+    /**
+     * Return the optional symbolic layout used to validate bindings at setup.
+     * Its dimensions must match the raw layout for the connection.
+     */
+    fn channel_layout(&self) -> Option<&ChannelLayout> {
+        None
     }
 
     /**

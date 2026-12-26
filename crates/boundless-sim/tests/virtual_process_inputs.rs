@@ -207,3 +207,41 @@ fn devices_exchange_all_types_in_one_batch() {
         }
     }
 }
+
+/**
+ * A callback cannot take over a channel claimed by another device,
+ * even across exchanges or when the first explicitly reported absence.
+ */
+#[test]
+fn rejects_competing_device_writers() {
+    for slot in 0..3 {
+        let mut bus = VirtualBus::default().with_layout(layout());
+        for id in 1..=2 {
+            bus = bus.with_device(move |_, image| {
+                if image.exchange() == id {
+                    let _ = match slot {
+                        0 => image.set_numeric(0, Sample::Missing),
+                        1 => image.set_integer(0, Sample::Value(41)),
+                        _ => image.set_digital(0, Sample::Stale),
+                    };
+                }
+                Ok(())
+            });
+        }
+        let mut feedback = initialize(&mut bus);
+        let mut inputs = ProcessInputs::new(layout().inputs).unwrap();
+        let outputs = ProcessOutputs::new(layout().outputs).unwrap();
+        for n in 1..=2 {
+            inputs.begin(n);
+            let result = bus.exchange(&[Setpoint::default()], &outputs, &mut feedback, &mut inputs);
+            assert_eq!(
+                result,
+                if n == 1 {
+                    Ok(())
+                } else {
+                    Err(DriveFault::Batch)
+                }
+            );
+        }
+    }
+}
