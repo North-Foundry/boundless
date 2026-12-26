@@ -3,7 +3,6 @@
 use boundless_cnc::{
     Axis, AxisOwnership, Configuration, Controller, Error, Limits, Mode, MotionConfig,
 };
-use boundless_primitives::VirtualBus;
 use boundless_runtime::{InstructionContext, Runtime};
 use boundless_sdk::{
     AxisSpace, AxisTarget, FeedRate, MotionOperation,
@@ -13,6 +12,7 @@ use boundless_sdk::{
     },
     motion_context::MotionContext,
 };
+use boundless_sim::VirtualBus;
 use boundless_standard::dialects::standard;
 use std::{
     thread,

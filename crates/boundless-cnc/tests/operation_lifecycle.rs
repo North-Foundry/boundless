@@ -77,10 +77,22 @@ impl Bus for TestBus {
     /**
      * Follow the exchanged references and record the first drive.
      */
-    fn cycle(
+    fn layout(&self) -> boundless_sdk::hal::ProcessLayout {
+        boundless_sdk::hal::ProcessLayout {
+            inputs: boundless_sdk::hal::Channels {
+                numeric: 4,
+                ..Default::default()
+            },
+            ..Default::default()
+        }
+    }
+
+    fn exchange(
         &mut self,
         commands: &[Setpoint],
+        _outputs: &boundless_sdk::hal::ProcessOutputs,
         feedback: &mut [Feedback],
+        inputs: &mut ProcessInputs,
     ) -> Result<(), DriveFault> {
         for (drive, command) in feedback.iter_mut().zip(commands) {
             drive.position = command.position;
@@ -94,32 +106,27 @@ impl Bus for TestBus {
             .velocity
             .store(commands[0].velocity.to_bits(), Ordering::Release);
         self.0.exchanges.fetch_add(1, Ordering::Release);
-        Ok(())
-    }
-
-    /**
-     * Supply a selectable process image for the following exchange.
-     */
-    fn cycle_with_inputs(
-        &mut self,
-        commands: &[Setpoint],
-        feedback: &mut [Feedback],
-        exchange: u64,
-    ) -> Result<ProcessInputs, DriveFault> {
-        self.cycle(commands, feedback)?;
-        let mut inputs = ProcessInputs::new(exchange);
-        inputs.numeric[0] = match self.0.demand.load(Ordering::Acquire) {
+        let mode = self.0.demand.load(Ordering::Acquire);
+        let value = match mode {
             1 => Some(0.),
             2 => None,
             3 => Some(f64::NAN),
-            4 => {
-                inputs.exchange = exchange.wrapping_sub(1);
-                Some(1.)
-            }
+            4 => None,
             5 => Some(1.01),
             _ => Some(1.),
         };
-        Ok(inputs)
+        inputs.set_numeric(
+            0,
+            if mode == 4 {
+                boundless_sdk::hal::Sample::Stale
+            } else {
+                value.map_or(
+                    boundless_sdk::hal::Sample::Missing,
+                    boundless_sdk::hal::Sample::Value,
+                )
+            },
+        )?;
+        Ok(())
     }
 
     /**
@@ -420,7 +427,7 @@ fn invalid_sequences_and_entries_are_rejected() {
         vec![MotionOperation::Reactive {
             path,
             limits: geometry(0., 1.).1,
-            channel: ProcessInputs::NUMERIC_COUNT,
+            channel: 4,
             max_advance_velocity: 2.,
             max_retract_velocity: 2.,
         }],

@@ -2,7 +2,7 @@ use boundless_cnc::{
     Axis, AxisOwnership, Configuration, Controller, CycleScheduler, Error, Limits, Mode,
     SchedulingError, SchedulingStatus,
 };
-use boundless_primitives::VirtualBus;
+use boundless_sim::VirtualBus;
 use std::{
     cell::Cell,
     sync::{

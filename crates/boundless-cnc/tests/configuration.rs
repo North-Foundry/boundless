@@ -1,6 +1,6 @@
 use boundless_cnc::{Axis, Bus, Configuration, Controller, Error, Limits, Mode};
 use boundless_hal::{DriveFault, DriveState, Feedback, Setpoint};
-use boundless_primitives::VirtualBus;
+use boundless_sim::VirtualBus;
 use std::{
     sync::{
         Arc,
@@ -136,10 +136,12 @@ impl Bus for FailingBus {
     /**
      * Never called because initialization fails.
      */
-    fn cycle(
+    fn exchange(
         &mut self,
         _commands: &[Setpoint],
+        _outputs: &boundless_sdk::hal::ProcessOutputs,
         _feedback: &mut [Feedback],
+        _inputs: &mut boundless_sdk::hal::ProcessInputs,
     ) -> Result<(), DriveFault> {
         panic!("cyclic exchange after failed initialization")
     }
@@ -204,10 +206,12 @@ impl Bus for MovingBus {
     /**
      * Never called because startup rejects moving feedback.
      */
-    fn cycle(
+    fn exchange(
         &mut self,
         _commands: &[Setpoint],
+        _outputs: &boundless_sdk::hal::ProcessOutputs,
         _feedback: &mut [Feedback],
+        _inputs: &mut boundless_sdk::hal::ProcessInputs,
     ) -> Result<(), DriveFault> {
         panic!("cyclic exchange after moving initial feedback")
     }

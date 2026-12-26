@@ -2,7 +2,7 @@ use boundless_cnc::{
     Axis, AxisOwnership, Bus, Configuration, Controller, DriveFault, Error, Feedback, Limits, Mode,
     Setpoint,
 };
-use boundless_primitives::VirtualBus;
+use boundless_sim::VirtualBus;
 use std::{
     sync::{
         Arc,
@@ -62,10 +62,12 @@ impl Bus for MeasuredBus {
     /**
      * Check every command for movement in the unowned slots.
      */
-    fn cycle(
+    fn exchange(
         &mut self,
         commands: &[Setpoint],
+        outputs: &boundless_sdk::hal::ProcessOutputs,
         feedback: &mut [Feedback],
+        inputs: &mut boundless_sdk::hal::ProcessInputs,
     ) -> Result<(), DriveFault> {
         if commands.len() != 5
             || [0, 2, 4].iter().any(|&index| {
@@ -75,7 +77,7 @@ impl Bus for MeasuredBus {
         {
             self.held_changed.store(true, Ordering::SeqCst);
         }
-        self.inner.cycle(commands, feedback)
+        self.inner.exchange(commands, outputs, feedback, inputs)
     }
 
     /**

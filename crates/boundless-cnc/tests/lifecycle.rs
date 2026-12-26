@@ -1,6 +1,6 @@
 use boundless_cnc::{Axis, Bus, Configuration, Controller, Error, Limits, Mode, ShutdownError};
 use boundless_hal::{DriveFault, Feedback, Setpoint};
-use boundless_primitives::VirtualBus;
+use boundless_sim::VirtualBus;
 use serde_json::Value;
 use std::time::{Duration, Instant};
 
@@ -211,10 +211,12 @@ impl Bus for CorruptingBus {
     /**
      * Succeed once, then return an error after corrupting every feedback slot.
      */
-    fn cycle(
+    fn exchange(
         &mut self,
         commands: &[Setpoint],
+        outputs: &boundless_sdk::hal::ProcessOutputs,
         feedback: &mut [Feedback],
+        inputs: &mut boundless_sdk::hal::ProcessInputs,
     ) -> Result<(), DriveFault> {
         self.exchanges += 1;
         if self.exchanges >= 2 {
@@ -224,7 +226,7 @@ impl Bus for CorruptingBus {
             }
             return Err(DriveFault::Axis(0));
         }
-        self.inner.cycle(commands, feedback)
+        self.inner.exchange(commands, outputs, feedback, inputs)
     }
 
     /**

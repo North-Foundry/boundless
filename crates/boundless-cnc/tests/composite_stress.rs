@@ -8,7 +8,7 @@ use boundless_cnc::{
     Feedback, Limits, Mode, MotionConfig, ProcessInputs, SchedulingError, SchedulingStatus,
     Setpoint, StartInputs,
 };
-use boundless_primitives::VirtualBus;
+use boundless_sim::VirtualBus;
 use std::{
     sync::{
         Arc,
@@ -86,25 +86,19 @@ impl Bus for MeasuredBus {
         self.inner.initialize(&axes, period, feedback)
     }
 
-    fn cycle(
-        &mut self,
-        commands: &[Setpoint],
-        feedback: &mut [Feedback],
-    ) -> Result<(), DriveFault> {
-        self.inner.cycle(commands, feedback)
+    fn layout(&self) -> boundless_sdk::hal::ProcessLayout {
+        self.inner.layout()
     }
 
-    /**
-     * Measure the production exchange, including the virtual input provider.
-     */
-    fn cycle_with_inputs(
+    fn exchange(
         &mut self,
         commands: &[Setpoint],
+        outputs: &boundless_sdk::hal::ProcessOutputs,
         feedback: &mut [Feedback],
-        exchange: u64,
-    ) -> Result<ProcessInputs, DriveFault> {
+        inputs: &mut ProcessInputs,
+    ) -> Result<(), DriveFault> {
         self.tracker.get_or_insert_with(AllocationTracker::start);
-        let result = self.inner.cycle_with_inputs(commands, feedback, exchange);
+        let result = self.inner.exchange(commands, outputs, feedback, inputs);
         if commands[1].velocity == 0. && self.reactive_moving {
             self.settling_delay = 8;
         }
@@ -174,11 +168,17 @@ impl Machine {
             config,
             MeasuredBus {
                 inner: if process {
-                    VirtualBus::default().with_process_inputs(|exchange| {
-                        let mut inputs = ProcessInputs::new(exchange);
-                        inputs.numeric[3] = Some(3.);
-                        inputs
-                    })
+                    VirtualBus::default()
+                        .with_layout(boundless_sdk::hal::ProcessLayout {
+                            inputs: boundless_sdk::hal::Channels {
+                                numeric: 4,
+                                ..Default::default()
+                            },
+                            ..Default::default()
+                        })
+                        .with_device(|_, inputs| {
+                            inputs.set_numeric(3, boundless_sdk::hal::Sample::Value(3.))
+                        })
                 } else {
                     VirtualBus::default()
                 },

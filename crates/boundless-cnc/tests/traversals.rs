@@ -4,11 +4,11 @@ use boundless_cnc::{
     Axis, AxisOwnership, Bus, Configuration, Controller, CycleScheduler, DriveFault, Feedback,
     Limits, MotionConfig, ProcessInputs, SchedulingError, SchedulingStatus, Setpoint,
 };
-use boundless_primitives::VirtualBus;
 use boundless_sdk::{
     AxisKinematicLimit, AxisKinematicLimits, AxisSpace, CircularArc, LinearPath, PathElement,
     TraversalConfig, TraversalItem, TraversalOutcome, TraversalPath, TraversalSequence,
 };
+use boundless_sim::VirtualBus;
 use crossbeam_channel::{Sender, bounded};
 use std::{
     f64::consts::{FRAC_PI_2, PI},
@@ -84,24 +84,24 @@ impl Bus for RecordingBus {
     /**
      * Forward exchanges without process inputs to the virtual drives.
      */
-    fn cycle(
-        &mut self,
-        commands: &[Setpoint],
-        feedback: &mut [Feedback],
-    ) -> Result<(), DriveFault> {
-        self.inner.cycle(commands, feedback)
+    fn layout(&self) -> boundless_sdk::hal::ProcessLayout {
+        boundless_sdk::hal::ProcessLayout {
+            inputs: boundless_sdk::hal::Channels {
+                numeric: 4,
+                ..Default::default()
+            },
+            ..Default::default()
+        }
     }
 
-    /**
-     * Exchange commands, record them without blocking, and supply demand.
-     */
-    fn cycle_with_inputs(
+    fn exchange(
         &mut self,
         commands: &[Setpoint],
+        outputs: &boundless_sdk::hal::ProcessOutputs,
         feedback: &mut [Feedback],
-        exchange: u64,
-    ) -> Result<ProcessInputs, DriveFault> {
-        self.inner.cycle(commands, feedback)?;
+        inputs: &mut ProcessInputs,
+    ) -> Result<(), DriveFault> {
+        self.inner.exchange(commands, outputs, feedback, inputs)?;
         // The machine order is Y, X. Demand changes are based on the actual
         // exchanged position, and take effect on the following exchange.
         let [y, x]: [Setpoint; 2] = commands.try_into().unwrap();
@@ -126,9 +126,11 @@ impl Bus for RecordingBus {
                 self.direction = 1;
             }
         }
-        let mut inputs = ProcessInputs::new(exchange);
-        inputs.numeric[2] = Some(if self.direction == -1 { -1. } else { 1. });
-        Ok(inputs)
+        inputs.set_numeric(
+            2,
+            boundless_sdk::hal::Sample::Value(if self.direction == -1 { -1. } else { 1. }),
+        )?;
+        Ok(())
     }
 
     /**
@@ -218,7 +220,13 @@ fn execute(
     let trace_overflow = Arc::new(AtomicBool::new(false));
     let recording = Arc::new(AtomicBool::new(false));
     let bus = RecordingBus {
-        inner: VirtualBus::default(),
+        inner: VirtualBus::default().with_layout(boundless_sdk::hal::ProcessLayout {
+            inputs: boundless_sdk::hal::Channels {
+                numeric: 4,
+                ..Default::default()
+            },
+            ..Default::default()
+        }),
         trace: send_trace,
         trace_overflow: Arc::clone(&trace_overflow),
         recording: Arc::clone(&recording),

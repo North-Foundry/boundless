@@ -5,7 +5,7 @@ use axum::{
 };
 use boundless_cnc::{Axis, Configuration, Controller, Limits, Mode};
 use boundless_http_server::{WebSocketConfig, router};
-use boundless_standard::VirtualBus;
+use boundless_sim::VirtualBus;
 use boundless_storage::{MAX_SOURCE, Storage};
 use futures_util::{SinkExt, StreamExt};
 use serde_json::{Value, json};

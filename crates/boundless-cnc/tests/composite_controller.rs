@@ -3,7 +3,7 @@ use boundless_cnc::{
     Feedback, Limits, Mode, SchedulingError, SchedulingStatus, Setpoint, ShutdownError,
     StartInputs,
 };
-use boundless_primitives::VirtualBus;
+use boundless_sim::VirtualBus;
 use std::{
     sync::{
         Arc,
@@ -76,12 +76,14 @@ impl Bus for RecordingBus {
         self.inner.initialize(&measured, cycle, feedback)
     }
 
-    fn cycle(
+    fn exchange(
         &mut self,
         commands: &[Setpoint],
+        outputs: &boundless_sdk::hal::ProcessOutputs,
         feedback: &mut [Feedback],
+        inputs: &mut boundless_sdk::hal::ProcessInputs,
     ) -> Result<(), DriveFault> {
-        self.inner.cycle(commands, feedback)?;
+        self.inner.exchange(commands, outputs, feedback, inputs)?;
         let mut delayed = false;
         for i in [1, 2, 3] {
             if commands[i].velocity == 0. && self.moving[i] {

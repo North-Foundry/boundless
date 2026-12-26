@@ -3,7 +3,7 @@
 use boundless_cnc::{
     Axis, Bus, Configuration, DriveFault, Feedback, Limits, SchedulingError, Setpoint,
 };
-use boundless_primitives::VirtualBus;
+use boundless_sim::VirtualBus;
 use std::{
     sync::{
         Arc,
@@ -43,13 +43,15 @@ impl Bus for TrackingBus {
     /**
      * Observe when the controller starts sending exchanges to the bus.
      */
-    fn cycle(
+    fn exchange(
         &mut self,
         commands: &[Setpoint],
+        outputs: &boundless_sdk::hal::ProcessOutputs,
         feedback: &mut [Feedback],
+        inputs: &mut boundless_sdk::hal::ProcessInputs,
     ) -> Result<(), DriveFault> {
         self.calls.exchanges.fetch_add(1, Ordering::Relaxed);
-        self.inner.cycle(commands, feedback)?;
+        self.inner.exchange(commands, outputs, feedback, inputs)?;
         self.calls
             .actual_x
             .store(feedback[0].position.to_bits(), Ordering::Relaxed);

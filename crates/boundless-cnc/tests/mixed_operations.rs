@@ -5,11 +5,11 @@ use boundless_cnc::{
     Axis, Bus, Configuration, Controller, CycleScheduler, DriveFault, Execution, Feedback, Limits,
     MotionConfig, ProcessInputs, SchedulingError, SchedulingStatus, Setpoint,
 };
-use boundless_primitives::VirtualBus;
 use boundless_sdk::{
     AxisKinematicLimit, AxisKinematicLimits, AxisSpace, LinearPath, MotionOperation, OperationKind,
     TraversalConfig, TraversalItem, TraversalOutcome, TraversalPath, TraversalSequence,
 };
+use boundless_sim::VirtualBus;
 use crossbeam_channel::{Sender, bounded};
 use std::{
     sync::{
@@ -103,29 +103,29 @@ impl Bus for ScriptedBus {
     /**
      * Exchange commands with the virtual drives.
      */
-    fn cycle(
-        &mut self,
-        commands: &[Setpoint],
-        feedback: &mut [Feedback],
-    ) -> Result<(), DriveFault> {
-        self.inner.cycle(commands, feedback)
+    fn layout(&self) -> boundless_sdk::hal::ProcessLayout {
+        boundless_sdk::hal::ProcessLayout {
+            inputs: boundless_sdk::hal::Channels {
+                numeric: 4,
+                ..Default::default()
+            },
+            ..Default::default()
+        }
     }
 
-    /**
-     * Script braking, reversal and one timed-out attempt from exchanged positions.
-     */
-    fn cycle_with_inputs(
+    fn exchange(
         &mut self,
         commands: &[Setpoint],
+        outputs: &boundless_sdk::hal::ProcessOutputs,
         feedback: &mut [Feedback],
-        exchange: u64,
-    ) -> Result<ProcessInputs, DriveFault> {
+        inputs: &mut ProcessInputs,
+    ) -> Result<(), DriveFault> {
         // Initialize thread identity before counting the first cyclic exchange.
         let worker = thread::current().id();
         if self.tracker.is_none() {
             self.tracker = Some(AllocationTracker::start());
         }
-        self.inner.cycle(commands, feedback)?;
+        self.inner.exchange(commands, outputs, feedback, inputs)?;
         let command: [Setpoint; 2] = commands.try_into().unwrap();
         let x = command[0];
         let demand = if x.position < 1. - EPS {
@@ -175,9 +175,8 @@ impl Bus for ScriptedBus {
         {
             self.lifecycle.overflow.fetch_add(1, Ordering::Relaxed);
         }
-        let mut inputs = ProcessInputs::new(exchange);
-        inputs.numeric[0] = Some(demand);
-        Ok(inputs)
+        inputs.set_numeric(0, boundless_sdk::hal::Sample::Value(demand))?;
+        Ok(())
     }
 
     /**
@@ -288,7 +287,13 @@ fn mixed_program_preserves_references_and_retries() {
     let (send, receive) = bounded(65_536);
     let lifecycle = Arc::new(Lifecycle::default());
     let bus = ScriptedBus {
-        inner: VirtualBus::default(),
+        inner: VirtualBus::default().with_layout(boundless_sdk::hal::ProcessLayout {
+            inputs: boundless_sdk::hal::Channels {
+                numeric: 4,
+                ..Default::default()
+            },
+            ..Default::default()
+        }),
         trace: send,
         lifecycle: Arc::clone(&lifecycle),
         reactive_phase: 0,

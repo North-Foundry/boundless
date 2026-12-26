@@ -129,10 +129,22 @@ impl Bus for SimBus {
     /**
      * Follow the commands and publish bounded atomic observations.
      */
-    fn cycle(
+    fn layout(&self) -> boundless_sdk::hal::ProcessLayout {
+        boundless_sdk::hal::ProcessLayout {
+            inputs: boundless_sdk::hal::Channels {
+                numeric: 4,
+                ..Default::default()
+            },
+            ..Default::default()
+        }
+    }
+
+    fn exchange(
         &mut self,
         commands: &[Setpoint],
+        _outputs: &boundless_sdk::hal::ProcessOutputs,
         feedback: &mut [Feedback],
+        inputs: &mut ProcessInputs,
     ) -> Result<(), DriveFault> {
         for (drive, command) in feedback.iter_mut().zip(commands) {
             drive.position = command.position;
@@ -153,19 +165,6 @@ impl Bus for SimBus {
             observations.held_axis_moved.store(true, Ordering::Release);
         }
         observations.exchanges.fetch_add(1, Ordering::Release);
-        Ok(())
-    }
-
-    /**
-     * Exchange commands and generate the scripted process image for the next tick.
-     */
-    fn cycle_with_inputs(
-        &mut self,
-        commands: &[Setpoint],
-        feedback: &mut [Feedback],
-        exchange: u64,
-    ) -> Result<ProcessInputs, DriveFault> {
-        self.cycle(commands, feedback)?;
         let mode = self.trace.0.mode.load(Ordering::Acquire);
         // The first short demand times out. Switch only after its automatic
         // return has reached the common origin at rest.
@@ -185,19 +184,26 @@ impl Bus for SimBus {
                 feedback[0].position = 0.1;
             }
         }
-        let mut input = ProcessInputs::new(exchange);
-        input.numeric[0] = match mode {
+        let value = match mode {
             1 => Some(0.01),
             2 => None,
             3 => Some(f64::NAN),
-            4 => {
-                input.exchange = exchange.wrapping_sub(1);
-                Some(1.)
-            }
+            4 => None,
             5 => Some(1.01),
             _ => Some(1.),
         };
-        Ok(input)
+        inputs.set_numeric(
+            0,
+            if mode == 4 {
+                boundless_sdk::hal::Sample::Stale
+            } else {
+                value.map_or(
+                    boundless_sdk::hal::Sample::Missing,
+                    boundless_sdk::hal::Sample::Value,
+                )
+            },
+        )?;
+        Ok(())
     }
 
     /**
@@ -420,7 +426,7 @@ fn startup_rejects_invalid_paths_settings_and_machine_authority() {
             1 => entry.config.max_advance_velocity = f64::NAN,
             2 => entry.config.max_retract_velocity = -1.,
             3 => entry.config.return_velocity = 0.,
-            _ => entry.config.channel = ProcessInputs::NUMERIC_COUNT,
+            _ => entry.config.channel = 4,
         }
         invalid.push(vec![entry]);
     }

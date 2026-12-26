@@ -2,14 +2,14 @@
 
 use boundless_benchmark::measurement::allocations::{AllocationTracker, CountingAllocator};
 use boundless_cnc::{
-    Axis, Configuration, Controller, CycleScheduler, Limits, MotionConfig, ProcessInputs,
-    SchedulingError, SchedulingStatus,
+    Axis, Configuration, Controller, CycleScheduler, Limits, MotionConfig, SchedulingError,
+    SchedulingStatus,
 };
-use boundless_primitives::VirtualBus;
 use boundless_sdk::{
     AxisKinematicLimit, AxisKinematicLimits, AxisSpace, LinearPath, TraversalConfig, TraversalItem,
     TraversalOutcome, TraversalPath, TraversalSequence, TraversalSequenceStatus,
 };
+use boundless_sim::VirtualBus;
 use std::{
     sync::{
         Arc,
@@ -100,11 +100,15 @@ fn observed_retries_are_coherent_and_heap_free() {
             cycle: period,
         },
     };
-    let bus = VirtualBus::default().with_process_inputs(|exchange| {
-        let mut inputs = ProcessInputs::new(exchange);
-        inputs.numeric[0] = Some(0.);
-        inputs
-    });
+    let bus = VirtualBus::default()
+        .with_layout(boundless_sdk::hal::ProcessLayout {
+            inputs: boundless_sdk::hal::Channels {
+                numeric: 1,
+                ..Default::default()
+            },
+            ..Default::default()
+        })
+        .with_device(|_, inputs| inputs.set_numeric(0, boundless_sdk::hal::Sample::Value(0.)));
     let enabled = Arc::new(AtomicBool::new(false));
     let active = enabled.clone();
     let window = if cfg!(debug_assertions) {

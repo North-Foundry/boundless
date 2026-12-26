@@ -4,7 +4,7 @@ use boundless_cnc::{
     Axis, Bus, Configuration, Controller, CycleScheduler, DriveFault, Error, Feedback, Limits,
     SchedulingError, SchedulingStatus, Setpoint,
 };
-use boundless_primitives::VirtualBus;
+use boundless_sim::VirtualBus;
 use std::{
     sync::{
         Arc,
@@ -117,10 +117,12 @@ impl Bus for GatedBus {
     /**
      * Expose complete batches and optionally inject a drive fault.
      */
-    fn cycle(
+    fn exchange(
         &mut self,
         commands: &[Setpoint],
+        outputs: &boundless_sdk::hal::ProcessOutputs,
         feedback: &mut [Feedback],
+        inputs: &mut boundless_sdk::hal::ProcessInputs,
     ) -> Result<(), DriveFault> {
         let gate = &self.gate.0;
         if gate.enabled.load(Acquire) {
@@ -148,7 +150,7 @@ impl Bus for GatedBus {
         if gate.fail.load(Acquire) {
             return Err(DriveFault::Axis(1));
         }
-        self.inner.cycle(commands, feedback)
+        self.inner.exchange(commands, outputs, feedback, inputs)
     }
 
     /**

@@ -3,7 +3,7 @@
 use boundless_cnc::{
     Axis, Configuration, Controller, Error, Limits, Mode, ShutdownError, StartInputs,
 };
-use boundless_primitives::VirtualBus;
+use boundless_sim::VirtualBus;
 use std::{
     thread,
     time::{Duration, Instant},

@@ -4,7 +4,7 @@ use boundless_cnc::{
     Axis, Bus, Configuration, Controller, DriveFault, Error, Feedback, Limits, MotionConfig,
     ProcessInputs, Setpoint, StartInputs,
 };
-use boundless_primitives::VirtualBus;
+use boundless_sim::VirtualBus;
 use crossbeam_channel::{Receiver, Sender, bounded};
 use std::{
     sync::{
@@ -20,24 +20,24 @@ const WINDOW: usize = 16;
  * Alternate direction and interleave every unavailable or invalid case
  * with a moving request. A second channel must never drive this axis.
  */
-fn script(exchange: u64) -> ProcessInputs {
-    let mut inputs = ProcessInputs::new(exchange);
-    inputs.digital[2] = Some(true);
-    inputs.numeric[1] = Some(9.);
-    inputs.numeric[2] = match exchange % 16 {
-        1 | 15 => Some(-2.),
-        3 => None,
-        5 => {
-            inputs.exchange -= 1;
-            Some(4.)
-        }
-        7 => Some(f64::NAN),
-        9 => Some(f64::INFINITY),
-        11 => Some(f64::NEG_INFINITY),
-        13 => Some(0.),
-        _ => Some(2.),
+fn script(
+    _: &boundless_sdk::hal::ProcessOutputs,
+    inputs: &mut ProcessInputs,
+) -> Result<(), DriveFault> {
+    use boundless_sdk::hal::Sample;
+    inputs.set_digital(2, Sample::Value(true))?;
+    inputs.set_numeric(1, Sample::Value(9.))?;
+    let value = match inputs.exchange() % 16 {
+        1 | 15 => Sample::Value(-2.),
+        3 => Sample::Missing,
+        5 => Sample::Stale,
+        7 => Sample::Value(f64::NAN),
+        9 => Sample::Value(f64::INFINITY),
+        11 => Sample::Value(f64::NEG_INFINITY),
+        13 => Sample::Value(0.),
+        _ => Sample::Value(2.),
     };
-    inputs
+    inputs.set_numeric(2, value)
 }
 
 type Exchange = (u64, [Setpoint; 2]);
@@ -62,23 +62,20 @@ impl Bus for RecordingBus {
         self.inner.initialize(axes, period, feedback)
     }
 
-    /**
-     * Any additional legacy exchange in the worker is a test failure.
-     */
-    fn cycle(&mut self, _: &[Setpoint], _: &mut [Feedback]) -> Result<(), DriveFault> {
-        panic!("unexpected extra exchange")
+    fn layout(&self) -> boundless_sdk::hal::ProcessLayout {
+        self.inner.layout()
     }
 
-    /**
-     * Record a bounded window without parking the cyclic worker.
-     */
-    fn cycle_with_inputs(
+    /// Record a bounded window without parking the cyclic worker.
+    fn exchange(
         &mut self,
         commands: &[Setpoint],
+        outputs: &boundless_sdk::hal::ProcessOutputs,
         feedback: &mut [Feedback],
-        exchange: u64,
-    ) -> Result<ProcessInputs, DriveFault> {
-        let inputs = self.inner.cycle_with_inputs(commands, feedback, exchange)?;
+        inputs: &mut ProcessInputs,
+    ) -> Result<(), DriveFault> {
+        self.inner.exchange(commands, outputs, feedback, inputs)?;
+        let exchange = inputs.exchange();
         if self.capture.swap(false, Ordering::AcqRel) {
             self.remaining = WINDOW;
         }
@@ -88,7 +85,7 @@ impl Bus for RecordingBus {
                 .try_send((exchange, commands.try_into().unwrap()))
                 .unwrap();
         }
-        Ok(inputs)
+        Ok(())
     }
 
     /**
@@ -113,7 +110,16 @@ impl Fixture {
         let capture = Arc::new(AtomicBool::new(false));
         let (send, receive) = bounded(WINDOW);
         let bus = RecordingBus {
-            inner: VirtualBus::default().with_process_inputs(script),
+            inner: VirtualBus::default()
+                .with_layout(boundless_sdk::hal::ProcessLayout {
+                    inputs: boundless_sdk::hal::Channels {
+                        numeric: 3,
+                        digital: 3,
+                        ..Default::default()
+                    },
+                    ..Default::default()
+                })
+                .with_device(script),
             capture: capture.clone(),
             remaining: 0,
             send,

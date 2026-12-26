@@ -2,7 +2,7 @@
 
 use boundless_cnc::{Axis, Bus, Configuration, Controller, Limits, Mode};
 use boundless_hal::{DriveFault, Feedback, Setpoint};
-use boundless_primitives::VirtualBus;
+use boundless_sim::VirtualBus;
 use crossbeam_channel::{Receiver, Sender, bounded};
 use std::{
     sync::{
@@ -65,12 +65,14 @@ impl Bus for RecordingBus {
      * Record bounded, nonblocking cyclic commands and optionally simulate drives
      * that have not yet settled despite receiving stationary commands.
      */
-    fn cycle(
+    fn exchange(
         &mut self,
         commands: &[Setpoint],
+        outputs: &boundless_sdk::hal::ProcessOutputs,
         feedback: &mut [Feedback],
+        inputs: &mut boundless_sdk::hal::ProcessInputs,
     ) -> Result<(), DriveFault> {
-        self.inner.cycle(commands, feedback)?;
+        self.inner.exchange(commands, outputs, feedback, inputs)?;
         self.last = commands.try_into().map_err(|_| DriveFault::Batch)?;
         if self.trace.try_send(self.last).is_err() {
             self.observations.dropped.fetch_add(1, Ordering::SeqCst);

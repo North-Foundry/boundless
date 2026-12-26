@@ -4,7 +4,7 @@ use boundless_cnc::{
     Axis, Bus, Configuration, Controller, CycleScheduler, DriveFault, DriveState, Error, Feedback,
     Limits, SchedulingError, SchedulingStatus, Setpoint, ShutdownError,
 };
-use boundless_primitives::VirtualBus;
+use boundless_sim::VirtualBus;
 use std::{
     sync::{
         Arc, Mutex,
@@ -49,10 +49,12 @@ impl Bus for RecordingBus {
     /**
      * Record complete commands and optionally corrupt a subsequent exchange.
      */
-    fn cycle(
+    fn exchange(
         &mut self,
         commands: &[Setpoint],
+        outputs: &boundless_sdk::hal::ProcessOutputs,
         feedback: &mut [Feedback],
+        inputs: &mut boundless_sdk::hal::ProcessInputs,
     ) -> Result<(), DriveFault> {
         let mut history = self.observations.commands.lock().unwrap();
         if self.observations.fail_exchange.load(Ordering::Acquire) {
@@ -65,7 +67,7 @@ impl Bus for RecordingBus {
             }
             return Ok(());
         }
-        let result = self.inner.cycle(commands, feedback);
+        let result = self.inner.exchange(commands, outputs, feedback, inputs);
         if result.is_ok() {
             if self.observations.lag.load(Ordering::Acquire) {
                 feedback[1].position -= 0.1;

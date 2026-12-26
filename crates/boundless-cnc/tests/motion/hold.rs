@@ -5,7 +5,7 @@ use super::recording_machine::{
     wait,
 };
 use boundless_cnc::Error;
-use boundless_primitives::VirtualBus;
+use boundless_sim::VirtualBus;
 use crossbeam_channel::{RecvTimeoutError, bounded};
 use std::{
     sync::{Arc, atomic::Ordering},

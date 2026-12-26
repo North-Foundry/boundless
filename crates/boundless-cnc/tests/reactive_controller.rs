@@ -98,10 +98,12 @@ impl Bus for SimBus {
         Ok(())
     }
 
-    fn cycle(
+    fn exchange(
         &mut self,
         commands: &[Setpoint],
+        _outputs: &boundless_sdk::hal::ProcessOutputs,
         feedback: &mut [Feedback],
+        _inputs: &mut boundless_sdk::hal::ProcessInputs,
     ) -> Result<(), DriveFault> {
         let mut delayed = false;
         if commands[1].velocity == 0. && self.was_moving {

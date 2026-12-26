@@ -1,7 +1,7 @@
 use std::{sync::mpsc::sync_channel, time::Duration};
 
 use boundless_cnc::{Axis, Configuration, Controller, Limits};
-use boundless_primitives::VirtualBus;
+use boundless_sim::VirtualBus;
 
 /**
  * Observe ordered timing boundaries from the cyclic worker through the public constructor.

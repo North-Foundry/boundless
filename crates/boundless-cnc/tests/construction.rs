@@ -4,7 +4,7 @@ use boundless_cnc::{
     Axis, AxisOwnership, Configuration, Controller, Error, Limits, Mode, MotionConfig,
     PortableScheduler,
 };
-use boundless_primitives::VirtualBus;
+use boundless_sim::VirtualBus;
 use std::{
     cell::Cell,
     sync::{
@@ -301,10 +301,7 @@ fn rejects_invalid_motion_and_limits() {
 fn process_channel_requires_reactive_motion_and_an_existing_slot() {
     for (motion, channel) in [
         (MotionConfig::default(), 0),
-        (
-            MotionConfig::Reactive { axis: 1 },
-            boundless_cnc::ProcessInputs::NUMERIC_COUNT,
-        ),
+        (MotionConfig::Reactive { axis: 1 }, 0),
     ] {
         let result = Controller::builder(configuration(), VirtualBus::default(), motion)
             .process_velocity(channel)
