@@ -1,0 +1,29 @@
+# Process exchange during CNC cruise
+
+Run one public Controller with a VirtualBus per trial. Use a prebuffered
+planned operation, a reactive velocity command or a traversal line on X.
+Each uses 1 ms logical ticks and 1 mm/s cruise. The unpaced scheduler yields
+between cycles. Check published cruise velocity before and after each window.
+
+Use 0, 4 and 256 channels of each type per direction. Traversal alone requires
+one numeric input at size zero for +1 demand. Loop back every configured
+output into the matching typed input, including numeric demand at index 0.
+The worker interval from wake to finish includes exchange, settlement,
+publication attempts and next command preparation. It excludes waiting,
+the timing callback and controller setup and teardown. Whole trial elapsed
+time controls adaptive stopping. The worker distribution pools all selected
+cycles. Scheduler preemption can affect observations.
+
+A separate fixed pass checks all worker allocator counters across one window
+between completed cycles, including intervening scheduler calls. Any heap
+activity fails the workload. Observer buffers are reserved before startup.
+
+>>> setting modes latency,allocations
+>>> setting warmup_operations 1
+>>> setting iterations 1
+>>> setting batch_size 256
+>>> setting repetitions 32
+>>> setting max_samples 64
+>>> setting sampling_budget_ms 15000
+>>> setting relative_sample_error 0.03
+>>> version 1
