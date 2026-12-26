@@ -161,7 +161,7 @@ fn actions_precede_successor_activation() {
                 tick(&mut run, &mut sample);
             }
             assert_eq!(run.current, 0);
-            assert_eq!(run.current, 0);
+            assert_eq!(run.operation_status().index, 0);
             assert_eq!(
                 run.status().0,
                 if hold {
@@ -203,7 +203,7 @@ fn delayed_feedback_and_lost_reference_gate_handoffs() {
         (Execution::Faulted, Some("UNSETTLED_REFERENCE"))
     );
     assert_eq!(run.current, 0);
-    assert_eq!(run.current, 0);
+    assert_eq!(run.operation_status().index, 0);
 }
 
 /**
@@ -372,4 +372,47 @@ fn active_planned_starvation_brakes_without_activating_successor() {
     assert!(sample.command[1].position < 0.128);
     assert!(!run.pipeline.ready.is_empty());
     drop((sender, pending));
+}
+
+/** The producer releases a finished clock while the next source is still live. */
+#[test]
+fn completed_stream_is_reclaimed_before_shutdown() {
+    let (mut run, mut sample, _reader) = prepare_run(
+        vec![
+            MotionOperation::Planned("G90 G01 X0.1 F60".into()),
+            traversal_at(1, 0.1),
+        ]
+        .into_iter(),
+    );
+    wait_for_message(&run);
+    let Source::Planned(pair) = &mut run.entry.as_mut().unwrap().source else {
+        unreachable!()
+    };
+    // A disconnected point sender proves the clock no longer owns its receiver.
+    let stream = pair.1.as_mut().unwrap();
+    let (sender, receiver) = crossbeam_channel::bounded(256);
+    for point in stream.points.try_iter() {
+        sender.try_send(point).unwrap();
+    }
+    stream.points = receiver;
+    run.apply(Action::Start(()), &sample);
+    for _ in 0..1000 {
+        tick(&mut run, &mut sample);
+        if run.current == 1 {
+            break;
+        }
+    }
+    assert_eq!(run.current, 1);
+    assert_eq!(run.status(), (Execution::Running, None));
+    // No receiver drains this channel after handoff. A retained entry would
+    // fill the channel and time out while the machine waits on source two.
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    for _ in 0..=256 {
+        match sender.send_deadline([0.; MAX_AXES], deadline) {
+            Err(crossbeam_channel::SendTimeoutError::Disconnected(_)) => return,
+            Err(_) => panic!("completed clock retained until shutdown"),
+            Ok(()) => {}
+        }
+    }
+    unreachable!();
 }
