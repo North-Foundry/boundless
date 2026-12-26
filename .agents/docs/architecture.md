@@ -258,5 +258,5 @@ The SDK collects associations, CNC resolves and publishes them, and HAL owns
 typed channel layouts. State owns permissions and transactions; simulation
 provides signal devices. See [process mapping](process-mapping.md).
 
-The future [executable macro contract](executable-macros.md) belongs at the
-ordered execution boundary. It does not move proprietary code into the worker.
+The [executable instruction contract](executable-macros.md) runs at the
+ordered execution boundary outside the cyclic worker.

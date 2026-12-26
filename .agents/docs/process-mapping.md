@@ -31,8 +31,9 @@ Input states require `ProcessInput` lifetime, external write eligibility,
 one writer, an explicit write grant and an anytime write policy. Output
 states require an authorized read and external readability, with
 `Configuration` or `Runtime` lifetime. Program state is not an applied
-output: preparation can run ahead of motion. Ordered instruction effects and
-waits remain future work; Step 8D.4C.5 remains outside this mapping.
+output: preparation can run ahead of motion. Executable instructions publish
+through authorized bindings at their execution fence; see
+[executable instructions](executable-macros.md).
 
 ## Timing and ownership
 

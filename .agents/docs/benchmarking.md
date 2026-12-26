@@ -946,3 +946,26 @@ The adaptive target of 3% applies to trial duration. Keep the 256-cycle window
 means, individual latencies, maxima and fixed worker heap counts separate.
 A Valid report may exhaust its budget or sample count before reaching the
 target. The unpaced host supplies no deadline guarantee.
+
+## Executable instructions
+
+The [executable benchmark](../../crates/boundless-cnc/benches/performance/executable/executable.blb)
+uses the standard runner and records the Step 5A checkpoint `f31ee0e`:
+
+```bash
+cargo run --release --locked -p boundless-benchmark -- run --crate boundless-cnc --benchmark executable --worktree
+cargo run --release --locked -p boundless-benchmark -- compare --crate boundless-cnc --benchmark executable --from f31ee0e --to WORKTREE
+```
+
+The baseline may be incompatible if it lacks the executable API. Report that
+status rather than substituting a newer subject. A dirty worktree cannot
+produce an official checkpoint. The definition specifies sampling limits and
+the implementation derives the sampling plan from the shared request.
+
+Worker observations include individual cycles, P99 and maxima, and separate
+32-cycle averages. Dispatch, publication, transmission, synchronization,
+completion, shutdown and producer peak allocations have distinct metrics.
+Logical waiting for an external condition is separate from dispatch cost.
+Desktop measurements include scheduling effects and do not establish hard
+real time guarantees. Use the runner's report and comparison status for
+reproducible results; do not infer significance from tolerance alone.

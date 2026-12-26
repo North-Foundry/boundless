@@ -1,64 +1,111 @@
-# Future executable macros
+# Executable instructions
 
-Step 8D.4C.5B is a design boundary. The streaming step does not implement an
-async macro runtime, ordered macro process effects, or EDM instructions.
+Step 8D.4C.5B adds single-use executable instructions alongside prepared
+instructions. A dialect can defer an `ExecutableInstruction` through
+`InstructionContext::defer`; preparation resolves the instruction and its
+declared bindings without applying effects. Prepared G01 and modal changes
+continue to use the existing planner. Executable G and M selectors use the
+same contract. The runtime manages the program, CNC orders execution, and the
+cyclic worker continues motion control and HAL exchange without polling
+application futures.
 
-## Preparation and execution
+## Public examples
 
-A proprietary instruction may resolve parameters, bindings and permissions
-during preparation when possible. It must not publish physical effects during
-lookahead. Execution begins at the actual ordered program boundary. The
-macro can suspend program advancement while the CNC worker continues its
-normal cyclic exchange. Motion requests use the same typed planned, reactive
-and traversal sources and the existing motion ownership and settlement rules.
+The public API examples are executable integration tests in
+[executable.rs](../../crates/boundless-cnc/tests/executable.rs): `a_bit`
+publishes a mapped bit, `b_pressure` waits for feedback while subsequent
+moves are prepared, `c_reference` changes a reference across two barriers,
+and `d_compound` composes planned, reactive and traversal motion in a G
+instruction. The same file includes selector registration and state
+declarations. See [lifecycle examples](../../crates/boundless-cnc/tests/executable_lifecycle.rs)
+and [stream stress](../../crates/boundless-cnc/tests/executable_stress.rs)
+for cancellation, permissions and bounded streaming.
 
-The following is conceptual API, not a compilable interface:
+Run the examples with
+`cargo test -p boundless-cnc --test executable --release`.
+The stress test includes an ignored million-cycle case; run it with
+`cargo test -p boundless-cnc --test executable_stress --release -- --ignored`.
 
-```rust,ignore
-async fn execute(&self, ctx: ExecutionContext) -> Result<()> {
-    ctx.write(&self.pump_enabled, true).await?;
+## Planning and execution
 
-    loop {
-        let pressure = ctx.read(&self.pressure)?;
-        if pressure >= self.target_pressure {
-            break;
-        }
-        ctx.sleep(Duration::from_millis(10)).await?;
-    }
+`ExecutableInstruction::planning` defaults to `PlanningPolicy::Barrier`.
+Preparation stops at the instruction until it completes, then resumes from
+the updated context. A later barrier can stop it again. With `Continue`,
+the producer may prepare subsequent work within bounded queues. The execution
+fence still requires settlement before the instruction and prevents later
+motion from starting before completion. Prepared work is retained; there is no
+blending through the fence. The developer chooses the policy explicitly.
+Continue permits writes to Runtime state only and forbids motion requests;
+it cannot change planning resources through the context. The contract does not
+control effects that proprietary code performs through external channels.
 
-    ctx.complete()
-}
-```
+## Execution context and effects
 
-Only declared, authorized bindings may be read; writes require their own
-authorization. Support atomic transactions for related state changes. Reads
-at execution must observe the applicable effective values, including authorized
-external writes during a macro. Preserve the actual values during pause.
-Programmed state may lead execution; it cannot stand in for applied outputs
-or observed machine state. Resolve and validate ahead where possible, and
-apply effects in execution order at the supported boundary.
+`ExecutionContext` exposes only linked, declared read and write bindings.
+Reads check process input quality when mapped; missing, stale and invalid
+samples fail. `write` publishes a registry update; `transaction` stages
+authorized values and commits them atomically in one generation. A failed
+stage aborts the transaction. `write_transmitted` publishes once and waits
+for successful HAL exchange of the corresponding version. The atomic commit
+returns the update version; an older transmission cannot satisfy the wait.
+If a newer version is acquired before this one is transmitted, the wait
+reports that the output was superseded. It requires a process mapping. Transmission is distinct from physical feedback: use
+`wait_until` or read a separate input for device confirmation. Publication,
+snapshot acquisition and exchange can occur at different times.
 
-Macros may run proprietary algorithms, loops and conditions, communicate with
-external services or devices outside the cyclic worker, and wait for conditions
-or acknowledgements. They may request and await multiple consecutive motions,
-composing planned, reactive and traversal motion. Waiting for a macro must
-not block the cyclic worker.
+`wait_until` evaluates the supplied predicate on active polls. `sleep`
+uses active logical time, and `timeout` optionally limits active execution
+time; the default is no timeout. The host polls waits on logical ticks.
+Pause suspends cooperative waits and active time, preserves effects and
+prepared work, and continues HAL exchange. Resume continues the same
+invocation. Stop or fault revokes the instance, cancels waits and motion
+requests, and uses the existing CNC controlled stop. It does not undo
+published outputs or guarantee a physical safe state.
 
-## Terminal and lifecycle contract
+`ctx.complete()` consumes the context and returns an opaque
+`InstructionCompletion`. The host accepts the token only for the active
+instance and once through the returned value. Errors, cancellation and
+caught panics fault or terminate execution rather than acknowledge success.
+A successful return requires the token. Late tokens cannot resume a
+cancelled or different invocation. Arbitrary Rust code cannot be forcibly
+interrupted: extensions must cooperate and keep their own blocking work
+bounded. The worker does not execute this code.
 
-Completion is explicit, terminal and nonduplicable through `ctx.complete()`.
-After completion the context cannot authorize further writes or motion.
-Distinguish explicit completion, error, cancellation and return without
-completion. A fault terminates the macro and program according to the CNC
-lifecycle; stop and fault cancel pending waits and invalidate macro capabilities.
+## Motion and limits
 
-Timeouts are optional; do not impose an arbitrary global timeout. Measure
-timeouts in active execution time and suspend their clocks during pause.
-Pause is cooperative at supported suspension points. Resume retains actual
-state and pending work. No mechanism promises to interrupt arbitrary
-noncooperative Rust code. Keep external communication and asynchronous waits
-outside the cyclic worker.
+A Barrier instruction can await consecutive `ctx.motion` calls using
+`MotionOperation::Planned`, `Reactive` or `Traversal`. Each child settles
+through the existing executor before the next request or program continuation.
+Children are motion operations only: they cannot invoke executable
+instructions recursively. Ownership, faults and cancellation remain with
+the CNC. Planning resumes after settlement with the resulting position.
 
-No async runtime or dependency is required merely to document this boundary.
-Ordered process effects, cancellation mechanics and the final public API
-remain to be designed and implemented in the later step.
+The host mixed stream uses `OperationStream` with an exact-size, sendable
+iterator. Its length is operation count metadata; traversal capacity reserves
+space for a single traversal, not the entire program. Queue capacity and
+planner windows bound buffering. Iterator calls must return promptly.
+The cyclic path consumes prepared representations and performs HAL exchange;
+registry access, future polling and resource reclamation stay outside it.
+These software contracts do not certify functional safety or hard real time.
+
+## Host and admission
+
+Register the selector with `Instruction::executable() == true` and defer
+exactly one task. The selector captures arguments during preparation.
+Dynamic reads and modal or geometric edits belong outside this preparation
+callback. The ordered host is a planned entry in `MotionConfig::operations`
+or `MotionConfig::stream`. Plain planning sessions without an ordered host
+reject executable selectors. One such entry may contain several instruction
+fences and any number of sequential children. These share the outer index.
+`OperationKind::Instruction` identifies the fence to observers.
+
+The mixed producer starts one dedicated cooperative executor lazily.
+Coalesced cycle notifications drive polling, including futures supplied by
+extensions. A blocking poll can delay that executor indefinitely. Cancellation
+revokes its route and the CNC does not join that poll on the lifecycle actor.
+A transaction checks cancellation under the store lock at admission. Already
+admitted updates may become visible after a stop request. No outputs roll back.
+A timeout counts active logical cycles including child motion and can request
+controlled braking independently of polling. The SDK directly references the
+existing workspace serde dependency for typed registry writes. No separate
+async runtime or cyclic serialization is involved.

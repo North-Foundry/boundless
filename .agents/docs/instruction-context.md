@@ -44,17 +44,16 @@ Separate machine runtimes have independent environments. Stateless runs
 can proceed concurrently. A hold inside the producer gate retains the run.
 Cancellation, failure and normal drain release it. Phase is Active during
 preparation and Idle after release. These phases do not attest physical
-machine idleness. Runtime-owned and ProcessInput leaves can be supplied by
-application components, but handler dependencies on either fail linking
-with `SetupError::DynamicState`. Only Program and Configuration are
-supported by preparation handlers.
+machine idleness. Runtime and ProcessInput leaves can be supplied by application components.
+Executable instructions use linked bindings at execution; preparation handlers
+remain restricted to Program and Configuration.
 
 `Runtime::external()` observes declared programmed values. Look-ahead can
 lead physical motion. Do not infer machine position, safety permission or
 output application from that view. The separate process mapping publishes selected runtime values and samples
 outputs asynchronously; it does not synchronize programmed state to motion.
-Future executable macros must acquire fresh physical values at
-execution and apply ordered effects there. See [conical orbit](conical-orbit.md).
+Executable instructions acquire current authorized values at execution and
+apply ordered effects there. See [conical orbit](conical-orbit.md).
 
 ## Shared state and validation
 
@@ -108,19 +107,17 @@ before cyclic execution. The worker must not perform string lookup, blocking
 locks or allocation. Specify channel validation, ownership and failure
 behavior at the appropriate boundary before enabling output writes.
 
-Future ordered operations may include `SetProcessOutput` and
-`WaitForProcessInput`. Preparation may resolve and validate them ahead of
-time, but output changes and input waits take effect in actual CNC program
-execution order. Look-ahead must not apply external effects early. Define
-wait, timeout, stop and fault behavior when implementing the operations.
+Executable instructions use context writes and waits at the execution fence.
+A write publishes registry state; `write_transmitted` also waits for the
+matching successful HAL exchange. Input feedback remains separate.
 The EDM mode instruction likewise changes effective state only at its
 execution boundary; it does not directly operate a discharge generator.
 
 See [platform](platform.md) for current HAL inputs and cyclic execution, and
 [strategy interfaces](strategy-interfaces.md) for public traversal configuration
-and observation. Programmed state is linked and authorized per instruction. Ordered instruction I/O remains future work.
+and observation. State is linked and authorized per instruction.
 Symbolic channel mapping is available independently.
 
 See [process mapping](process-mapping.md) for channel resolution and ownership.
 
-The planned execution-time macro contract is documented in [executable macros](executable-macros.md).
+The execution-time instruction contract is documented in [executable macros](executable-macros.md).

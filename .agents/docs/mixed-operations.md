@@ -88,5 +88,7 @@ report cadence; slow readers can miss intermediate states. Traversal
 status retains the latest started traversal until another starts.
 
 See [affine streaming](streaming.md) for the planner contract and
-[future executable macros](executable-macros.md) for the proposed execution
-boundary. Ordered macro effects and asynchronous macros are not implemented.
+[executable instructions](executable-macros.md) for the execution fence and
+ordered effects. The host mixed stream accepts motion sources; executable
+instructions enter through the runtime dialect, and motion children cannot
+contain executable instructions.
