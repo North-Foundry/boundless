@@ -87,7 +87,7 @@ impl Controller {
                 let (retire, retired) = bounded(1);
                 Self::launch::<OBSERVE_TIMING, _>(
                     configuration,
-                    (bus, layout, outputs),
+                    (bus, layout, outputs, process.mapping),
                     scheduler,
                     observe,
                     |_| {
@@ -104,7 +104,7 @@ impl Controller {
                 single(axis)?;
                 Self::launch::<OBSERVE_TIMING, _>(
                     configuration,
-                    (bus, layout, outputs),
+                    (bus, layout, outputs, process.mapping),
                     scheduler,
                     observe,
                     |sample| {
@@ -132,7 +132,7 @@ impl Controller {
                 let axes = configuration.axes.clone();
                 Self::launch::<OBSERVE_TIMING, _>(
                     configuration,
-                    (bus, layout, outputs),
+                    (bus, layout, outputs, process.mapping),
                     scheduler,
                     observe,
                     |sample| {
@@ -161,7 +161,7 @@ impl Controller {
                 let axes = configuration.axes.clone();
                 Self::launch::<OBSERVE_TIMING, _>(
                     configuration,
-                    (bus, layout, outputs),
+                    (bus, layout, outputs, process.mapping),
                     scheduler,
                     observe,
                     |sample| {
@@ -195,7 +195,7 @@ impl Controller {
                 let (retire, retired) = bounded(1);
                 Self::launch::<OBSERVE_TIMING, _>(
                     configuration,
-                    (bus, layout, outputs),
+                    (bus, layout, outputs, process.mapping),
                     scheduler,
                     observe,
                     |sample| {
@@ -227,6 +227,7 @@ impl Controller {
             cycle::Owner<impl Bus>,
             crate::ProcessLayout,
             crate::ProcessOutputs,
+            Option<boundless_sdk::process::ProcessMapping>,
         ),
         mut scheduler: impl CycleScheduler,
         observe: impl FnMut(CycleTiming) + Send + 'static,
@@ -240,9 +241,19 @@ impl Controller {
         let Configuration { id, axes, limits } = configuration;
         let count = axes.len();
         let names = axes.iter().map(|axis| axis.id.clone()).collect::<Vec<_>>();
-        let (mut bus, layout, outputs) = hardware;
+        let (mut bus, layout, outputs, mapping) = hardware;
+        let channel_id = bus.0.channel_layout().map(|layout| layout.id());
+        let (registry, publisher, worker) = if let Some(mapping) = mapping {
+            let (registry, publisher, worker) = crate::process::resolve(mapping, &bus.0)?;
+            (registry, Some(publisher), Some(worker))
+        } else {
+            (Registry::new(), None, None)
+        };
         let mut sample = bus.initialize(&axes, limits.cycle)?;
-        if sample.inputs.channels() != layout.inputs || bus.0.layout() != layout {
+        if channel_id != bus.0.channel_layout().map(|layout| layout.id())
+            || sample.inputs.channels() != layout.inputs
+            || bus.0.layout() != layout
+        {
             return Err(Error::Configuration);
         }
         sample.outputs = outputs;
@@ -257,8 +268,8 @@ impl Controller {
             Actions::Composite { planned, .. } => *planned,
             _ => ownership,
         };
-        let registry = Registry::new();
-        let publication = Publication::new(&registry, id, &names)?;
+        let mut publication = Publication::new(&registry, id, &names)?;
+        publication.process = publisher;
         let (reports, receive_reports) = bounded(cycle::REPORT_CAPACITY);
         let (sender, requests) = bounded(16);
         let (lifetime, actor_exit) = bounded(0);
@@ -290,6 +301,7 @@ impl Controller {
                 execution,
                 receive_actions,
                 reports,
+                worker,
                 scheduler,
                 observe,
             )

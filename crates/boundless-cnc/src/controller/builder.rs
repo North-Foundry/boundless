@@ -160,6 +160,7 @@ impl<'a> MotionConfig<'a> {
 /** Startup-only channel selection and retained process reference. */
 #[derive(Default)]
 pub(super) struct ProcessConfig {
+    pub mapping: Option<boundless_sdk::process::ProcessMapping>,
     pub velocity: Option<usize>,
     pub outputs: Option<crate::ProcessOutputs>,
 }
@@ -247,6 +248,15 @@ impl<'a, B, S, O> ControllerBuilder<'a, B, S, O> {
      */
     pub fn process_velocity(mut self, channel: usize) -> Self {
         self.process.velocity = Some(channel);
+        self
+    }
+
+    /**
+     * Resolve the supplied owner registry and linked bindings before launch.
+     * Mapped outputs override the corresponding initial image slots.
+     */
+    pub fn process_mapping(mut self, mapping: boundless_sdk::process::ProcessMapping) -> Self {
+        self.process.mapping = Some(mapping);
         self
     }
 

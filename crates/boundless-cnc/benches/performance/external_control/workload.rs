@@ -165,7 +165,7 @@ pub(crate) fn run<const TIMED: bool, E: MotionExecution>(
     let sample = bus.initialize(&axes(), period).unwrap();
     let (reports, _trace) = bounded(64);
     drive::<TIMED, _>(
-        bus, sample, 3, period, source, actions, reports, scheduler, observe,
+        bus, sample, 3, period, source, actions, reports, None, scheduler, observe,
     )
     .unwrap();
 }

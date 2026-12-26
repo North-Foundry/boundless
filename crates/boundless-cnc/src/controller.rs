@@ -148,6 +148,15 @@ impl Controller {
     }
 
     /**
+     * Copy the latest reported process batch off the cyclic worker. A missing
+     * mapping or a pending first report returns None. Read requested values
+     * from the registry and device feedback from the input associations.
+     */
+    pub fn process_status(&self) -> Option<crate::ProcessStatus> {
+        self.publication.process.as_ref()?.status()
+    }
+
+    /**
      * Access observable machine state and register extension subtrees.
      */
     pub fn registry(&self) -> Registry {

@@ -19,6 +19,7 @@ struct AxisNodes {
  */
 #[derive(Clone)]
 pub(crate) struct Publication {
+    pub(crate) process: Option<std::sync::Arc<crate::process::Publisher>>,
     registry: Registry,
     mode: Handle<Mode>,
     execution: Handle<Execution>,
@@ -89,6 +90,7 @@ impl Publication {
         .map(|name| registry.register(&format!("/machine/timing/{name}"), 0_u64))
         .collect::<Result<_, _>>()?;
         Ok(Self {
+            process: None,
             registry: registry.clone(),
             commands,
             axes,
@@ -125,7 +127,12 @@ impl Publication {
         for command in &self.commands {
             tx.set(command, false)?;
         }
-        tx.commit()
+        tx.commit()?;
+        if let Some(process) = &self.process {
+            process.invalidate()?;
+            process.lifecycle(self.execution.read(&self.registry)?)?;
+        }
+        Ok(())
     }
 
     /**
@@ -183,6 +190,10 @@ impl Publication {
         ]) {
             tx.set(handle, value)?;
         }
-        tx.commit()
+        tx.commit()?;
+        if let Some(process) = &self.process {
+            process.lifecycle(actor.execution)?;
+        }
+        Ok(())
     }
 }

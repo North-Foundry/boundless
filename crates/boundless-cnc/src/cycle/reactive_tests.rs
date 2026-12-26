@@ -334,6 +334,7 @@ fn worker_waits_for_stop_feedback() {
         ReactiveSource::default(),
         incoming,
         reports,
+        None,
         BoundedScheduler(0),
         |_| {},
     )

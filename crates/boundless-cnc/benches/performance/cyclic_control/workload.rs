@@ -164,6 +164,7 @@ fn run<E: MotionExecution>(
         execution,
         actions,
         reports,
+        None,
         scheduler,
         observe,
     )

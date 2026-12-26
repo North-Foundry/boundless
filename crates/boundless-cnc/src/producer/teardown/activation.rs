@@ -94,6 +94,7 @@ fn second_activation_failure_releases_first_stream() {
         pair,
         incoming,
         reports,
+        None,
         TestScheduler {
             permits,
             staged,

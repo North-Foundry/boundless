@@ -248,11 +248,21 @@ impl Actor {
                     }
                 }
                 recv(reports) -> report => {
-                    let Ok(report) = report else {
+                    let Ok(mut report) = report else {
                         return;
                     };
+                    let frame = report.process.take();
+                    let fault = report.fault.is_some();
                     if self.receive(report, &publication).is_err() {
                         return;
+                    }
+                    if let Some(process) = &publication.process {
+                        if let Some(frame) = frame && process.observe(frame).is_err() {
+                            return;
+                        }
+                        if fault && process.invalidate().is_err() {
+                            return;
+                        }
                     }
                 }
             }

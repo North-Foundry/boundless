@@ -214,6 +214,7 @@ fn blocked_producer_exits_after_composite_teardown() {
                 pair,
                 incoming,
                 reports,
+                None,
                 TestScheduler {
                     permits: allowed,
                     staged,

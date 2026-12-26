@@ -42,9 +42,11 @@ mod controller;
 mod cycle;
 mod machine;
 mod motion_source;
+mod process;
 mod producer;
 mod program;
 mod publication;
+pub use process::{ProcessStatus, ProcessValue};
 mod ramp;
 mod velocity_stream;
 pub use boundless_hal::{
