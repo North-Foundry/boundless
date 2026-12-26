@@ -35,6 +35,7 @@ fn convert<T>(sample: Sample<T>, wrap: fn(T) -> ProcessValue) -> Sample<ProcessV
 pub(crate) struct Frame {
     pub(super) inputs: Vec<Sample<ProcessValue>>,
     pub(super) outputs: Vec<ProcessValue>,
+    pub(super) versions: Vec<u64>,
     pub(super) acquired_for: u64,
     pub(super) transmitted_at: Option<u64>,
 }

@@ -73,3 +73,6 @@ pub struct ProcessStatus {
     /// Last successful output batch in the same order as acquired.
     pub transmitted: Vec<(String, ProcessValue)>,
 }
+
+#[cfg(test)]
+mod tests;

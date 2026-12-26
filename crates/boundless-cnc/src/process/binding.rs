@@ -2,7 +2,7 @@
 use super::{
     EXECUTION, Frame, ProcessStatus, ProcessValue, Publisher, Worker,
     exchange::{Destination, Sensor},
-    publication::{Reader, Writer},
+    publication::{Observation, Reader, Writer},
 };
 use crate::{Bus, Error, Execution};
 use boundless_hal::Sample;
@@ -86,6 +86,7 @@ pub(crate) fn resolve(
     let frame = Box::new(Frame {
         inputs: vec![Sample::Missing; sensors.len()],
         outputs: Vec::with_capacity(destinations.len()),
+        versions: Vec::with_capacity(destinations.len()),
         acquired_for: 0,
         transmitted_at: None,
     });
@@ -95,7 +96,11 @@ pub(crate) fn resolve(
         readers,
         code,
         recycle,
-        status: Mutex::new(status),
+        status: Mutex::new(Observation {
+            status,
+            acquired: vec![0; destinations.len()],
+            transmitted: vec![0; destinations.len()],
+        }),
     });
     publisher.lifecycle(Execution::Empty)?;
     publisher.refresh(frame)?;
