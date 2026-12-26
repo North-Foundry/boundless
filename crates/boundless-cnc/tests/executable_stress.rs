@@ -16,15 +16,15 @@ use boundless_sdk::{
     gcode::{
         Arguments, Dialect, Instruction, InstructionDefinition, InstructionError, SchemaError,
     },
-    hal::ProcessLayout,
+    hal::{ProcessLayout, Sample},
     process::ProcessMapping,
-    state::{Component, StateDefinition, StateLifetime},
+    state::{Access, Bindings, Component, StateDefinition, StateLifetime},
 };
 use boundless_sim::VirtualBus;
 use std::{
     sync::{
         Arc, Mutex,
-        atomic::{AtomicU64, AtomicUsize, Ordering},
+        atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering},
     },
     thread::{self, ThreadId},
     time::{Duration, Instant},
@@ -39,6 +39,14 @@ const ROUNDS: usize = 300;
 struct Observations {
     produced: AtomicUsize,
     completed: AtomicUsize,
+    awaiting_input: AtomicUsize,
+    ready: AtomicBool,
+    enabled_transitions: AtomicUsize,
+    fault_on_disable: AtomicBool,
+    failed_exchanges: AtomicUsize,
+    reactive_reverse: AtomicU64,
+    pairs: AtomicU64,
+    busy: AtomicU64,
     cycles: AtomicU64,
     peaks: AtomicUsize,
     heap: Mutex<Option<(u64, u64, u64)>>,
@@ -91,6 +99,7 @@ impl Instruction<InstructionContext> for Macro {
 
     fn declare_states(&self, component: &mut Component) {
         component.require_write::<bool>("/enabled");
+        component.require_read::<bool>("/ready");
     }
 
     fn executable(&self) -> bool {
@@ -121,6 +130,10 @@ impl ExecutableInstruction for Task {
 
     async fn execute(self, ctx: ExecutionContext) -> Result<InstructionCompletion, ExecutionError> {
         ctx.write_transmitted("/enabled", true).await?;
+        self.observations
+            .awaiting_input
+            .fetch_add(1, Ordering::Release);
+        ctx.wait_until::<bool>("/ready", |ready| ready).await?;
         ctx.sleep(Duration::from_millis(20)).await?;
         ctx.write_transmitted("/enabled", false).await?;
         self.observations.completed.fetch_add(1, Ordering::Release);
@@ -219,6 +232,8 @@ struct MeasuredBus {
     observations: Arc<Observations>,
     tracker: Option<AllocationTracker>,
     at_peak: bool,
+    preceding_macro: usize,
+    reactive_finished: bool,
 }
 impl Bus for MeasuredBus {
     fn initialize(
@@ -250,8 +265,23 @@ impl Bus for MeasuredBus {
         } else if position < 35. {
             self.at_peak = false;
         }
-        self.observations.cycles.fetch_add(1, Ordering::Relaxed);
-        self.inner.exchange(commands, outputs, feedback, inputs)
+        let completed = self.observations.completed.load(Ordering::Acquire);
+        if completed != self.preceding_macro {
+            self.preceding_macro = completed;
+            self.reactive_finished = false;
+        }
+        if completed > 0 && completed.is_multiple_of(2) && !self.reactive_finished {
+            if position >= 30. - 1e-8 {
+                self.reactive_finished = true;
+            } else if position > 20. + 1e-8 && commands[0].velocity < -1e-8 {
+                self.observations
+                    .reactive_reverse
+                    .fetch_add(1, Ordering::Relaxed);
+            }
+        }
+        self.inner.exchange(commands, outputs, feedback, inputs)?;
+        self.observations.cycles.fetch_add(1, Ordering::Release);
+        Ok(())
     }
     fn shutdown(&mut self) {
         self.inner.shutdown();
@@ -278,15 +308,70 @@ impl Drop for Shutdown {
 #[test]
 #[ignore = "run in release: cargo test --release -p boundless-cnc --test executable_stress -- --ignored"]
 fn million_cycle_executable_stream() {
-    run_stream(ROUNDS, true);
+    run_stream(ROUNDS, true, End::Complete);
+    run_stream(1, false, End::Stop);
+    run_stream(1, false, End::Fault);
 }
 
 #[test]
 fn bounded_executable_stream() {
-    run_stream(3, false);
+    run_stream(3, false, End::Complete);
 }
 
-fn run_stream(rounds: usize, stress: bool) {
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum End {
+    Complete,
+    Stop,
+    Fault,
+}
+
+/**
+ * A pending input wait must be cancelled by stop, even if the device later signals ready.
+ */
+#[test]
+fn stop_cancels_waiting_macro_under_process_pressure() {
+    run_stream(1, false, End::Stop);
+}
+
+/**
+ * Failure of the disabling exchange must prevent confirmation and completion.
+ */
+#[test]
+fn failed_exchange_cancels_macro_under_process_pressure() {
+    run_stream(1, false, End::Fault);
+}
+
+/**
+ * Retry only rejected batches, keeping accepted transactions uniquely identifiable.
+ */
+fn write_pairs(bindings: Bindings, observations: Arc<Observations>, done: Arc<AtomicBool>) -> u64 {
+    let integer = bindings.write::<i64>("/pair").unwrap();
+    let numeric = bindings.write::<f64>("/numeric").unwrap();
+    let mut accepted = 0;
+    while !done.load(Ordering::Acquire) {
+        let mut transaction = bindings.transaction();
+        transaction.set(&integer, accepted + 1).unwrap();
+        transaction.set(&numeric, (accepted + 1) as f64).unwrap();
+        match transaction.commit() {
+            Ok(()) => accepted += 1,
+            Err(boundless_state::Error::OutputBusy) => {
+                observations.busy.fetch_add(1, Ordering::Relaxed);
+                thread::yield_now();
+            }
+            Err(error) => panic!("process transaction: {error:?}"),
+        }
+        // Bound host load while continuously exercising the handoff.
+        if accepted > 0 && accepted % 16 == 0 {
+            thread::sleep(Duration::from_micros(100));
+        }
+    }
+    accepted as u64
+}
+
+/**
+ * Execute a finite mixed stream with process I/O, pause and terminal variants.
+ */
+fn run_stream(rounds: usize, stress: bool, end: End) {
     let observations = Arc::new(Observations::default());
     let axes = AxisSpace::builder().linear("X").build().unwrap();
     let limit = AxisKinematicLimit::new(Some(5.), Some(50.), Some(50.), Some(500.)).unwrap();
@@ -318,31 +403,96 @@ fn run_stream(rounds: usize, stress: bool) {
             .allow_write(&authority),
     );
     component.require_read::<bool>("/enabled");
+    component.declare(
+        StateDefinition::<bool>::uninitialized("/ready")
+            .lifetime(StateLifetime::ProcessInput)
+            .external_access(Access::ReadWrite)
+            .allow_write(&authority),
+    );
+    component.require_write::<bool>("/ready");
+    component.declare(
+        StateDefinition::new("/pair", 0_i64)
+            .lifetime(StateLifetime::Runtime)
+            .external_access(Access::ReadOnly)
+            .allow_read(&authority)
+            .allow_write(&authority),
+    );
+    component.require_read_write::<i64>("/pair");
+    component.declare(
+        StateDefinition::new("/numeric", 0_f64)
+            .lifetime(StateLifetime::Runtime)
+            .external_access(Access::ReadOnly)
+            .allow_read(&authority)
+            .allow_write(&authority),
+    );
+    component.require_read_write::<f64>("/numeric");
     let component_id = builder.add_component(&authority, component);
     for code in ["M42", "M43"] {
         builder.allow_write(code, "/enabled").unwrap();
+        builder.allow_read(code, "/ready").unwrap();
     }
     let runtime = builder.link().unwrap();
     let registry = runtime.registry();
     let mut channels = ProcessLayout::builder();
     let demand = channels.input::<f64>("demand").unwrap();
+    let ready = channels.input::<bool>("ready").unwrap();
     let enabled = channels.output::<bool>("enabled").unwrap();
+    let pair = channels.output::<i64>("pair").unwrap();
+    let fanout = channels.output::<i64>("fanout").unwrap();
+    let numeric = channels.output::<f64>("numeric").unwrap();
     let layout = channels.build().unwrap();
-    let mapping =
-        ProcessMapping::builder(registry, runtime.bindings(component_id).unwrap().clone())
-            .output("/enabled", enabled)
-            .build()
-            .unwrap();
+    let bindings = runtime.bindings(component_id).unwrap().clone();
+    let mapping = ProcessMapping::builder(registry, bindings.clone())
+        .input("/ready", ready)
+        .output("/enabled", enabled)
+        .output("/pair", pair)
+        .output("/pair", fanout)
+        .output("/numeric", numeric)
+        .build()
+        .unwrap();
+    let observed = observations.clone();
+    let mut last_pair = 0;
+    let mut last_enabled = false;
     let bus = MeasuredBus {
         inner: VirtualBus::default()
             .with_channels(layout)
             .with_device(move |outputs, inputs| {
-                let _ = enabled.get(outputs)?;
-                demand.set(inputs, boundless_hal::Sample::Value(1.))
+                let current_enabled = enabled.get(outputs)?;
+                if last_enabled
+                    && !current_enabled
+                    && observed.fault_on_disable.load(Ordering::Acquire)
+                {
+                    observed.failed_exchanges.fetch_add(1, Ordering::Release);
+                    return Err(DriveFault::Axis(0));
+                }
+                if last_enabled != current_enabled {
+                    observed.enabled_transitions.fetch_add(1, Ordering::Release);
+                    last_enabled = current_enabled;
+                }
+                let current_pair = pair.get(outputs)?;
+                assert_eq!(current_pair, fanout.get(outputs)?);
+                assert_eq!(current_pair as f64, numeric.get(outputs)?);
+                if current_pair != last_pair {
+                    assert_eq!(current_pair, last_pair + 1, "accepted transaction lost");
+                    last_pair = current_pair;
+                    observed.pairs.store(last_pair as u64, Ordering::Release);
+                }
+                ready.set(
+                    inputs,
+                    Sample::Value(current_enabled && observed.ready.load(Ordering::Acquire)),
+                )?;
+                let request = if inputs.exchange() % 120 < 30 {
+                    -1.
+                } else {
+                    1.
+                };
+                demand.set(inputs, Sample::Value(request))
             }),
         observations: observations.clone(),
         tracker: None,
         at_peak: false,
+        preceding_macro: 0,
+        reactive_finished: false,
     };
     let cnc = Shutdown(
         Controller::builder(
@@ -372,36 +522,119 @@ fn run_stream(rounds: usize, stress: bool) {
     let preloaded = observations.produced.load(Ordering::Acquire);
     assert!(preloaded > 0 && preloaded <= 16, "preloaded {preloaded}");
     cnc.0.start().unwrap();
-    let deadline = Instant::now() + Duration::from_secs(600);
-    let mut paused = false;
-    loop {
-        if let Some(status) = cnc.0.operation_status() {
-            assert_ne!(status.overall, Execution::Faulted, "{status:?}");
-            if status.overall == Execution::Completed {
-                break;
-            }
+    let deadline = Instant::now() + Duration::from_secs(if stress { 600 } else { 30 });
+    let done = Arc::new(AtomicBool::new(false));
+    // Ensure the writer is stopped before controller teardown, even on assertion failure.
+    struct EndWrites(Arc<AtomicBool>);
+    impl Drop for EndWrites {
+        fn drop(&mut self) {
+            self.0.store(true, Ordering::Release);
         }
-        if !paused && observations.completed.load(Ordering::Acquire) >= 2 {
-            cnc.0.pause().unwrap();
-            thread::sleep(Duration::from_millis(5));
-            cnc.0.resume().unwrap();
-            paused = true;
-        }
-        assert!(Instant::now() < deadline, "executable stream timed out");
-        thread::sleep(Duration::from_millis(5));
     }
-    cnc.0.try_shutdown().unwrap();
-    assert!(paused);
+    let writer = {
+        let observed = observations.clone();
+        let done = done.clone();
+        thread::spawn(move || write_pairs(bindings, observed, done))
+    };
+    let _end_writes = EndWrites(done.clone());
+    wait_until(deadline, || {
+        observations.awaiting_input.load(Ordering::Acquire) == 1
+    });
+    wait_until(deadline, || {
+        observations.pairs.load(Ordering::Acquire) >= 16
+    });
+    wait_until(deadline, || observations.busy.load(Ordering::Acquire) > 0);
+    match end {
+        End::Complete => {
+            cnc.0.pause().unwrap();
+            let target = observations.cycles.load(Ordering::Acquire) + 32;
+            observations.ready.store(true, Ordering::Release);
+            wait_until(deadline, || {
+                observations.cycles.load(Ordering::Acquire) >= target
+            });
+            assert_eq!(observations.completed.load(Ordering::Acquire), 0);
+            assert_eq!(observations.enabled_transitions.load(Ordering::Acquire), 1);
+            cnc.0.resume().unwrap();
+            wait_until(deadline, || {
+                if let Some(status) = cnc.0.operation_status() {
+                    assert_ne!(status.overall, Execution::Faulted, "{status:?}");
+                    status.overall == Execution::Completed
+                } else {
+                    false
+                }
+            });
+        }
+        End::Stop => {
+            cnc.0.stop().unwrap();
+            observations.ready.store(true, Ordering::Release);
+            let target = observations.cycles.load(Ordering::Acquire) + 32;
+            wait_until(deadline, || {
+                observations.cycles.load(Ordering::Acquire) >= target
+            });
+            assert_eq!(cnc.0.registry().read("/cnc/execution").unwrap(), "stopped");
+            assert_eq!(observations.completed.load(Ordering::Acquire), 0);
+            assert_eq!(observations.enabled_transitions.load(Ordering::Acquire), 1);
+        }
+        End::Fault => {
+            // Stop the external producer while the macro remains blocked on input.
+            // It must drain its last admitted group before triggering failed HAL I/O.
+        }
+    }
+    done.store(true, Ordering::Release);
+    let accepted = writer.join().unwrap();
+    wait_until(deadline, || {
+        observations.pairs.load(Ordering::Acquire) == accepted
+    });
+    if end == End::Fault {
+        observations.fault_on_disable.store(true, Ordering::Release);
+        observations.ready.store(true, Ordering::Release);
+        wait_until(deadline, || {
+            cnc.0.registry().read("/cnc/execution").unwrap() == "faulted"
+        });
+        assert_eq!(observations.failed_exchanges.load(Ordering::Acquire), 1);
+        assert_eq!(observations.completed.load(Ordering::Acquire), 0);
+        assert_eq!(observations.enabled_transitions.load(Ordering::Acquire), 1);
+        assert!(matches!(
+            cnc.0.try_shutdown(),
+            Err(boundless_cnc::ShutdownError::Motion("DRIVE_FAULT"))
+        ));
+    } else {
+        cnc.0.try_shutdown().unwrap();
+    }
     let cycles = observations.cycles.load(Ordering::Relaxed);
     if stress {
         assert!(cycles >= 1_000_000, "only {cycles} cycles");
     }
-    assert_eq!(observations.produced.load(Ordering::Acquire), rounds * 7);
-    assert_eq!(observations.completed.load(Ordering::Acquire), rounds * 2);
-    assert_eq!(observations.peaks.load(Ordering::Relaxed), rounds);
+    if end == End::Complete {
+        assert_eq!(observations.produced.load(Ordering::Acquire), rounds * 7);
+        assert_eq!(observations.completed.load(Ordering::Acquire), rounds * 2);
+        assert_eq!(
+            observations.enabled_transitions.load(Ordering::Acquire),
+            rounds * 4
+        );
+        assert_eq!(observations.peaks.load(Ordering::Relaxed), rounds);
+        assert!(observations.reactive_reverse.load(Ordering::Relaxed) >= rounds as u64);
+    }
     assert_eq!(*observations.heap.lock().unwrap(), Some((0, 0, 0)));
+    eprintln!(
+        "cycles={cycles} transactions={accepted} busy={} reactive_reverse={} heap={:?}",
+        observations.busy.load(Ordering::Relaxed),
+        observations.reactive_reverse.load(Ordering::Relaxed),
+        *observations.heap.lock().unwrap()
+    );
     let producer = *observations.producer.lock().unwrap();
     let worker = *observations.worker.lock().unwrap();
     assert!(producer.is_some() && worker.is_some());
     assert_ne!(producer, worker);
+}
+
+/**
+ * Wait for lifecycle and I/O observations without depending on report cadence.
+ */
+#[track_caller]
+fn wait_until(deadline: Instant, mut condition: impl FnMut() -> bool) {
+    while !condition() {
+        assert!(Instant::now() < deadline, "executable stream timed out");
+        thread::sleep(Duration::from_micros(100));
+    }
 }

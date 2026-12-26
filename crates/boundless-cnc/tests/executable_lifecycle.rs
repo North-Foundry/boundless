@@ -357,6 +357,29 @@ fn controller_faults_instructions_and_hardware() {
     }
 }
 
+/** A stop wins over a late acknowledgement, including for an equal-value retry. */
+#[test]
+fn revoked_confirmation_cannot_complete_a_subsequent_instruction() {
+    let state = bindings();
+    let old = Arc::new(Host::default());
+    let (ctx, _) = ExecutionContext::new(state.clone(), PlanningPolicy::Continue, old.clone());
+    let mut previous = Box::pin(ctx.write_transmitted("/output", true));
+    assert!(poll(previous.as_mut()).is_pending());
+    old.lifecycle.store(2, Ordering::Release);
+    let next = Arc::new(Host::default());
+    let (fresh, _) = ExecutionContext::new(state, PlanningPolicy::Continue, next.clone());
+    let mut pending = Box::pin(fresh.write_transmitted("/output", true));
+    assert!(poll(pending.as_mut()).is_pending());
+    old.transmitted.store(true, Ordering::Release);
+    assert!(matches!(
+        poll(previous.as_mut()),
+        Poll::Ready(Err(ExecutionError("instruction cancelled")))
+    ));
+    assert!(poll(pending.as_mut()).is_pending());
+    next.transmitted.store(true, Ordering::Release);
+    assert!(matches!(poll(pending.as_mut()), Poll::Ready(Ok(()))));
+}
+
 #[test]
 fn motion_cancellation_and_transmission_wait() {
     let host = Arc::new(Host::default());
