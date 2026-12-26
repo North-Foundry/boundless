@@ -6,11 +6,17 @@ use boundless_sim::VirtualBus;
 use boundless_state::{Registry, StateSchema};
 
 /**
- * Exercise repeated values, skipped requests, failed transfers and feedback
- * quality using a single recycled frame.
+ * Advance a logical bus clock by hand. No actor, elapsed-time assumption
+ * or telemetry report participates in admission or acknowledgement.
  */
 #[test]
 fn transmission_matches_only_the_confirmed_snapshot() {
+    for period_us in [250, 500, 1000, 2000, 4000] {
+        step_exchanges(period_us);
+    }
+}
+
+fn step_exchanges(period_us: u64) {
     let registry = Registry::new();
     let owner = registry.authority();
     let mut component = Component::default();
@@ -38,57 +44,101 @@ fn transmission_matches_only_the_confirmed_snapshot() {
     let write = || {
         let mut transaction = bindings.transaction();
         transaction.set(&request, true).unwrap();
-        transaction.commit_versioned().unwrap()
+        transaction.commit_versioned()
     };
     let mut channels = ProcessLayout::builder();
     let output = channels.output::<bool>("request").unwrap();
+    let mirror = channels.output::<bool>("mirror").unwrap();
     let input = channels.input::<f64>("feedback").unwrap();
     let layout = channels.build().unwrap();
     let mut outputs = ProcessOutputs::new(layout.layout().outputs).unwrap();
+    let mut image = boundless_hal::ProcessInputs::new(layout.layout().inputs).unwrap();
     let bus = VirtualBus::default().with_channels(layout);
     let mapping = ProcessMapping::builder(registry, bindings.clone())
         .input("/feedback", input)
         .output("/request", output)
+        .output("/request", mirror)
         .build()
         .unwrap();
     let (_, publisher, mut worker) = resolve(mapping, &bus).unwrap();
     assert!(publisher.check_input("/feedback").is_err());
     assert!(publisher.check_input("/ordinary").is_ok());
-    let first = write();
+    let mut clock = 0;
+    let mut tick = || {
+        clock += period_us;
+        clock / period_us
+    };
+    worker.prepare(&mut outputs, tick());
+    let first = write().unwrap(); // After the first cutoff.
     assert!(publisher.transmitted("/ordinary", first).is_err());
-    worker.prepare(&mut outputs, 1);
     assert!(!output.get(&outputs).unwrap());
     worker.confirm(1);
-    let mut frame = worker.take(None).unwrap();
-    frame.inputs[0] = Sample::Stale;
-    publisher.observe(frame).unwrap();
-    assert!(publisher.check_input("/feedback").is_err());
     assert_eq!(publisher.transmitted("/request", first), Ok(false));
+    image.begin(1);
+    image.set_numeric(0, Sample::Stale).unwrap();
+    worker.observe(&image);
+    publisher
+        .observe(&mut worker.mailbox.swap(worker.current.clone()))
+        .unwrap();
+    assert_eq!(
+        publisher.check_input("/feedback"),
+        Err("stale process input")
+    );
 
-    let skipped = write();
-    let latest = write();
-    worker.prepare(&mut outputs, 2);
-    assert!(output.get(&outputs).unwrap());
+    for _ in 0..1024 {
+        assert!(matches!(write(), Err(boundless_state::Error::OutputBusy)));
+    }
+    worker.prepare(&mut outputs, tick());
+    assert!(output.get(&outputs).unwrap() && mirror.get(&outputs).unwrap());
+    assert_eq!(worker.current.versions, [first, first]);
+    assert_eq!(publisher.transmitted("/request", first), Ok(false));
     worker.confirm(2);
-    let mut frame = worker.take(None).unwrap();
-    frame.inputs[0] = Sample::Value(ProcessValue::Numeric(2.));
-    publisher.observe(frame).unwrap();
-    assert!(publisher.check_input("/feedback").is_err());
     assert_eq!(publisher.transmitted("/request", first), Ok(true));
-    assert_eq!(publisher.transmitted("/request", latest), Ok(false));
+    let second = write().unwrap(); // Identical value before the third cutoff.
+    assert!(second > first);
+    assert_eq!(publisher.transmitted("/request", second), Ok(false));
+    image.begin(2);
+    image.set_numeric(0, Sample::Value(2.)).unwrap();
+    worker.observe(&image);
+    publisher
+        .observe(&mut worker.mailbox.swap(worker.current.clone()))
+        .unwrap();
+    assert_eq!(
+        publisher.check_input("/feedback"),
+        Err("invalid process input")
+    );
+    worker.prepare(&mut outputs, tick());
+    assert_eq!(worker.current.versions, [second, second]);
+    worker.confirm(3);
+    assert_eq!(publisher.transmitted("/request", second), Ok(true));
 
-    worker.prepare(&mut outputs, 3);
-    publisher.observe(worker.take(None).unwrap()).unwrap();
-    assert!(publisher.transmitted("/request", skipped).is_err());
-    assert_eq!(publisher.transmitted("/request", latest), Ok(false));
-    worker.prepare(&mut outputs, 4);
-    worker.confirm(4);
-    let mut frame = worker.take(None).unwrap();
-    frame.inputs[0] = Sample::Value(ProcessValue::Numeric(0.5));
-    publisher.observe(frame).unwrap();
+    // Hold one observation while the worker keeps cycling and acknowledging.
+    image.begin(3);
+    worker.observe(&image);
+    let mut held = worker.mailbox.swap(worker.current.clone());
+    for _ in 0..100 {
+        let n = tick();
+        worker.prepare(&mut outputs, n);
+        worker.confirm(n);
+        image.begin(n);
+        image.set_numeric(0, Sample::Value(0.5)).unwrap();
+        worker.observe(&image);
+    }
+    publisher.observe(&mut held).unwrap();
+    publisher
+        .observe(&mut worker.mailbox.swap(worker.current.clone()))
+        .unwrap();
+    assert_eq!(publisher.status().unwrap().transmitted_at, Some(103));
     assert!(publisher.check_input("/feedback").is_ok());
-    assert_eq!(publisher.transmitted("/request", latest), Ok(true));
-    assert!(publisher.transmitted("/request", first).is_err());
+    let failed = write().unwrap();
+    worker.prepare(&mut outputs, tick());
+    publisher.observe(&mut worker.finish()).unwrap();
+    assert!(publisher.transmitted("/request", failed).is_err());
+    assert!(matches!(write(), Err(boundless_state::Error::OutputClosed)));
+    assert_eq!(publisher.status().unwrap().transmitted_at, Some(103));
     publisher.invalidate().unwrap();
-    assert!(publisher.check_input("/feedback").is_err());
+    assert_eq!(
+        publisher.check_input("/feedback"),
+        Err("missing process input")
+    );
 }

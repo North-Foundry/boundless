@@ -1,6 +1,7 @@
-//! Symbolic process associations are resolved once and sampled by the actor.
+//! Symbolic process associations are resolved once and exchanged at bus cadence.
 mod binding;
 mod exchange;
+mod mailbox;
 mod publication;
 
 use crate::Execution;

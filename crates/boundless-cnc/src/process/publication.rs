@@ -1,12 +1,12 @@
-//! Actor-side snapshots, authorization and publication. Never called by the worker.
+//! Off-cycle snapshots, authorization and publication. Never called by the worker.
 use super::{Frame, ProcessStatus, ProcessValue};
 use crate::Execution;
 use boundless_hal::Sample;
 use boundless_state::{
-    AuthorizedTransaction, Bindings, Error, ReadHandle, ReadWriteHandle, WriteHandle,
+    AuthorizedTransaction, Bindings, Error, OutputReceipt, ReadWriteHandle, WriteHandle,
 };
 use crossbeam_channel::Sender;
-use std::sync::Mutex;
+use std::sync::{Mutex, OnceLock};
 
 pub(super) enum Writer {
     Digital(WriteHandle<bool>),
@@ -14,26 +14,15 @@ pub(super) enum Writer {
     Numeric(WriteHandle<f64>),
 }
 
-pub(super) enum Reader {
-    Digital(ReadHandle<bool>),
-    Integer(ReadHandle<i64>),
-    Numeric(ReadHandle<f64>),
-}
-
-pub(super) struct Observation {
-    pub(super) status: ProcessStatus,
-    // Both version arrays follow the fixed output slot order, including fanout.
-    pub(super) acquired: Vec<u64>,
-    pub(super) transmitted: Vec<u64>,
-}
-
 pub(crate) struct Publisher {
     pub(super) bindings: Bindings,
     pub(super) writers: Vec<Writer>,
-    pub(super) readers: Vec<Reader>,
+    pub(super) receipt: OutputReceipt,
+    pub(super) paths: Vec<String>,
+    pub(super) deferred: Mutex<Option<Execution>>,
+    pub(crate) wake: OnceLock<Sender<()>>,
     pub(super) code: Option<ReadWriteHandle<i64>>,
-    pub(super) recycle: Sender<Box<Frame>>,
-    pub(super) status: Mutex<Observation>,
+    pub(super) status: Mutex<ProcessStatus>,
 }
 
 impl Writer {
@@ -72,14 +61,7 @@ impl Publisher {
         runtime: &boundless_runtime::Runtime,
     ) -> Result<(), crate::Error> {
         if self.bindings.belongs_to(&runtime.registry())
-            && self
-                .status
-                .lock()
-                .map_err(|_| crate::Error::Configuration)?
-                .status
-                .acquired
-                .iter()
-                .any(|(path, _)| runtime.prepares_write(path))
+            && self.paths.iter().any(|path| runtime.prepares_write(path))
         {
             return Err(crate::Error::Configuration);
         }
@@ -91,73 +73,72 @@ impl Publisher {
      * can update the registry but cannot generate a successful transmission.
      */
     pub(crate) fn lifecycle(&self, state: Execution) -> Result<(), Error> {
-        if let Some(code) = &self.code
-            && code.read()? != state.code()
-        {
-            code.write(state.code())?;
+        if self.code.is_some() {
+            let mut deferred = self.deferred.lock().map_err(|_| Error::Poisoned)?;
+            *deferred = Some(state);
+            self.project(&mut deferred)?;
         }
         Ok(())
     }
 
-    /**
-     * Capture every requested output from one generation, then release the
-     * entire batch in one step. The worker may already have shut down.
-     */
-    pub(super) fn refresh(&self, mut frame: Box<Frame>) -> Result<(), Error> {
-        frame.outputs.clear();
-        frame.versions.clear();
-        if !self.readers.is_empty() {
-            let view = self.bindings.snapshot()?;
-            for reader in &self.readers {
-                macro_rules! capture {
-                    ($handle:ident, $kind:ident) => {{
-                        let (value, version) = view.read_versioned($handle)?;
-                        frame.outputs.push(ProcessValue::$kind(value));
-                        frame.versions.push(version);
-                    }};
+    /** Retry the latest requested lifecycle after a busy slot becomes free. */
+    fn project(&self, deferred: &mut Option<Execution>) -> Result<(), Error> {
+        if let (Some(code), Some(state)) = (&self.code, *deferred)
+            && code.read()? != state.code()
+        {
+            match code.write(state.code()) {
+                Err(Error::OutputBusy) => return Ok(()),
+                Err(Error::OutputClosed) => {
+                    self.receipt.write_closed(code.writer(), state.code())?
                 }
-                match reader {
-                    Reader::Digital(handle) => capture!(handle, Digital),
-                    Reader::Integer(handle) => capture!(handle, Integer),
-                    Reader::Numeric(handle) => capture!(handle, Numeric),
-                }
+                result => result?,
             }
         }
-        let _ = self.recycle.try_send(frame);
+        *deferred = None;
         Ok(())
     }
 
     /**
      * Transfer availability and validated measurements in one generation.
      */
-    pub(crate) fn observe(&self, mut frame: Box<Frame>) -> Result<(), Error> {
+    pub(crate) fn observe(&self, frame: &mut Frame) -> Result<(), Error> {
+        let mut view = self.status.lock().map_err(|_| Error::Poisoned)?;
         let mut transaction = self.bindings.transaction();
         for (writer, value) in self.writers.iter().zip(&mut frame.inputs) {
             writer.stage(&mut transaction, value)?;
         }
         transaction.commit()?;
-        {
-            let mut observation = self.status.lock().map_err(|_| Error::Poisoned)?;
-            let Observation {
-                status: view,
-                acquired,
-                transmitted,
-            } = &mut *observation;
-            for ((_, value), sample) in view.inputs.iter_mut().zip(&frame.inputs) {
-                *value = *sample;
-            }
-            acquired.copy_from_slice(&frame.versions);
-            view.acquired_for = Some(frame.acquired_for);
-            for ((_, value), sent) in view.acquired.iter_mut().zip(&frame.outputs) {
-                *value = *sent;
-            }
-            if frame.transmitted_at.is_some() {
-                view.transmitted_at = frame.transmitted_at;
-                view.transmitted.clone_from(&view.acquired);
-                transmitted.copy_from_slice(&frame.versions);
-            }
+        for ((_, value), sample) in view.inputs.iter_mut().zip(&frame.inputs) {
+            *value = *sample;
         }
-        self.refresh(frame)
+        view.acquired_for = Some(frame.acquired_for);
+        for ((_, value), sent) in view.acquired.iter_mut().zip(&frame.outputs) {
+            *value = *sent;
+        }
+        if frame.transmitted_at.is_some() {
+            view.transmitted_at = frame.transmitted_at;
+            let ProcessStatus {
+                transmitted,
+                acquired,
+                ..
+            } = &mut *view;
+            transmitted.clone_from(acquired);
+        }
+        #[cfg(feature = "process-timing")]
+        crate::process_timing::record(crate::process_timing::Event::InputAvailable {
+            exchange: frame.acquired_for,
+        });
+        drop(view);
+        if !self.writers.is_empty()
+            && let Some(wake) = self.wake.get()
+        {
+            let _ = wake.try_send(());
+        }
+        if self.code.is_some() {
+            let mut deferred = self.deferred.lock().map_err(|_| Error::Poisoned)?;
+            self.project(&mut deferred)?;
+        }
+        Ok(())
     }
 
     /**
@@ -170,37 +151,32 @@ impl Publisher {
             writer.stage(&mut transaction, &mut Sample::Missing)?;
         }
         transaction.commit()?;
-        let mut observation = self.status.lock().map_err(|_| Error::Poisoned)?;
-        let view = &mut observation.status;
+        let mut view = self.status.lock().map_err(|_| Error::Poisoned)?;
         for (_, sample) in &mut view.inputs {
             *sample = Sample::Missing;
         }
         Ok(())
     }
 
-    /**
-     * Match only a successful HAL report for this exact write. A newer
-     * acquisition proves a skipped request can no longer be sent.
-     */
+    /** Every destination of a fan-out participates in the same cutoff and
+     * successful exchange, so one slot suffices for the source receipt. */
     pub(crate) fn transmitted(&self, path: &str, version: u64) -> Result<bool, &'static str> {
-        let view = self
-            .status
-            .lock()
-            .map_err(|_| "process status unavailable")?;
-        let index = view
-            .status
-            .acquired
+        let index = self
+            .paths
             .iter()
-            .position(|(name, _)| name == path)
+            .position(|name| name == path)
             .ok_or("unmapped process output")?;
         if version == 0 {
             return Err("invalid process update");
         }
-        if view.transmitted[index] == version {
+        // Observe closure before the final acknowledgement read. No more
+        // confirmations can be published after the reader closes.
+        let closed = self.receipt.closed();
+        if self.receipt.transmitted(index, version) {
             return Ok(true);
         }
-        if view.acquired[index] > version {
-            return Err("process output superseded");
+        if closed {
+            return Err("process output closed");
         }
         Ok(false)
     }
@@ -213,7 +189,7 @@ impl Publisher {
             .status
             .lock()
             .map_err(|_| "process status unavailable")?;
-        match view.status.inputs.iter().find(|(name, _)| name == path) {
+        match view.inputs.iter().find(|(name, _)| name == path) {
             Some((_, Sample::Missing)) => Err("missing process input"),
             Some((_, Sample::Stale)) => Err("stale process input"),
             Some((_, Sample::Invalid)) => Err("invalid process input"),
@@ -226,6 +202,6 @@ impl Publisher {
      */
     pub(crate) fn status(&self) -> Option<ProcessStatus> {
         let status = self.status.lock().ok()?;
-        status.status.acquired_for.map(|_| status.status.clone())
+        status.acquired_for.map(|_| status.clone())
     }
 }

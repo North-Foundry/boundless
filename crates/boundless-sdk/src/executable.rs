@@ -1,5 +1,5 @@
 //! Single-use asynchronous instructions. The off-worker executor polls waits
-//! once per logical tick and owns cancellation, timeout and fault handling.
+//! on logical ticks and process notifications and owns cancellation, timeout and fault handling.
 
 use crate::MotionOperation;
 use crate::state::{AuthorizedTransaction, Bindings, StateLifetime};
@@ -266,7 +266,9 @@ impl ExecutionContext {
     }
 
     /**
-     * Publish one value to the registry in one generation.
+     * Publish one value to the registry in one generation. Mapped outputs
+     * reserve the next available exchange. A busy output rejects the entire
+     * transaction without changing state.
      */
     pub async fn write<T: Serialize + Send + Sync + 'static>(
         &self,
@@ -318,11 +320,17 @@ impl ExecutionContext {
             .pending
             .ok_or(ExecutionError("transaction aborted"))?
             .commit_unless_cancelled(self.instance.host.cancellation())
-            .map_err(|_| ExecutionError("state commit rejected"))
+            .map_err(|error| match error {
+                boundless_state::Error::OutputBusy => ExecutionError("process output busy"),
+                boundless_state::Error::OutputClosed => ExecutionError("process output closed"),
+                _ => ExecutionError("state commit rejected"),
+            })
     }
 
     /**
-     * Evaluate the predicate once per active poll on an authorized sample.
+     * Evaluate the predicate on the latest authorized sample at each active
+     * poll. An already matching value suffices. This is not an edge wait.
+     * Missing, stale or invalid mapped feedback fails the read.
      */
     pub async fn wait_until<T: Clone + 'static>(
         &self,

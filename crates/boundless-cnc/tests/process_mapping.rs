@@ -279,13 +279,22 @@ fn concurrent_transactions_are_published_as_pairs() {
     let writer = thread::spawn(move || {
         let first = bindings.write::<f64>("/set").unwrap();
         let second = bindings.write::<f64>("/other").unwrap();
+        let deadline = Instant::now() + Duration::from_secs(30);
         for index in 0..2000 {
-            let mut transaction = bindings.transaction();
-            transaction.set(&first, index as f64).unwrap();
-            transaction.set(&second, index as f64).unwrap();
-            transaction.commit().unwrap();
-            if index % 20 == 0 {
-                thread::yield_now();
+            loop {
+                let mut transaction = bindings.transaction();
+                transaction.set(&first, index as f64).unwrap();
+                transaction.set(&second, index as f64).unwrap();
+                match transaction.commit() {
+                    Err(boundless_state::Error::OutputBusy) => {
+                        assert!(Instant::now() < deadline);
+                        thread::sleep(Duration::from_micros(100));
+                    }
+                    result => {
+                        result.unwrap();
+                        break;
+                    }
+                }
             }
         }
     });

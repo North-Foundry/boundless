@@ -4,6 +4,9 @@ version.workspace = true
 edition.workspace = true
 autobenches = false
 
+[features]
+process-timing = ["boundless-state/process-timing"]
+
 [dependencies]
 boundless-hal.workspace = true
 boundless-sdk.workspace = true
@@ -13,6 +16,7 @@ boundless-state.workspace = true
 serde.workspace = true
 thiserror.workspace = true
 crossbeam-channel = "0.5"
+crossbeam-utils = "0.8"
 tracing = "0.1"
 sha2 = "0.11"
 

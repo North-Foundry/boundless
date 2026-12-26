@@ -66,6 +66,7 @@ dependencies = [
  "boundless-standard",
  "boundless-state",
  "crossbeam-channel",
+ "crossbeam-utils",
  "serde",
  "serde_json",
  "sha2",

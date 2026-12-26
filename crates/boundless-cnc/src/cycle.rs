@@ -170,6 +170,7 @@ impl Sample {
  * Snapshot sent from the hardware owner to the controller.
  */
 pub(crate) struct Report {
+    /// Only terminal reports carry a frame, including any failed acquisition.
     pub process: Option<Box<crate::process::Frame>>,
     pub traversals: Option<Box<reactive::observation::Changes>>,
     /**
@@ -246,9 +247,6 @@ pub(crate) fn drive<const OBSERVE_TIMING: bool, E: MotionExecution>(
     mut scheduler: impl CycleScheduler,
     mut observe: impl FnMut(CycleTiming),
 ) -> Result<(), ShutdownError> {
-    if let Some(worker) = &mut process {
-        worker.prepare(&mut sample.outputs, 1);
-    }
     let input_shape = sample.inputs.channels();
     let mut previous_state = execution.status().0;
     let mut last_exchange = sample.snapshot();
@@ -258,11 +256,16 @@ pub(crate) fn drive<const OBSERVE_TIMING: bool, E: MotionExecution>(
     let mut changed = false;
     let seconds = period.as_secs_f64();
     let cadence = (0.010 / seconds).ceil() as u64;
+    #[cfg(feature = "process-timing")]
+    let cadence = crate::process_timing::reporting_cadence(cadence);
     let mut rejected = None;
     let (state, fault) = loop {
         let sleep_started = if OBSERVE_TIMING { Instant::now() } else { last };
         let wake_deadline = deadline;
         if let Err(error) = scheduler.wait_until(deadline) {
+            if let Some(worker) = &mut process {
+                worker.close();
+            }
             execution.revoke();
             drop(bus);
             // Revoke any streaming publisher before reporting the terminal fault.
@@ -272,7 +275,7 @@ pub(crate) fn drive<const OBSERVE_TIMING: bool, E: MotionExecution>(
             drop(execution);
             let _ = reports.send(Report {
                 traversals,
-                process: process.as_mut().and_then(|worker| worker.take(None)),
+                process: process.map(crate::process::Worker::finish),
                 sample: last_exchange,
                 state: Execution::Faulted,
                 fault: Some(SCHEDULER_FAULT),
@@ -280,11 +283,14 @@ pub(crate) fn drive<const OBSERVE_TIMING: bool, E: MotionExecution>(
             return Err(ShutdownError::Scheduling(error));
         }
         let now = Instant::now();
-        let exchange_started = if OBSERVE_TIMING { Instant::now() } else { now };
-        // Exchange N sends the previously prepared batch. Its feedback and
+        // Exchange N sends the previously prepared motion with fresh outputs. Its feedback and
         // process image are evaluated together to prepare exchange N + 1.
         let exchange = sample.cycles + 1;
         sample.inputs.begin(exchange);
+        if let Some(worker) = &mut process {
+            worker.prepare(&mut sample.outputs, exchange);
+        }
+        let exchange_started = if OBSERVE_TIMING { Instant::now() } else { now };
         let result = bus.0.exchange(
             &sample.command[..count],
             &sample.outputs,
@@ -322,7 +328,13 @@ pub(crate) fn drive<const OBSERVE_TIMING: bool, E: MotionExecution>(
                 worker.confirm(exchange);
             }
             execution.settle(&sample, count, seconds);
-            execution.status()
+            if let Some(worker) = &mut process
+                && !worker.observe(&sample.inputs)
+            {
+                (Execution::Faulted, Some("PROCESS_PUBLICATION"))
+            } else {
+                execution.status()
+            }
         };
         if state == Execution::Faulted || closing && !state.active() {
             break (state, fault);
@@ -333,9 +345,7 @@ pub(crate) fn drive<const OBSERVE_TIMING: bool, E: MotionExecution>(
                 .traversal_publisher()
                 .map(|updates| updates.take());
             changed = match reports.try_send(Report {
-                process: process
-                    .as_mut()
-                    .and_then(|worker| worker.take(Some(&sample.inputs))),
+                process: None,
                 sample: sample.snapshot(),
                 state,
                 fault: None,
@@ -344,9 +354,6 @@ pub(crate) fn drive<const OBSERVE_TIMING: bool, E: MotionExecution>(
                 Ok(()) => false,
                 Err(error) => {
                     let unsent = error.into_inner();
-                    if let Some(frame) = unsent.process {
-                        process.as_mut().unwrap().restore(frame);
-                    }
                     if let Some(changes) = unsent.traversals {
                         execution.traversal_publisher().unwrap().restore(changes);
                     }
@@ -372,9 +379,6 @@ pub(crate) fn drive<const OBSERVE_TIMING: bool, E: MotionExecution>(
             break (Execution::Faulted, fault);
         }
 
-        if let Some(worker) = &mut process {
-            worker.prepare(&mut sample.outputs, exchange + 1);
-        }
         if OBSERVE_TIMING {
             observe(CycleTiming {
                 deadline: wake_deadline,
@@ -385,6 +389,9 @@ pub(crate) fn drive<const OBSERVE_TIMING: bool, E: MotionExecution>(
             });
         }
     };
+    if let Some(worker) = &mut process {
+        worker.close();
+    }
     execution.revoke();
     drop(bus);
     drop(rejected);
@@ -394,7 +401,7 @@ pub(crate) fn drive<const OBSERVE_TIMING: bool, E: MotionExecution>(
     drop(execution);
     if !closing {
         let _ = reports.send(Report {
-            process: process.as_mut().and_then(|worker| worker.take(None)),
+            process: process.map(crate::process::Worker::finish),
             traversals,
             sample: sample.snapshot(),
             state,

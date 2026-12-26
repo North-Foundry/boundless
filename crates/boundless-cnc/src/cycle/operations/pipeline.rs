@@ -54,6 +54,9 @@ impl Pipeline {
         let (send, ready) = bounded(capacity);
         let (retired, reclaim) = bounded(capacity + 2);
         let control = Control::new();
+        if let Some((_, publisher)) = &process {
+            let _ = publisher.wake.set(control.wake.clone());
+        }
         let mut producer = Producer {
             ready: send,
             retired: reclaim,

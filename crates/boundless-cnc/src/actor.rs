@@ -257,7 +257,7 @@ impl Actor {
                         return;
                     }
                     if let Some(process) = &publication.process {
-                        if let Some(frame) = frame && process.observe(frame).is_err() {
+                        if let Some(mut frame) = frame && process.observe(&mut frame).is_err() {
                             return;
                         }
                         if fault && process.invalidate().is_err() {

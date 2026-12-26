@@ -251,7 +251,8 @@ impl Controller {
         let (mut bus, layout, outputs, mapping) = hardware;
         let channel_id = bus.0.channel_layout().map(|layout| layout.id());
         let (registry, publisher, worker) = if let Some(mapping) = mapping {
-            let (registry, publisher, worker) = crate::process::resolve(mapping, &bus.0)?;
+            let (registry, publisher, mut worker) = crate::process::resolve(mapping, &bus.0)?;
+            worker.start(publisher.clone())?;
             (registry, Some(publisher), Some(worker))
         } else {
             (Registry::new(), None, None)

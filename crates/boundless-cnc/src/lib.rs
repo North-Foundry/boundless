@@ -43,6 +43,8 @@ mod cycle;
 mod machine;
 mod motion_source;
 mod process;
+#[cfg(feature = "process-timing")]
+pub mod process_timing;
 mod producer;
 mod program;
 mod publication;

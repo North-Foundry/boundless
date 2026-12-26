@@ -19,7 +19,7 @@ pub(super) struct Control {
     pub paused: AtomicBool,
     pub elapsed: AtomicU64,
     pub deadline: AtomicU64,
-    wake: Sender<()>,
+    pub(super) wake: Sender<()>,
     ticks: Receiver<()>,
 }
 impl Control {
