@@ -3,15 +3,16 @@
 use boundless_bytecode::Value;
 use boundless_gcode::{InstructionError, SourceSpan};
 use boundless_sdk::{
-    DistanceMode, FeedRate, FeedUnit, LinearPath, MotionBlock, Position,
+    DistanceMode, Executable, ExecutableInstruction, FeedRate, FeedUnit, LinearPath, MotionBlock,
+    Position,
     motion_context::{MotionContext, MotionContextError},
-    state::{AuthorizedTransaction, Bindings, Error},
+    state::{AuthorizedTransaction, Bindings, Error, StateLifetime},
 };
 use boundless_vm::{HostError, HostOutcome};
 use serde::Serialize;
 use std::sync::Arc;
 
-use crate::{Diagnostic, Program, RuntimeError};
+use crate::{Diagnostic, Program, RuntimeError, setup::HandlerBindings};
 
 #[derive(Clone)]
 pub(crate) struct Modal {
@@ -33,6 +34,8 @@ pub struct InstructionContext {
     modal: Modal,
     motion: Option<MotionBlock>,
     bindings: Option<Bindings>,
+    executable: bool,
+    task: Option<Executable>,
     changes: Option<AuthorizedTransaction>,
     failure: Option<InstructionError>,
 }
@@ -41,14 +44,28 @@ impl InstructionContext {
     /**
      * Initial modal selection has no state or movement authority.
      */
-    fn draft(modal: &Modal, bindings: Option<&Bindings>) -> Self {
+    fn draft(modal: &Modal, bindings: Option<&HandlerBindings>) -> Self {
         Self {
             modal: modal.clone(),
-            bindings: bindings.cloned(),
+            bindings: bindings.map(|entry| entry.grants.clone()),
+            executable: bindings.is_some_and(|entry| entry.executable),
+            task: None,
             motion: None,
             changes: None,
             failure: None,
         }
+    }
+
+    /**
+     * Yield a single task for ordered execution. A deferred handler cannot
+     * stage motion, modal changes or writes during preparation.
+     */
+    pub fn defer(&mut self, task: impl ExecutableInstruction) -> Result<(), InstructionError> {
+        if !self.executable || self.task.is_some() {
+            return Err(self.reject("runtime.invalid_defer", "expected one executable task"));
+        }
+        self.task = Some(Executable::new(task));
+        Ok(())
     }
 
     /**
@@ -79,6 +96,19 @@ impl InstructionContext {
      * Read a declared typed dependency from this handler's linked grants.
      */
     pub fn read<T: Clone + 'static>(&mut self, path: &str) -> Result<T, InstructionError> {
+        if self.executable
+            && self.bindings.as_ref().is_some_and(|bindings| {
+                bindings.lifetimes().any(|(name, lifetime)| {
+                    name == path
+                        && matches!(
+                            lifetime,
+                            StateLifetime::Runtime | StateLifetime::ProcessInput
+                        )
+                })
+            })
+        {
+            return Err(self.reject("runtime.dynamic_read", "dynamic reads require execution"));
+        }
         self.bindings
             .as_ref()
             .ok_or_else(|| Error::AccessDenied(path.into()))
@@ -94,6 +124,9 @@ impl InstructionContext {
         path: &str,
         value: T,
     ) -> Result<(), InstructionError> {
+        if self.executable {
+            return Err(self.reject("runtime.deferred_write", "write during execution only"));
+        }
         let result = (|| {
             let bindings = self
                 .bindings
@@ -119,6 +152,10 @@ impl MotionContext for InstructionContext {
     }
     /** Stage a modal interpretation change. */
     fn set_distance_mode(&mut self, mode: DistanceMode) {
+        if self.executable {
+            self.reject("runtime.deferred_modal", "cannot change distance mode");
+            return;
+        }
         self.modal.mode = mode;
     }
     /** Interpret conventional feed in millimeters per minute. */
@@ -131,6 +168,10 @@ impl MotionContext for InstructionContext {
     }
     /** Stage the feed for subsequent blocks. */
     fn set_feed_rate(&mut self, feed: Option<FeedRate>) {
+        if self.executable {
+            self.reject("runtime.deferred_modal", "cannot change feed");
+            return;
+        }
         self.modal.feed = feed;
     }
     /** Stage one connected movement for admission to the streaming planner. */
@@ -139,7 +180,7 @@ impl MotionContext for InstructionContext {
         target: Position,
         feed: FeedRate,
     ) -> Result<(), MotionContextError> {
-        let result = if self.motion.is_some() || self.bindings.is_none() {
+        let result = if self.executable || self.motion.is_some() || self.bindings.is_none() {
             Err("linear submission unavailable".to_string())
         } else {
             LinearPath::new(self.modal.position.clone(), target.clone()).map_err(|e| e.to_string())
@@ -164,6 +205,7 @@ impl MotionContext for InstructionContext {
 pub(crate) struct Context {
     program: Arc<Program>,
     pub modal: Modal,
+    pub deferred: Option<(Executable, Bindings, SourceSpan)>,
     pending: Option<(InstructionContext, SourceSpan)>,
     pub failure: Option<Diagnostic>,
 }
@@ -194,6 +236,7 @@ impl Context {
             program,
             modal,
             pending: None,
+            deferred: None,
             failure: None,
         }
     }
@@ -240,7 +283,7 @@ pub(crate) fn dispatch(
     arguments: &[Value],
     _: &mut [Option<Value>],
 ) -> HostOutcome {
-    if context.pending.is_some() {
+    if context.pending.is_some() || context.deferred.is_some() {
         return HostOutcome::WouldBlock;
     }
     let program = Arc::clone(&context.program);
@@ -269,7 +312,13 @@ pub(crate) fn dispatch(
         context.failure = Some(Diagnostic::at(error.code(), invocation.span));
         return HostOutcome::Failed(HostError::new(1));
     }
-    if draft.motion.is_some() {
+    if bindings.executable != draft.task.is_some() {
+        context.failure = Some(Diagnostic::at("runtime.invalid_defer", invocation.span));
+        return HostOutcome::Failed(HostError::new(1));
+    }
+    if let Some(task) = draft.task {
+        context.deferred = Some((task, bindings.grants.clone(), invocation.span));
+    } else if draft.motion.is_some() {
         context.pending = Some((draft, invocation.span));
     } else if let Err(error) = context.commit(draft, invocation.span) {
         context.failure = Some(error);

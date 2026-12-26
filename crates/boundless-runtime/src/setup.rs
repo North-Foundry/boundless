@@ -40,7 +40,7 @@ pub struct RuntimeBuilder {
     registry: Registry,
     schema: StateSchema,
     grants: Vec<(Authority, String, bool)>,
-    instructions: HashMap<InstructionSelector, (Authority, ComponentId)>,
+    instructions: HashMap<InstructionSelector, (Authority, ComponentId, bool)>,
 }
 
 impl RuntimeBuilder {
@@ -102,17 +102,25 @@ impl RuntimeBuilder {
         }
         let state = self.registry.link(self.schema)?;
         let mut bindings = HashMap::new();
-        for (selector, (_, id)) in self.instructions {
+        for (selector, (_, id, executable)) in self.instructions {
             let grants = state.bindings(id)?;
             for (path, lifetime) in grants.lifetimes() {
-                if matches!(
-                    lifetime,
-                    StateLifetime::ProcessInput | StateLifetime::Runtime
-                ) {
+                if !executable
+                    && matches!(
+                        lifetime,
+                        StateLifetime::ProcessInput | StateLifetime::Runtime
+                    )
+                {
                     return Err(SetupError::DynamicState(path.into()));
                 }
             }
-            bindings.insert(selector, grants.clone());
+            bindings.insert(
+                selector,
+                HandlerBindings {
+                    grants: grants.clone(),
+                    executable,
+                },
+            );
         }
         self.registry.set_phase(Phase::Idle)?;
         Ok(Runtime {
@@ -136,6 +144,14 @@ pub struct Runtime {
 }
 
 impl Runtime {
+    /** Audit configured physical output paths before permitting lookahead. */
+    pub fn prepares_write(&self, path: &str) -> bool {
+        self.inner
+            .bindings
+            .values()
+            .any(|handler| !handler.executable && handler.grants.can_write(path))
+    }
+
     /**
      * Build a dialect without supplementary application grants.
      */
@@ -167,7 +183,10 @@ impl Runtime {
             handler.declare_states(&mut component);
             let authority = registry.authority();
             let id = schema.add(&authority, component);
-            instructions.insert(definition.selector().clone(), (authority, id));
+            instructions.insert(
+                definition.selector().clone(),
+                (authority, id, handler.executable()),
+            );
         }
         Ok(RuntimeBuilder {
             names: names.to_vec(),
@@ -188,6 +207,14 @@ impl Runtime {
     }
 
     /**
+     * Give the machine owner access to the linked registry for process mapping.
+     * Instruction handlers receive only their own linked grants.
+     */
+    pub fn registry(&self) -> Registry {
+        self.inner.registry.clone()
+    }
+
+    /**
      * Observe explicitly public programmed values, never physical feedback.
      */
     pub fn external(&self) -> ExternalView {
@@ -203,11 +230,16 @@ impl Runtime {
     }
 }
 
+pub(crate) struct HandlerBindings {
+    pub grants: Bindings,
+    pub executable: bool,
+}
+
 pub(crate) struct Environment {
     names: Vec<String>,
     pub axes: AxisSpace,
     pub dialect: Dialect<InstructionContext>,
-    pub bindings: HashMap<InstructionSelector, Bindings>,
+    pub bindings: HashMap<InstructionSelector, HandlerBindings>,
     registry: Registry,
     state: LinkedState,
     run: Mutex<Weak<()>>,
@@ -218,11 +250,6 @@ impl Environment {
      * Exclude overlapping resets on a stateful machine. Stateless programs
      * retain concurrent execution with completely independent modal fields.
      */
-    pub fn start(&self) -> Result<Option<RunGuard<'_>>, RuntimeError> {
-        self.enter(&Arc::new(()))
-    }
-
-    /** Reserve program values between settled runs until the session drops. */
     pub fn enter(&self, owner: &Arc<()>) -> Result<Option<RunGuard<'_>>, RuntimeError> {
         if self.state.is_empty() {
             return Ok(None);

@@ -168,7 +168,7 @@ fn counting(policy: WritePolicy) -> (Runtime, Arc<crate::Program>) {
 #[test]
 fn retry_commits_one_state_change_per_admitted_move() {
     let (runtime, program) = counting(WritePolicy::Anytime);
-    let _run = program.environment.start().unwrap();
+    let _run = program.environment.enter(&Arc::new(())).unwrap();
     let mut vm = program.linked.virtual_machine(VmConfig::default()).unwrap();
     let mut ctx = Context::new(program.clone(), program.axes.position([0.]).unwrap()).unwrap();
     for _ in 0..10 {
@@ -203,9 +203,9 @@ fn retry_commits_one_state_change_per_admitted_move() {
 fn rejected_admission_discards_the_whole_draft() {
     for policy in [WritePolicy::Anytime, WritePolicy::WhileIdle] {
         let (runtime, program) = counting(policy);
-        let _run = program.environment.start().unwrap();
+        let _run = program.environment.enter(&Arc::new(())).unwrap();
         assert!(matches!(
-            program.environment.start(),
+            program.environment.enter(&Arc::new(())),
             Err(RuntimeError::Busy)
         ));
         let mut vm = program.linked.virtual_machine(VmConfig::default()).unwrap();
