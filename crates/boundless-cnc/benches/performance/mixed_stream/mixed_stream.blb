@@ -1,0 +1,27 @@
+# Mixed stream on virtual drives
+
+Compare the vector API with 63531b7. Four alternating planned/reactive pairs
+advance X at 2 mm/s, starting with 10 mm then 1 mm per operation. Logical
+cycles are 10 ms. The scheduler suspends consumption for 10 ms after X reaches
+1 mm, leaving more than 400 samples of planned travel for the bounded producer.
+Recovery measures release to completion of the first advancing tick. Queue
+occupancy is private, so saturation is inferred from the workload.
+
+Keep each moving-program tick (wake to finish), each complete nonoverlapping
+32-tick mean and every settled interior endpoint tick, including waits.
+Operation production times vector construction. Controller build measures synchronous admission and initial preparation.
+Whole trial includes setup, pause, polling and shutdown and drives adaptive
+sampling. Desktop observations include OS interference.
+
+Setup peak is caller-thread requested heap above baseline for source creation
+and controller build at 2, 8 and 32 entries. Worker counters span first
+exchange to shutdown entry. Fixed instrumentation buffers precede setup.
+
+>>> setting modes latency,memory,allocations
+>>> setting warmup_operations 1
+>>> setting iterations 1
+>>> setting repetitions 32
+>>> setting max_samples 256
+>>> setting sampling_budget_ms 60000
+>>> setting relative_sample_error 0.03
+>>> version 1
