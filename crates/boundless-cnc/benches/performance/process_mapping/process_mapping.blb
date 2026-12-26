@@ -1,0 +1,35 @@
+# Symbolic process mapping during CNC cruise
+
+Compare mapped and unmapped public controllers with identical numeric loopback
+devices, process image dimensions and initial outputs. Use 2 inputs and 1 output
+or 128 inputs and 64 outputs. Each input receives output i modulo output count.
+Run planned, reactive and traversal motion at 1 mm/s with 1 ms logical ticks.
+Reactive and traversal motion read channel 0 from the loopback. The unpaced
+scheduler yields between cycles. Check cruise around each window
+and verify all mapped input states in the registry after the window.
+For each mapped timing trial, request a marker on the last input after the
+window. Channel 0 remains unchanged for motion. State publication latency
+spans the signal store, device exchange, worker report, actor registry update,
+and polling the registry until the marker is observed. It includes scheduler
+and polling overhead; the wait is bounded to 5 seconds. Raw publication
+latencies are retained separately; the trial metric controls adaptive stopping.
+
+The trial metric includes setup, publication verification and shutdown; its
+adaptive evidence controls stopping. Worker cycle latency spans wake through
+feedback handling, publication attempts and command preparation. Preserve each
+individual latency and report the mean of each 256-cycle window separately.
+Observed maxima include OS preemption and are not execution time guarantees.
+
+A separate fixed pass checks worker allocations, reallocations and deallocations
+between completed cycles. Setup and registry publication run outside the cyclic
+worker. Observer storage is reserved before startup.
+
+>>> setting modes latency,allocations
+>>> setting warmup_operations 1
+>>> setting iterations 1
+>>> setting batch_size 256
+>>> setting repetitions 128
+>>> setting max_samples 512
+>>> setting sampling_budget_ms 15000
+>>> setting relative_sample_error 0.03
+>>> version 1

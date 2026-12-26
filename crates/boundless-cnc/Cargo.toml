@@ -87,3 +87,8 @@ harness = false
 name = "process_exchange"
 path = "benches/performance/process_exchange/process_exchange.rs"
 harness = false
+
+[[bench]]
+name = "process_mapping"
+path = "benches/performance/process_mapping/process_mapping.rs"
+harness = false

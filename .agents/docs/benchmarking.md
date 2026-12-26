@@ -912,3 +912,19 @@ crate's dependencies or dev-dependencies and write a top-level line such as
 recognizes this exact single-line form for Boundless siblings. It uses
 `crates/boundless-sdk` from the measured revision, including during replay.
 Missing siblings fail the build. The subject and toolkit remain automatic.
+
+## Symbolic process mapping
+
+Run `cargo run --release --locked -p boundless-benchmark -- run --crate boundless-cnc --benchmark process_mapping --head-only`
+on clean committed sources. The public controller and a typed virtual loopback
+exercise planned, reactive and traversal motion with 2/1 and 128/64 numeric
+input/output slots, with and without state mapping. A separate marker probe on
+the last mapped input measures end-to-end publication after each timing window.
+It includes the actor, scheduler and polling. Compare the worker distributions
+within each layout. Whole trials include startup, shutdown and mapping-specific
+verification, so their difference cannot isolate the cost of a worker tick.
+
+The adaptive target of 3% applies to trial duration. Keep the 256-cycle window
+means, individual latencies, maxima and fixed worker heap counts separate.
+A Valid report may exhaust its budget or sample count before reaching the
+target. The unpaced host supplies no deadline guarantee.
