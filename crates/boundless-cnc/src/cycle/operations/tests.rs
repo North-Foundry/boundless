@@ -23,6 +23,19 @@ fn fixture(operations: Vec<MotionOperation>) -> (Operations, Sample, observation
 fn prepare_run(
     operations: impl ExactSizeIterator<Item = MotionOperation> + Send + 'static,
 ) -> (Operations, Sample, observation::Reader) {
+    let runtime = Runtime::new(
+        &["Y".into(), "X".into()],
+        boundless_standard::dialects::standard,
+    )
+    .unwrap();
+    prepare_with_runtime(operations, runtime, 4)
+}
+
+fn prepare_with_runtime(
+    operations: impl ExactSizeIterator<Item = MotionOperation> + Send + 'static,
+    runtime: Runtime,
+    capacity: usize,
+) -> (Operations, Sample, observation::Reader) {
     let axes = ["Y", "X"].map(|id| Axis {
         id: id.into(),
         initial: 0.,
@@ -49,11 +62,6 @@ fn prepare_run(
         jerk: 10000.,
         cycle: PERIOD,
     };
-    let runtime = Runtime::new(
-        &["Y".into(), "X".into()],
-        boundless_standard::dialects::standard,
-    )
-    .unwrap();
     let run = Operations::prepare(
         boundless_sdk::OperationStream::new(operations, 3),
         Box::new(|_| true),
@@ -62,7 +70,7 @@ fn prepare_run(
         &sample,
         publisher,
         Some(Arc::new(runtime)),
-        4,
+        capacity,
         None,
     )
     .unwrap();
@@ -416,4 +424,73 @@ fn completed_stream_is_reclaimed_before_shutdown() {
         }
     }
     unreachable!();
+}
+
+/** Inspect the actual sample FIFO while the macro still holds execution. */
+#[test]
+fn continue_fills_the_next_clock_before_acknowledgement() {
+    use boundless_runtime::InstructionContext;
+    use boundless_sdk::{
+        executable::*,
+        gcode::{Arguments, Instruction, InstructionDefinition, InstructionError},
+    };
+    struct Hold(InstructionDefinition);
+    struct Wait;
+    impl Instruction<InstructionContext> for Hold {
+        fn definition(&self) -> &InstructionDefinition {
+            &self.0
+        }
+        fn executable(&self) -> bool {
+            true
+        }
+        fn execute(
+            &self,
+            _: &Arguments,
+            ctx: &mut InstructionContext,
+        ) -> Result<(), InstructionError> {
+            ctx.defer(Wait)
+        }
+    }
+    impl ExecutableInstruction for Wait {
+        fn planning(&self) -> PlanningPolicy {
+            PlanningPolicy::Continue
+        }
+        async fn execute(
+            self,
+            ctx: ExecutionContext,
+        ) -> Result<InstructionCompletion, ExecutionError> {
+            ctx.sleep(Duration::from_secs(60)).await?;
+            ctx.complete()
+        }
+    }
+    let runtime = Runtime::new(&["Y".into(), "X".into()], |axes| {
+        boundless_standard::dialects::standard(axes)?
+            .into_builder()
+            .instruction(Hold(InstructionDefinition::builder("M42").build()?))
+            .build()
+    })
+    .unwrap();
+    let ops = std::iter::once(MotionOperation::Planned("G90\nM42\nG01 X20 F180".into()));
+    let (mut run, mut sample, _reader) = prepare_with_runtime(ops, runtime, 1);
+    run.apply(Action::Start(()), &sample);
+    tick(&mut run, &mut sample);
+    wait_for_message(&run);
+    assert!(run.pipeline.ready.is_full());
+    let Message::Ready(entry) = run.pipeline.ready.try_recv().unwrap() else {
+        panic!("expected prepared successor")
+    };
+    let Source::Planned(clock) = &entry.source else {
+        panic!("expected a path clock")
+    };
+    let buffer = &clock.1.as_ref().unwrap().points;
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    while !buffer.is_full() {
+        assert!(std::time::Instant::now() < deadline);
+        std::thread::yield_now();
+    }
+    assert!(buffer.len() > 1);
+    assert_eq!(run.kind, OperationKind::Instruction);
+    assert_eq!(run.status().0, Execution::Running);
+    assert_eq!(sample.command[1].position, 0.);
+    run.apply(Action::Stop, &sample);
 }
