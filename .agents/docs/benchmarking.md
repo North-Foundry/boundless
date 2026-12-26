@@ -950,17 +950,22 @@ target. The unpaced host supplies no deadline guarantee.
 ## Executable instructions
 
 The [executable benchmark](../../crates/boundless-cnc/benches/performance/executable/executable.blb)
-uses the standard runner and records the Step 5A checkpoint `f31ee0e`:
+uses the standard runner on clean commits. The Step 5A checkpoint
+`f31ee0e` predates the executable API. Compare the shared workloads across
+that boundary and measure instruction-specific costs on the new commit.
 
 ```bash
-cargo run --release --locked -p boundless-benchmark -- run --crate boundless-cnc --benchmark executable --worktree
-cargo run --release --locked -p boundless-benchmark -- compare --crate boundless-cnc --benchmark executable --from f31ee0e --to WORKTREE
+cargo run --release --locked -p boundless-benchmark -- run --crate boundless-cnc --benchmark executable --head-only --repetitions 448 --max-samples 768 --sampling-budget-ms 460000 --timeout-ms 540000
+cargo run --release --locked -p boundless-benchmark -- compare --crate boundless-cnc --benchmark mixed_stream --from f31ee0e --to HEAD --repetitions 128 --max-samples 512 --sampling-budget-ms 180000 --timeout-ms 240000
+cargo run --release --locked -p boundless-benchmark -- compare --crate boundless-runtime --benchmark stream_producer --from f31ee0e --to HEAD --repetitions 128 --max-samples 512 --sampling-budget-ms 180000 --timeout-ms 240000
 ```
 
-The baseline may be incompatible if it lacks the executable API. Report that
-status rather than substituting a newer subject. A dirty worktree cannot
-produce an official checkpoint. The definition specifies sampling limits and
-the implementation derives the sampling plan from the shared request.
+Save or commit each generated report before running the next clean comparison.
+Adaptive sampling targets 3% relative standard error of the whole trial.
+Individual submetrics share those trials and require separate uncertainty
+checks. For a metric with positive mean use its sample standard deviation
+divided by the square root of the count and by the mean. Adjacent ticks can
+be correlated. This descriptive estimate assumes independent observations.
 
 Worker observations include individual cycles, P99 and maxima, and separate
 32-cycle averages. Dispatch, publication, transmission, synchronization,
