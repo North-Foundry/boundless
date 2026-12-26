@@ -2,7 +2,7 @@
 
 use super::*;
 use crate::{Axis, AxisOwnership, Bus, Configuration, DriveFault, Feedback, Limits, Setpoint};
-use boundless_primitives::VirtualBus;
+use boundless_sim::VirtualBus;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
@@ -229,12 +229,14 @@ impl Bus for SettlingBus {
         self.inner.initialize(axes, cycle, feedback)
     }
 
-    fn cycle(
+    fn exchange(
         &mut self,
         commands: &[Setpoint],
+        outputs: &boundless_sdk::hal::ProcessOutputs,
         feedback: &mut [Feedback],
+        inputs: &mut boundless_sdk::hal::ProcessInputs,
     ) -> Result<(), DriveFault> {
-        self.inner.cycle(commands, feedback)?;
+        self.inner.exchange(commands, outputs, feedback, inputs)?;
         self.reactive_moved |= commands[1].velocity != 0.;
         self.reactive_stopping |= self.reactive_moved && commands[1].velocity == 0.;
         for (i, stopping) in [

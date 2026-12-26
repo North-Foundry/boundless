@@ -10,7 +10,7 @@
  *
  * ```
  * use boundless_cnc::{Axis, Configuration, Controller, Limits, Mode, MotionConfig};
- * use boundless_primitives::VirtualBus;
+ * use boundless_sim::VirtualBus;
  * use std::time::Duration;
  *
  * let cnc = Controller::builder(
@@ -47,7 +47,10 @@ mod program;
 mod publication;
 mod ramp;
 mod velocity_stream;
-pub use boundless_hal::{Axis, Bus, DriveFault, DriveState, Feedback, ProcessInputs, Setpoint};
+pub use boundless_hal::{
+    Axis, Bus, Channels, DriveFault, DriveState, Feedback, ProcessInputs, ProcessLayout,
+    ProcessOutputs, Setpoint,
+};
 pub use boundless_runtime::{Diagnostic, Limits};
 pub use boundless_scheduling::{
     CycleScheduler, PortableScheduler, RealtimePolicy, RealtimeScheduler, SchedulingError,

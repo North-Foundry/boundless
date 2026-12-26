@@ -3,6 +3,7 @@
 use super::{INITIAL, geometric, run_with_inputs};
 use crate::{
     Composite, Execution, ShutdownError,
+    cycle::reactive::tests::signal,
     cycle::{
         Action,
         reactive::{
@@ -11,7 +12,6 @@ use crate::{
             traversal::{TimedTraversalConfig, TraversalOutcome, TraversalPhase},
         },
     },
-    external_control_workload::signal,
 };
 use std::time::Duration;
 

@@ -2,9 +2,11 @@
 
 use super::{Geometry, configuration, source};
 use crate::{
-    Axis, Execution, ProcessInputs,
+    Axis, Execution,
+    cycle::reactive::tests::Stimulus,
+    cycle::reactive::tests::signal,
     cycle::{Action, Sample, reactive::ReactivePath},
-    external_control_workload::{Scale, signal},
+    external_control_workload::Scale,
 };
 use boundless_runtime::{AxisKinematicLimit, AxisKinematicLimits, AxisSpace, LinearPath};
 use std::f64::consts::{FRAC_PI_2, PI, TAU};
@@ -141,7 +143,7 @@ fn check_tangent(path: &[Piece], batch: &[crate::Setpoint; 3]) {
 /**
  * Feed a reversal while moving, followed by another reversal and a stop.
  */
-fn requests(exchange: u64) -> ProcessInputs {
+fn requests(exchange: u64) -> Stimulus {
     let demand = match exchange {
         0..1050 => 1.,
         1050..2700 => -1.,
@@ -154,7 +156,7 @@ fn requests(exchange: u64) -> ProcessInputs {
 /**
  * Supply a constant normalized advance request.
  */
-fn forward(exchange: u64) -> ProcessInputs {
+fn forward(exchange: u64) -> Stimulus {
     signal(exchange, 1.)
 }
 
@@ -380,7 +382,7 @@ fn reverse_near_and_at_an_incompatible_join() {
 /**
  * Traverse the complete programmed path in both directions.
  */
-fn full_traversal(exchange: u64) -> ProcessInputs {
+fn full_traversal(exchange: u64) -> Stimulus {
     signal(exchange, if exchange < 3500 { 1. } else { -1. })
 }
 

@@ -79,7 +79,7 @@ fn source(sample: &Sample, plane: [usize; 2], future_axis: bool) -> ReactivePath
  * Supply stationary references matching the simulated machine initialization.
  */
 pub(super) fn stationary() -> Sample {
-    let mut sample = Sample::default();
+    let mut sample = crate::cycle::reactive::tests::machine_sample();
     for (slot, position) in INITIAL.into_iter().enumerate() {
         sample.command[slot].position = position;
         sample.feedback[slot].position = position;
@@ -113,7 +113,7 @@ fn certify_and_reserve_the_entire_path() {
         bind(&axes, &sample, false),
         Err(Error::Configuration)
     ));
-    let mut shifted = sample;
+    let mut shifted = sample.clone();
     shifted.command[1].position += 0.1;
     shifted.feedback[1].position += 0.1;
     assert!(matches!(

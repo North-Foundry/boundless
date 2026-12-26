@@ -3,6 +3,7 @@
 use super::{limits, plane, verify};
 use crate::{
     Axis, Composite, Execution, Setpoint, ShutdownError,
+    cycle::reactive::tests::signal,
     cycle::{
         Action, Sample,
         reactive::{
@@ -14,7 +15,6 @@ use crate::{
             },
         },
     },
-    external_control_workload::signal,
 };
 use boundless_runtime::{AxisKinematicLimit, AxisKinematicLimits, AxisSpace, LinearPath};
 use std::{

@@ -4,6 +4,7 @@ use super::super::{run_execution, run_with_inputs};
 use super::{INITIAL, TICKS, geometry, limits, path, plane, verify};
 use crate::{
     Composite, Execution, ShutdownError,
+    cycle::reactive::tests::signal,
     cycle::{
         Action,
         reactive::{
@@ -11,7 +12,7 @@ use crate::{
             traversal::{TimedTraversalConfig, TraversalOutcome, TraversalPhase, TraversalStatus},
         },
     },
-    external_control_workload::{noise, signal},
+    external_control_workload::noise,
 };
 use std::time::Duration;
 

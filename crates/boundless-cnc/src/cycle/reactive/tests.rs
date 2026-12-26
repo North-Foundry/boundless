@@ -123,7 +123,7 @@ struct SimulatedBus<I, F, P> {
 
 impl<I: Send + 'static, F, P> Bus for SimulatedBus<I, F, P>
 where
-    P: FnMut(u64) -> crate::ProcessInputs + Send + 'static,
+    P: FnMut(u64) -> Stimulus + Send + 'static,
     F: FnMut(usize, &[Setpoint], &mut [Feedback]) -> Result<Option<Action<I>>, DriveFault>
         + Send
         + 'static,
@@ -148,10 +148,23 @@ where
      * Mirror the command, then allow the test to model a delay or failure
      * and enqueue one request for the next evaluation.
      */
-    fn cycle(
+    fn layout(&self) -> crate::ProcessLayout {
+        crate::ProcessLayout {
+            inputs: crate::Channels {
+                numeric: 3,
+                ..Default::default()
+            },
+            ..Default::default()
+        }
+    }
+
+    /** Exchange a precomputed test stimulus alongside the drive batch. */
+    fn exchange(
         &mut self,
         commands: &[Setpoint],
+        _: &crate::ProcessOutputs,
         feedback: &mut [Feedback],
+        inputs: &mut crate::ProcessInputs,
     ) -> Result<(), DriveFault> {
         self.tracker.get_or_insert_with(AllocationTracker::start);
         self.commands.push(commands.try_into().unwrap());
@@ -173,20 +186,8 @@ where
             self.actions = None;
             self.tracker = Some(AllocationTracker::start());
         }
+        (self.inputs)(inputs.exchange()).write(inputs);
         Ok(())
-    }
-
-    /**
-     * Sample the simulated process together with the echoed axis commands.
-     */
-    fn cycle_with_inputs(
-        &mut self,
-        commands: &[Setpoint],
-        feedback: &mut [Feedback],
-        exchange: u64,
-    ) -> Result<crate::ProcessInputs, DriveFault> {
-        self.cycle(commands, feedback)?;
-        Ok((self.inputs)(exchange))
     }
 
     /**
@@ -265,7 +266,7 @@ fn run_execution<E: crate::cycle::MotionExecution>(
 where
     E::Start: Send + 'static,
 {
-    run_with_inputs(limits, cycles, setup, control, crate::ProcessInputs::new)
+    run_with_inputs(limits, cycles, setup, control, Stimulus::new)
 }
 
 /**
@@ -282,7 +283,7 @@ fn run_with_inputs<E: crate::cycle::MotionExecution>(
     ) -> Result<Option<Action<E::Start>>, DriveFault>
     + Send
     + 'static,
-    inputs: impl FnMut(u64) -> crate::ProcessInputs + Send + 'static,
+    inputs: impl FnMut(u64) -> Stimulus + Send + 'static,
 ) -> Run
 where
     E::Start: Send + 'static,
@@ -338,7 +339,7 @@ fn stationary_initialization_and_configuration() {
     for drive in &mut sample.feedback[..3] {
         drive.state = DriveState::Enabled;
     }
-    let valid = sample;
+    let valid = sample.clone();
     for (axis, count) in [(0, 0), (3, 3), (0, sample.command.len() + 1)] {
         assert!(Reactive::new(axis, count, limits(), &sample).is_err());
     }
@@ -363,7 +364,7 @@ fn stationary_initialization_and_configuration() {
         assert!(Reactive::new(1, 3, configuration, &sample).is_err());
     }
     for invalid in [0, 1, 2, 3, 4] {
-        sample = valid;
+        sample = valid.clone();
         match invalid {
             0 => sample.feedback[1].velocity = 0.1,
             1 => sample.feedback[2].state = DriveState::Disabled,
@@ -373,7 +374,7 @@ fn stationary_initialization_and_configuration() {
         }
         assert!(Reactive::new(1, 3, limits(), &sample).is_err());
     }
-    sample = valid;
+    sample = valid.clone();
     let mut execution = Reactive::new(1, 3, limits(), &sample).unwrap();
     sample.command[3].position = 123.;
     execution.apply(Action::Start(1.), &sample);
@@ -386,4 +387,49 @@ fn stationary_initialization_and_configuration() {
         (Execution::Faulted, Some("CYCLE_PERIOD"))
     );
     assert_eq!(original, sample.command);
+}
+
+/** Test scenarios drive channel zero, with an optional decoy or third channel. */
+struct Stimulus {
+    exchange: u64,
+    numeric: [Option<f64>; 3],
+}
+impl Stimulus {
+    /** Prepare a missing observation without heap traffic. */
+    fn new(exchange: u64) -> Self {
+        Self {
+            exchange,
+            numeric: [None; 3],
+        }
+    }
+    /** Preserve acquisition identity on every scripted channel. */
+    fn write(self, inputs: &mut crate::ProcessInputs) {
+        for (index, value) in self.numeric.into_iter().enumerate() {
+            if let Some(value) = value {
+                inputs
+                    .set_numeric(
+                        index,
+                        boundless_hal::Sample::tagged(self.exchange, inputs.exchange(), value),
+                    )
+                    .unwrap();
+            }
+        }
+    }
+}
+/** Script a demand for the first numeric channel. */
+fn signal(exchange: u64, demand: f64) -> Stimulus {
+    let mut stimulus = Stimulus::new(exchange);
+    stimulus.numeric[0] = Some(demand);
+    stimulus
+}
+/** Allocate the test machine image before starting a source. */
+fn machine_sample() -> crate::cycle::Sample {
+    crate::cycle::Sample {
+        inputs: crate::ProcessInputs::new(crate::Channels {
+            numeric: 3,
+            ..Default::default()
+        })
+        .unwrap(),
+        ..Default::default()
+    }
 }

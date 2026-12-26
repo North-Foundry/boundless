@@ -4,7 +4,8 @@ use super::{INITIAL, LogicalTicks, Reactive, limits, run_with_inputs};
 use crate::{
     Error,
     cycle::Action,
-    external_control_workload::{Scale, noise, phases, response::cases, signal},
+    cycle::reactive::tests::signal,
+    external_control_workload::{Scale, noise, phases, response::cases},
 };
 
 /**
@@ -82,11 +83,11 @@ fn normalized_demand_reaches_next_exchange_without_queueing() {
     );
     assert_eq!(result.outcome, Ok(()));
     let mut reference = limits().online_motion(INITIAL[1]).unwrap();
-    for n in 1..5000 {
+    for (n, batch) in result.commands[..5000].iter().enumerate().skip(1) {
         let value = demand(n as u64);
         let target = if value > 0. { 2. * value } else { value };
         let state = reference.tick(target, limits().cycle).unwrap();
-        let point = result.commands[n][1];
+        let point = batch[1];
         assert_eq!(
             (point.position, point.velocity),
             (state.position, state.velocity)

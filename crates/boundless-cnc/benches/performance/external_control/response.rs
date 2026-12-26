@@ -1,6 +1,6 @@
 //! Deterministic reference response, separate from timed worker trials.
 
-use super::{Scale, axes, initial, run, signal};
+use super::{Scale, axes, initial, run};
 use crate::{CycleScheduler, cycle::reactive::ReactivePath};
 use boundless_runtime::{
     AxisKinematicLimit, AxisKinematicLimits, AxisSpace, CircularArc, LinearPath, OnlineMotionState,
@@ -248,7 +248,7 @@ impl Case {
         .with_control(0, |value, context| {
             let request = scale.velocity(value)?;
             trace.push((
-                context.inputs.exchange as usize,
+                context.inputs.exchange() as usize,
                 request,
                 [context.feedback[0], context.feedback[1]],
             ));
@@ -261,14 +261,11 @@ impl Case {
             self.period,
             end,
             move |n| {
-                signal(
-                    n,
-                    if (n as usize) < acquired {
-                        self.before(n as usize)
-                    } else {
-                        sign
-                    },
-                )
+                if (n as usize) < acquired {
+                    self.before(n as usize)
+                } else {
+                    sign
+                }
             },
             scheduler,
             |_| {},

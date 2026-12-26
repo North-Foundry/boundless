@@ -9,6 +9,7 @@ use super::{
 };
 use crate::{
     Axis, Composite, Execution, MotionSource, ShutdownError,
+    cycle::reactive::tests::signal,
     cycle::{
         Action, Sample,
         reactive::{
@@ -17,7 +18,6 @@ use crate::{
             traversal::{TimedTraversalConfig, TraversalOutcome, TraversalStatus},
         },
     },
-    external_control_workload::signal,
 };
 use boundless_runtime::{AxisKinematicLimit, AxisKinematicLimits, AxisSpace, LinearPath};
 use std::time::Duration;
@@ -311,7 +311,7 @@ fn sequence_interruption_preserves_only_settled_flags() {
 #[test]
 fn sequence_validates_origins_authorities_and_future_axes() {
     let sample = stationary();
-    let mut other = sample;
+    let mut other = sample.clone();
     other.command[1].position += 1.;
     other.feedback[1].position += 1.;
     let mut status = SequenceStatus::default();
@@ -415,7 +415,8 @@ fn sequence_only_emits_completion_after_final_confirmation() {
     let period = configuration().cycle;
     sequence.apply(Action::Start(()), &sample);
     for tick in 1..=1000 {
-        sample.inputs = signal(tick, 1.);
+        sample.inputs.begin(tick);
+        signal(tick, 1.).write(&mut sample.inputs);
         let context = CycleContext {
             feedback: &sample.feedback[..3],
             inputs: &sample.inputs,

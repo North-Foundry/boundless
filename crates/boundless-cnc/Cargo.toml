@@ -17,6 +17,7 @@ tracing = "0.1"
 sha2 = "0.11"
 
 [dev-dependencies]
+boundless-sim.workspace = true
 boundless-benchmark = { path = "../boundless-benchmark" }
 boundless-primitives.workspace = true
 boundless-standard.workspace = true
@@ -80,4 +81,9 @@ harness = false
 [[bench]]
 name = "mixed_operations"
 path = "benches/performance/mixed_operations/mixed_operations.rs"
+harness = false
+
+[[bench]]
+name = "process_exchange"
+path = "benches/performance/process_exchange/process_exchange.rs"
 harness = false

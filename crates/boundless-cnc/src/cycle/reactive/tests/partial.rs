@@ -8,6 +8,7 @@ use super::{
 };
 use crate::{
     ShutdownError,
+    cycle::reactive::tests::signal,
     cycle::{
         Action,
         reactive::traversal::{
@@ -15,7 +16,6 @@ use crate::{
             TimedTraversalConfig, TraversalStatus,
         },
     },
-    external_control_workload::signal,
 };
 use std::time::Duration;
 
@@ -505,7 +505,7 @@ fn partial_resume_requires_a_fresh_input() {
                     } else if stale {
                         signal(exchange - 1, -1.)
                     } else {
-                        crate::ProcessInputs::new(exchange)
+                        crate::cycle::reactive::tests::Stimulus::new(exchange)
                     }
                 },
             );

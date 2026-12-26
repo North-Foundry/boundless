@@ -51,7 +51,7 @@ pub fn phases(timeout: bool) -> [usize; 4] {
     let mut transition = 0;
     let mut returning = 0;
     for tick in 1..=WINDOW {
-        sample.inputs = signal(tick as u64, 1.);
+        signal(&mut sample.inputs, tick as u64, 1.);
         traversal.prepare(&mut sample, 3, LIMITS.cycle);
         let current = traversal.traversal_status();
         if tick == 25 {
@@ -97,7 +97,7 @@ pub fn trial(timeout: bool, scheduler: impl CycleScheduler, observe: impl FnMut(
         (),
         LIMITS.cycle,
         WINDOW,
-        |exchange| signal(exchange, 1.),
+        |_| 1.,
         scheduler,
         observe,
     );

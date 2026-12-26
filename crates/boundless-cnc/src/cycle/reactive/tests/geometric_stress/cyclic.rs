@@ -3,7 +3,8 @@
 use super::super::run_with_inputs;
 use super::{TICKS, limits, path, plane, verify_run};
 use crate::{
-    Composite, Execution, ProcessInputs, ShutdownError,
+    Composite, Execution, ShutdownError,
+    cycle::reactive::tests::Stimulus,
     cycle::{Action, MotionExecution, Sample, reactive::Reactive},
 };
 
@@ -38,7 +39,7 @@ fn controlled_pair(sample: &Sample, run: usize) -> impl MotionExecution<Start = 
  * Generate a fresh process image each exchange, including reversals and zero
  * requests after the endpoint checks.
  */
-fn cyclic_inputs(exchange: u64) -> ProcessInputs {
+fn cyclic_inputs(exchange: u64) -> Stimulus {
     let magnitude = 1.7 + ((exchange * 37) % 30) as f64 / 100.;
     let value = match exchange {
         0..6_500 => magnitude,
@@ -47,7 +48,7 @@ fn cyclic_inputs(exchange: u64) -> ProcessInputs {
         _ if (exchange / 173).is_multiple_of(2) => magnitude,
         _ => -magnitude,
     };
-    let mut inputs = ProcessInputs::new(exchange);
+    let mut inputs = Stimulus::new(exchange);
     inputs.numeric[0] = Some(value);
     inputs
 }
@@ -110,7 +111,7 @@ fn million_cyclic_geometric_worker_exchanges() {
 /**
  * Produce missing, stale, invalid and rejected inputs while both children move.
  */
-fn fault_inputs(exchange: u64, case: usize) -> ProcessInputs {
+fn fault_inputs(exchange: u64, case: usize) -> Stimulus {
     let mut inputs = cyclic_inputs(exchange);
     if exchange == 150 {
         match case {
@@ -132,7 +133,7 @@ fn fault_inputs(exchange: u64, case: usize) -> ProcessInputs {
  */
 #[test]
 fn cyclic_faults() {
-    let inputs: [fn(u64) -> ProcessInputs; 6] = [
+    let inputs: [fn(u64) -> Stimulus; 6] = [
         |n| fault_inputs(n, 0),
         |n| fault_inputs(n, 1),
         |n| fault_inputs(n, 2),

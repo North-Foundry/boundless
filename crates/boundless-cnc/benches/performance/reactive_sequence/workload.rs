@@ -7,7 +7,7 @@ use crate::{
         sequence::{ItemStatus, ReactiveTraversalSequence, SequenceStatus, mark, rotate},
         traversal::TimedTraversalConfig,
     },
-    external_control_workload::{END, initial, run, signal},
+    external_control_workload::{END, initial, run},
     reactive_circular_path_workload::{LIMITS, axes},
     reactive_geometric_path_workload::source,
     timed_traversal_workload,
@@ -45,15 +45,7 @@ pub fn trial(size: usize, scheduler: impl CycleScheduler, observe: impl FnMut(Cy
     let sequence =
         ReactiveTraversalSequence::new(paths, &mut status, |owned| owned.indices().eq([0, 1]))
             .unwrap();
-    run::<true, _>(
-        sequence,
-        (),
-        LIMITS.cycle,
-        END,
-        |exchange| signal(exchange, 1.),
-        scheduler,
-        observe,
-    );
+    run::<true, _>(sequence, (), LIMITS.cycle, END, |_| 1., scheduler, observe);
     assert_eq!(status.completed, 1);
     assert_eq!(status.active, Some(1));
     assert_eq!(status.items[1].attempts, 1);

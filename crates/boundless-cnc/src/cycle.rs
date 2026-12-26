@@ -33,7 +33,10 @@ impl<B: Bus> Owner<B> {
      * Initialize stationary drives and seed the first commands from measured positions.
      */
     pub(crate) fn initialize(&mut self, axes: &[Axis], period: Duration) -> Result<Sample, Error> {
-        let mut sample = Sample::default();
+        let mut sample = Sample {
+            inputs: crate::ProcessInputs::new(self.0.layout().inputs)?,
+            ..Default::default()
+        };
         let feedback = &mut sample.feedback[..axes.len()];
         self.0.initialize(axes, period, feedback)?;
         for (drive, command) in feedback.iter().zip(&mut sample.command) {
@@ -61,7 +64,7 @@ impl<B: Bus> Drop for Owner<B> {
 /**
  * Cyclic commands, feedback and accumulated timing counters.
  */
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Default)]
 pub(crate) struct Sample {
     /**
      * Latest drive feedback in machine axis order.
@@ -71,6 +74,7 @@ pub(crate) struct Sample {
      * One snapshot shared by all sources for this exchange.
      */
     pub inputs: crate::ProcessInputs,
+    pub outputs: crate::ProcessOutputs,
     /**
      * Current setpoints in machine axis order.
      */
@@ -102,6 +106,18 @@ pub(crate) struct Sample {
 }
 
 impl Sample {
+    /**
+     * Copy only the reportable fields. The worker exclusively owns the
+     * allocated process buffers, including during report backpressure.
+     */
+    pub(crate) fn snapshot(&self) -> Self {
+        Self {
+            inputs: Default::default(),
+            outputs: Default::default(),
+            ..*self
+        }
+    }
+
     /**
      * Check that every configured drive has settled at its stationary command.
      */
@@ -228,8 +244,9 @@ pub(crate) fn drive<const OBSERVE_TIMING: bool, E: MotionExecution>(
     mut scheduler: impl CycleScheduler,
     mut observe: impl FnMut(CycleTiming),
 ) -> Result<(), ShutdownError> {
+    let input_shape = sample.inputs.channels();
     let mut previous_state = execution.status().0;
-    let mut last_exchange = sample;
+    let mut last_exchange = sample.snapshot();
     let mut closing = false;
     let mut last = Instant::now();
     let mut deadline = last + period;
@@ -260,10 +277,12 @@ pub(crate) fn drive<const OBSERVE_TIMING: bool, E: MotionExecution>(
         // Exchange N sends the previously prepared batch. Its feedback and
         // process image are evaluated together to prepare exchange N + 1.
         let exchange = sample.cycles + 1;
-        let result = bus.0.cycle_with_inputs(
+        sample.inputs.begin(exchange);
+        let result = bus.0.exchange(
             &sample.command[..count],
+            &sample.outputs,
             &mut sample.feedback[..count],
-            exchange,
+            &mut sample.inputs,
         );
 
         let interval = now - last;
@@ -279,6 +298,7 @@ pub(crate) fn drive<const OBSERVE_TIMING: bool, E: MotionExecution>(
             deadline = now + period;
         }
         let (state, fault) = if result.is_err()
+            || sample.inputs.channels() != input_shape
             || sample.feedback[..count].iter().any(|drive| {
                 drive.state != DriveState::Enabled
                     || !drive.position.is_finite()
@@ -286,13 +306,11 @@ pub(crate) fn drive<const OBSERVE_TIMING: bool, E: MotionExecution>(
             }) {
             // Failed exchanges may leave partial diagnostic values behind.
             sample.feedback = last_exchange.feedback;
-            sample.inputs = last_exchange.inputs;
             (Execution::Faulted, Some("DRIVE_FAULT"))
         } else {
-            sample.inputs = match result {
-                Ok(inputs) if inputs.exchange == exchange => inputs,
-                _ => crate::ProcessInputs::new(exchange),
-            };
+            if sample.inputs.exchange() != exchange {
+                sample.inputs.begin(exchange);
+            }
             execution.settle(&sample, count, seconds);
             execution.status()
         };
@@ -305,7 +323,7 @@ pub(crate) fn drive<const OBSERVE_TIMING: bool, E: MotionExecution>(
                 .traversal_publisher()
                 .map(|updates| updates.take());
             changed = match reports.try_send(Report {
-                sample,
+                sample: sample.snapshot(),
                 state,
                 fault: None,
                 traversals,
@@ -319,7 +337,7 @@ pub(crate) fn drive<const OBSERVE_TIMING: bool, E: MotionExecution>(
                 }
             };
         }
-        last_exchange = sample;
+        last_exchange = sample.snapshot();
         previous_state = state;
         changed |= prepare_next(
             &mut execution,
@@ -356,7 +374,7 @@ pub(crate) fn drive<const OBSERVE_TIMING: bool, E: MotionExecution>(
     if !closing {
         let _ = reports.send(Report {
             traversals,
-            sample,
+            sample: sample.snapshot(),
             state,
             fault,
         });

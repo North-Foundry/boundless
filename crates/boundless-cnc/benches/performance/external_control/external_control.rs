@@ -26,7 +26,7 @@ use boundless_benchmark::{
 use boundless_cnc::external_control_workload::response::cases;
 use boundless_cnc::{
     CycleScheduler, SchedulingError, SchedulingStatus,
-    external_control_workload::{END, Scale, phases, signal_tick, trial},
+    external_control_workload::{END, Scale, image, phases, signal_tick, trial},
 };
 
 #[global_allocator]
@@ -255,7 +255,10 @@ fn measure(request: &ExternalRequest) -> Result<Vec<MetricValue>, Box<dyn Error>
         }
         let batch = request.settings.batch_size;
         let scale = Scale::new(1., 0.75).unwrap();
-        let demands: Vec<_> = (0..batch).map(signal_tick).collect();
+        let mut image = image();
+        let demands: Vec<_> = (0..batch)
+            .map(|exchange| signal_tick(&mut image, exchange))
+            .collect();
         let batch_plan = SamplingPlan {
             iterations: batch,
             ..plan
@@ -266,7 +269,7 @@ fn measure(request: &ExternalRequest) -> Result<Vec<MetricValue>, Box<dyn Error>
                 let exchange = index;
                 index = index.wrapping_add(1);
                 if part == "signal" {
-                    black_box(signal_tick(black_box(exchange)));
+                    black_box(signal_tick(&mut image, black_box(exchange)));
                 } else {
                     black_box(
                         scale

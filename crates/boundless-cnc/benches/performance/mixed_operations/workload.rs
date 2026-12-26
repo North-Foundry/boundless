@@ -78,7 +78,10 @@ pub fn trial(
         },
         MotionOperation::Planned("G90 G01 X0.6 F60".into()),
     ];
-    let mut sample = Sample::default();
+    let mut sample = Sample {
+        inputs: crate::external_control_workload::image(),
+        ..Default::default()
+    };
     for feedback in &mut sample.feedback[..2] {
         feedback.state = DriveState::Enabled;
     }
@@ -100,8 +103,7 @@ pub fn trial(
     let mut planned_tick = 0;
     let mut planned_position = 0.;
     for tick in 1..=HORIZON {
-        sample.inputs = crate::ProcessInputs::new(tick as u64);
-        sample.inputs.numeric[0] = Some(1.);
+        crate::external_control_workload::signal(&mut sample.inputs, tick as u64, 1.);
         let status = source.operation_status();
         let boundary = status.state == Execution::Completed && status.overall == Execution::Running;
         let slot = if boundary {
@@ -151,11 +153,14 @@ pub fn trial(
     assert!(completed);
     assert!(planned_tick > 0 && measured[..4].iter().all(|v| *v));
 
-    let mut origin = Sample::default();
+    let mut origin = Sample {
+        inputs: crate::external_control_workload::image(),
+        ..Default::default()
+    };
     for feedback in &mut origin.feedback[..2] {
         feedback.state = DriveState::Enabled;
     }
-    let mut endpoint = origin;
+    let mut endpoint = origin.snapshot();
     let stream = Stream::planned(
         "G90 G01 X0.2 F60".into(),
         &axes,
@@ -167,8 +172,7 @@ pub fn trial(
     let mut clock = Clock::new(AxisOwnership::all(2).unwrap());
     clock.start_prepared(stream, &origin);
     for tick in 1..=planned_tick {
-        origin.inputs = crate::ProcessInputs::new(tick as u64);
-        origin.inputs.numeric[0] = Some(1.);
+        crate::external_control_workload::signal(&mut origin.inputs, tick as u64, 1.);
         if tick == planned_tick {
             assert!((origin.command[0].velocity - 1.).abs() < 1e-8);
             exchange(4, &mut || advance(&mut clock, &mut origin));

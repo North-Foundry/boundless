@@ -4,7 +4,8 @@ mod external;
 
 use super::{INITIAL, limits, run_execution, run_with_inputs};
 use crate::{
-    Axis, Execution, Limits, ProcessInputs,
+    Axis, Execution, Limits,
+    cycle::reactive::tests::Stimulus,
     cycle::{Action, Sample, reactive::ReactivePath},
 };
 use boundless_runtime::{
@@ -125,8 +126,8 @@ fn target(exchange: u64) -> f64 {
 /**
  * Sample the programmed request independently of the action channel.
  */
-fn inputs(exchange: u64) -> ProcessInputs {
-    let mut inputs = ProcessInputs::new(exchange);
+fn inputs(exchange: u64) -> Stimulus {
+    let mut inputs = Stimulus::new(exchange);
     inputs.numeric[0] = Some(target(exchange));
     inputs
 }

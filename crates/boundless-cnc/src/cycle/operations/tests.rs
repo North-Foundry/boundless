@@ -23,7 +23,15 @@ fn fixture(operations: Vec<MotionOperation>) -> (Operations, Sample, observation
     }
     sample.feedback[0].position = 7.;
     sample.command[0].position = 7.;
-    sample.inputs.numeric[0] = Some(1.);
+    sample.inputs = crate::ProcessInputs::new(crate::Channels {
+        numeric: 1,
+        ..Default::default()
+    })
+    .unwrap();
+    sample
+        .inputs
+        .set_numeric(0, boundless_hal::Sample::Value(1.))
+        .unwrap();
     let (publisher, reader) = observation::mixed(&operations).unwrap();
     let limits = Limits {
         velocity: 4.,

@@ -198,10 +198,12 @@ impl<I: Send + 'static> Bus for Mirror<I> {
     /**
      * Echo exchanged commands and inject signed updates via the worker channel.
      */
-    fn cycle(
+    fn exchange(
         &mut self,
         commands: &[Setpoint],
+        _: &crate::ProcessOutputs,
         feedback: &mut [Feedback],
+        _: &mut crate::ProcessInputs,
     ) -> Result<(), DriveFault> {
         self.tick += 1;
         for (drive, point) in feedback.iter_mut().zip(commands) {

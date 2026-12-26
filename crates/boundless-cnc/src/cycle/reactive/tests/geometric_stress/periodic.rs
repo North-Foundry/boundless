@@ -3,6 +3,7 @@
 use super::{INITIAL, TICKS, limits, plane, verify};
 use crate::{
     Composite, Execution, Setpoint, ShutdownError,
+    cycle::reactive::tests::signal,
     cycle::{
         Action,
         reactive::{
@@ -14,7 +15,6 @@ use crate::{
             },
         },
     },
-    external_control_workload::signal,
 };
 use std::{
     sync::{

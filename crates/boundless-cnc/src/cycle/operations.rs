@@ -71,7 +71,7 @@ impl Operations {
     ) -> Result<Self, Error> {
         let count = axes.len();
         AxisOwnership::all(count).map_err(|_| Error::Configuration)?;
-        let mut reference = *sample;
+        let mut reference = sample.clone();
         let mut entries = Vec::with_capacity(operations.len());
         let mut claimed = [false; MAX_AXES];
         for operation in operations {

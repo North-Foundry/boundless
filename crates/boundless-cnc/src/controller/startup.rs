@@ -30,15 +30,23 @@ impl Controller {
         scheduler: impl CycleScheduler,
         observe: impl FnMut(CycleTiming) + Send + 'static,
         motion: MotionConfig<'_>,
-        process_velocity: Option<usize>,
+        process: super::builder::ProcessConfig,
         dialect: Option<DialectFactory>,
     ) -> Result<Self, Error> {
         let bus = cycle::Owner(bus);
+        let layout = bus.0.layout();
+        layout.validate().map_err(|_| Error::Configuration)?;
+        let process_velocity = process.velocity;
+        let outputs = match process.outputs {
+            Some(outputs) if outputs.channels() == layout.outputs => outputs,
+            Some(_) => return Err(Error::Configuration),
+            None => crate::ProcessOutputs::new(layout.outputs)?,
+        };
         let count = configuration.axes.len();
         let limits = configuration.limits;
         let full = AxisOwnership::all(count).map_err(|_| Error::Configuration)?;
         if process_velocity.is_some_and(|channel| {
-            channel >= crate::ProcessInputs::NUMERIC_COUNT
+            channel >= layout.inputs.numeric
                 || matches!(
                     motion,
                     MotionConfig::Planned { .. }
@@ -79,7 +87,7 @@ impl Controller {
                 let (retire, retired) = bounded(1);
                 Self::launch::<OBSERVE_TIMING, _>(
                     configuration,
-                    bus,
+                    (bus, layout, outputs),
                     scheduler,
                     observe,
                     |_| {
@@ -96,7 +104,7 @@ impl Controller {
                 single(axis)?;
                 Self::launch::<OBSERVE_TIMING, _>(
                     configuration,
-                    bus,
+                    (bus, layout, outputs),
                     scheduler,
                     observe,
                     |sample| {
@@ -124,7 +132,7 @@ impl Controller {
                 let axes = configuration.axes.clone();
                 Self::launch::<OBSERVE_TIMING, _>(
                     configuration,
-                    bus,
+                    (bus, layout, outputs),
                     scheduler,
                     observe,
                     |sample| {
@@ -153,7 +161,7 @@ impl Controller {
                 let axes = configuration.axes.clone();
                 Self::launch::<OBSERVE_TIMING, _>(
                     configuration,
-                    bus,
+                    (bus, layout, outputs),
                     scheduler,
                     observe,
                     |sample| {
@@ -187,7 +195,7 @@ impl Controller {
                 let (retire, retired) = bounded(1);
                 Self::launch::<OBSERVE_TIMING, _>(
                     configuration,
-                    bus,
+                    (bus, layout, outputs),
                     scheduler,
                     observe,
                     |sample| {
@@ -215,7 +223,11 @@ impl Controller {
     /** Bind the typed action channel once, before either worker starts. */
     fn launch<const OBSERVE_TIMING: bool, E: MotionExecution + Send + 'static>(
         configuration: Configuration,
-        mut bus: cycle::Owner<impl Bus>,
+        hardware: (
+            cycle::Owner<impl Bus>,
+            crate::ProcessLayout,
+            crate::ProcessOutputs,
+        ),
         mut scheduler: impl CycleScheduler,
         observe: impl FnMut(CycleTiming) + Send + 'static,
         build: impl FnOnce(&Sample) -> Result<(E, Option<Arc<crate::velocity_stream::Mailbox>>), Error>,
@@ -228,7 +240,12 @@ impl Controller {
         let Configuration { id, axes, limits } = configuration;
         let count = axes.len();
         let names = axes.iter().map(|axis| axis.id.clone()).collect::<Vec<_>>();
-        let sample = bus.initialize(&axes, limits.cycle)?;
+        let (mut bus, layout, outputs) = hardware;
+        let mut sample = bus.initialize(&axes, limits.cycle)?;
+        if sample.inputs.channels() != layout.inputs || bus.0.layout() != layout {
+            return Err(Error::Configuration);
+        }
+        sample.outputs = outputs;
         let (execution, velocity) = build(&sample)?;
         let ownership = execution
             .axis_ownership(count)
@@ -249,7 +266,7 @@ impl Controller {
             Actions::Traversals { reader, .. } => Some(reader.snapshot.clone()),
             _ => None,
         };
-        let actor = Actor::new(actions, limits, ownership, sample);
+        let actor = Actor::new(actions, limits, ownership, sample.snapshot());
         publication.publish(&actor, true)?;
         let actor_publication = publication.clone();
         let actor = thread::Builder::new()

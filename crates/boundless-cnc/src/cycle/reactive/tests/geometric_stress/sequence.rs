@@ -3,6 +3,7 @@
 use super::{EPS, INITIAL, Piece, geometry, limits, plane, verify};
 use crate::{
     Axis, Composite, Execution, Setpoint, ShutdownError,
+    cycle::reactive::tests::signal,
     cycle::{
         Action, Sample,
         reactive::{
@@ -11,7 +12,6 @@ use crate::{
             traversal::{TimedTraversalConfig, TraversalOutcome, TraversalPhase},
         },
     },
-    external_control_workload::signal,
 };
 use boundless_runtime::{
     AxisKinematicLimit, AxisKinematicLimits, CircularArc, LinearPath, PathElement,

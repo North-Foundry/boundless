@@ -88,7 +88,7 @@ fn second_activation_failure_releases_first_stream() {
     drop(producer);
     let outcome = cycle::drive::<false, _>(
         cycle::Owner(TestBus(shutdown)),
-        sample,
+        sample.clone(),
         2,
         PERIOD,
         pair,

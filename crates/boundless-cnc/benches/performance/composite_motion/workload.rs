@@ -72,10 +72,12 @@ impl<I: Send + 'static> Bus for Mirror<I> {
      * Echo both commands. Apply the phase change on the first measured
      * preparation and disconnect just outside the measurement window.
      */
-    fn cycle(
+    fn exchange(
         &mut self,
         commands: &[Setpoint],
+        _: &crate::ProcessOutputs,
         feedback: &mut [Feedback],
+        inputs: &mut crate::ProcessInputs,
     ) -> Result<(), DriveFault> {
         self.tick += 1;
         for (drive, point) in feedback.iter_mut().zip(commands) {
@@ -90,24 +92,23 @@ impl<I: Send + 'static> Bus for Mirror<I> {
         if self.tick == END + 1 {
             self.sender = None;
         }
+        if self.process {
+            inputs.set_numeric(0, boundless_hal::Sample::Value(TARGET))?;
+        }
         Ok(())
     }
 
     /**
-     * Sample one velocity channel on the same simulated exchange.
+     * Reserve the demand channel before the first exchange.
      */
-    fn cycle_with_inputs(
-        &mut self,
-        commands: &[Setpoint],
-        feedback: &mut [Feedback],
-        exchange: u64,
-    ) -> Result<crate::ProcessInputs, DriveFault> {
-        self.cycle(commands, feedback)?;
-        let mut inputs = crate::ProcessInputs::new(exchange);
-        if self.process {
-            inputs.numeric[0] = Some(TARGET);
+    fn layout(&self) -> crate::ProcessLayout {
+        crate::ProcessLayout {
+            inputs: crate::Channels {
+                numeric: usize::from(self.process),
+                ..Default::default()
+            },
+            ..Default::default()
         }
-        Ok(inputs)
     }
 
     /**
@@ -196,7 +197,10 @@ fn run<E: MotionExecution>(
  * supplies the scheduling policy and the existing cycle timing observer.
  */
 pub fn trial(variant: &str, scheduler: impl CycleScheduler, observe: impl FnMut(CycleTiming)) {
-    let mut initial = Sample::default();
+    let mut initial = Sample {
+        inputs: crate::external_control_workload::image(),
+        ..Default::default()
+    };
     for drive in &mut initial.feedback[..2] {
         drive.state = DriveState::Enabled;
     }

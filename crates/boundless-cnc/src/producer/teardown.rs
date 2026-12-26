@@ -78,10 +78,12 @@ impl Bus for TestBus {
     /**
      * Echo each exchanged command as feedback.
      */
-    fn cycle(
+    fn exchange(
         &mut self,
         commands: &[Setpoint],
+        _outputs: &boundless_sdk::hal::ProcessOutputs,
         feedback: &mut [Feedback],
+        _inputs: &mut boundless_sdk::hal::ProcessInputs,
     ) -> Result<(), DriveFault> {
         for (drive, command) in feedback.iter_mut().zip(commands) {
             drive.state = DriveState::Enabled;

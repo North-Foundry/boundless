@@ -3,9 +3,11 @@
 use super::super::{run_execution, run_with_inputs};
 use super::{TICKS, limits, path, plane, verify_run};
 use crate::{
-    Composite, Execution, ProcessInputs, Setpoint, ShutdownError,
+    Composite, Execution, Setpoint, ShutdownError,
+    cycle::reactive::tests::Stimulus,
+    cycle::reactive::tests::signal,
     cycle::{Action, MotionExecution, Sample, reactive::Reactive},
-    external_control_workload::{Scale, noise, signal},
+    external_control_workload::{Scale, noise},
 };
 
 type PairStart = (Option<()>, Option<f64>);
@@ -30,7 +32,7 @@ fn external_pair(sample: &Sample, run: usize) -> impl MotionExecution<Start = Pa
  * Send a fresh normalized demand every exchange, including both saturations,
  * zero, noisy amplitudes and repeated changes of direction.
  */
-fn external_inputs(exchange: u64) -> ProcessInputs {
+fn external_inputs(exchange: u64) -> Stimulus {
     let magnitude = 0.9 + 0.09 * noise(exchange).abs();
     let demand = match exchange {
         0..6_500 if exchange.is_multiple_of(31) => 1.,
@@ -145,7 +147,7 @@ fn million_external_geometric_worker_exchanges() {
  * Inject a missing, stale, nonfinite or out of range request while both
  * sources are moving. A subsequent valid image cannot cancel the fault.
  */
-fn faulty_inputs(exchange: u64, case: usize) -> ProcessInputs {
+fn faulty_inputs(exchange: u64, case: usize) -> Stimulus {
     let mut inputs = external_inputs(exchange);
     if exchange == 150 {
         match case {
@@ -219,7 +221,7 @@ fn external_input_obeys_lifecycle() {
                 if exchange < 150 {
                     external_inputs(exchange)
                 } else {
-                    ProcessInputs::new(exchange)
+                    Stimulus::new(exchange)
                 }
             },
         );

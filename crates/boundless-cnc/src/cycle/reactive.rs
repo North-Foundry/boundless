@@ -35,6 +35,7 @@ pub(crate) struct Reactive<G = SingleAxis, I = VelocityInput> {
     settling: usize,
     composed: bool,
     input: I,
+    numeric_channels: usize,
 }
 
 /** Prepared machine mapping and scalar dynamics for one velocity source. */
@@ -190,7 +191,7 @@ impl<G> Reactive<G> {
      * Check exclusive input authority before reserving any result slots.
      */
     fn check_binding(&self, channel: usize) -> Result<(), Error> {
-        if channel >= crate::ProcessInputs::NUMERIC_COUNT
+        if channel >= self.numeric_channels
             || self.state != Execution::Empty
             || !matches!(self.input, VelocityInput::Commands)
         {
@@ -209,6 +210,7 @@ impl<G> Reactive<G> {
             self.ownership,
             self.period,
             self.commands,
+            self.numeric_channels,
             input,
         ))
     }
@@ -220,6 +222,7 @@ impl<G> Reactive<G> {
             ownership,
             period,
             sample.command,
+            sample.inputs.channels().numeric,
             VelocityInput::Commands,
         )
     }
@@ -234,6 +237,7 @@ impl<G, I> Reactive<G, I> {
         ownership: AxisOwnership,
         period: Duration,
         commands: [Setpoint; MAX_AXES],
+        numeric_channels: usize,
         input: I,
     ) -> Self {
         Self {
@@ -246,6 +250,7 @@ impl<G, I> Reactive<G, I> {
             fault: None,
             settling: 0,
             composed: false,
+            numeric_channels,
             input,
         }
     }

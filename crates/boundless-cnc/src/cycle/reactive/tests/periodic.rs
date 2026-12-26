@@ -8,6 +8,7 @@ use super::{
 };
 use crate::{
     Execution,
+    cycle::reactive::tests::signal,
     cycle::{
         Action,
         reactive::{
@@ -18,7 +19,6 @@ use crate::{
             },
         },
     },
-    external_control_workload::signal,
 };
 use boundless_runtime::ReactiveGeometricPath;
 use std::time::Duration;

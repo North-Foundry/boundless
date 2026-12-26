@@ -75,7 +75,7 @@ pub fn phases(partial: bool) -> ([usize; 7], usize) {
             drive.position = point.position;
             drive.velocity = point.velocity;
         }
-        sample.inputs = signal(tick as u64, 1.);
+        signal(&mut sample.inputs, tick as u64, 1.);
         let before = traversal.traversal_status().phase;
         traversal.settle(&sample, 3, LIMITS.cycle.as_secs_f64());
         if tick == 1 {
@@ -169,7 +169,7 @@ pub fn trial(
         (),
         LIMITS.cycle,
         end + 2,
-        |exchange| signal(exchange, 1.),
+        |_| 1.,
         scheduler,
         observe,
     );
@@ -331,8 +331,8 @@ fn fallback_config() -> TimedTraversalConfig {
 /**
  * Reverse external demand before the first periodic deadline.
  */
-fn fallback_signal(exchange: u64) -> crate::ProcessInputs {
-    signal(exchange, if exchange < 25 { 1. } else { -1. })
+fn fallback_signal(exchange: u64) -> f64 {
+    if exchange < 25 { 1. } else { -1. }
 }
 
 /**
@@ -349,7 +349,11 @@ pub fn fallback_phase() -> usize {
             drive.position = point.position;
             drive.velocity = point.velocity;
         }
-        sample.inputs = fallback_signal(tick as u64);
+        signal(
+            &mut sample.inputs,
+            tick as u64,
+            fallback_signal(tick as u64),
+        );
         traversal.settle(&sample, 3, LIMITS.cycle.as_secs_f64());
         if tick == 1 {
             traversal.apply(Action::Start(()), &sample);

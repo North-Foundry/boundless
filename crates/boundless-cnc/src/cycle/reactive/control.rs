@@ -149,8 +149,11 @@ impl<G> Authority<G> for VelocityInput {
             Self::Commands => {}
             Self::Software(input) => input.sample(&mut previous),
             Self::Process(channel) => {
-                previous = context.inputs.numeric[*channel]
-                    .filter(|value| value.is_finite())
+                previous = context
+                    .inputs
+                    .numeric(*channel)
+                    .ok()
+                    .and_then(boundless_hal::Sample::value)
                     .unwrap_or(0.)
             }
         }
@@ -221,14 +224,16 @@ impl<G, F: FnMut(f64, CycleContext<'_>) -> Result<f64, &'static str>> Authority<
 }
 
 /**
- * A stale image has already been cleared by the bus owner. Both cyclic
+ * Only fresh, valid channels may drive a required source. Both cyclic
  * authorities require a valid numeric sample on every active evaluation.
  */
 pub(super) fn required_input(
     inputs: &crate::ProcessInputs,
     channel: usize,
 ) -> Result<f64, &'static str> {
-    inputs.numeric[channel]
-        .filter(|v| v.is_finite())
+    inputs
+        .numeric(channel)
+        .ok()
+        .and_then(boundless_hal::Sample::value)
         .ok_or("INVALID_INPUT")
 }

@@ -91,8 +91,8 @@ impl<'a> MotionConfig<'a> {
      * numerical process channel. Use [`Controller::start`] to activate it.
      *
      * ```
-     * use boundless_cnc::{Axis, Configuration, Controller, Limits, MotionConfig, ProcessInputs};
-     * use boundless_primitives::VirtualBus;
+     * use boundless_cnc::{Axis, Configuration, Controller, Limits, MotionConfig, ProcessLayout, Channels};
+     * use boundless_sim::VirtualBus;
      * use boundless_sdk::{AxisKinematicLimit, AxisKinematicLimits, AxisSpace, LinearPath,
      *     TraversalConfig, TraversalItem, TraversalPath, TraversalSequence};
      * use std::time::Duration;
@@ -118,11 +118,9 @@ impl<'a> MotionConfig<'a> {
      *     limits: Limits { velocity: 4., acceleration: 40., jerk: 400.,
      *                      cycle: Duration::from_millis(1) },
      * };
-     * let bus = VirtualBus::default().with_process_inputs(|exchange| {
-     *     let mut inputs = ProcessInputs::new(exchange);
-     *     inputs.numeric[0] = Some(1.);
-     *     inputs
-     * });
+     * let bus = VirtualBus::default().with_layout(ProcessLayout {
+     *     inputs: Channels { numeric: 1, ..Default::default() }, ..Default::default()
+     * }).with_device(|_, inputs| inputs.set_numeric(0, boundless_hal::Sample::Value(1.)));
      * let cnc = Controller::builder(machine, bus, motion).build().unwrap();
      * cnc.start().unwrap();
      * assert_eq!(cnc.traversal_status().unwrap().items.len(), 2);
@@ -159,6 +157,13 @@ impl<'a> MotionConfig<'a> {
     }
 }
 
+/** Startup-only channel selection and retained process reference. */
+#[derive(Default)]
+pub(super) struct ProcessConfig {
+    pub velocity: Option<usize>,
+    pub outputs: Option<crate::ProcessOutputs>,
+}
+
 /** Configure the worker before [`Self::build`] initializes the hardware. */
 #[must_use]
 pub struct ControllerBuilder<'a, B, S = PortableScheduler, O = fn(CycleTiming)> {
@@ -167,7 +172,7 @@ pub struct ControllerBuilder<'a, B, S = PortableScheduler, O = fn(CycleTiming)> 
     motion: MotionConfig<'a>,
     scheduler: S,
     observe: Option<O>,
-    process_velocity: Option<usize>,
+    process: ProcessConfig,
     dialect: Option<DialectFactory>,
 }
 
@@ -181,7 +186,7 @@ impl Controller {
      *
      * ```
      * use boundless_cnc::{Axis, Configuration, Controller, Limits, MotionConfig};
-     * use boundless_primitives::VirtualBus;
+     * use boundless_sim::VirtualBus;
      * use std::time::Duration;
      *
      * let machine = Configuration {
@@ -206,7 +211,7 @@ impl Controller {
             motion,
             scheduler: PortableScheduler,
             observe: None,
-            process_velocity: None,
+            process: ProcessConfig::default(),
             dialect: None,
         }
     }
@@ -241,7 +246,16 @@ impl<'a, B, S, O> ControllerBuilder<'a, B, S, O> {
      * This setting never starts or resumes motion.
      */
     pub fn process_velocity(mut self, channel: usize) -> Self {
-        self.process_velocity = Some(channel);
+        self.process.velocity = Some(channel);
+        self
+    }
+
+    /**
+     * Retain a typed output image across exchanges and lifecycle changes.
+     * The default is an all-zero image matching the adapter layout.
+     */
+    pub fn process_outputs(mut self, outputs: crate::ProcessOutputs) -> Self {
+        self.process.outputs = Some(outputs);
         self
     }
 
@@ -253,7 +267,7 @@ impl<'a, B, S, O> ControllerBuilder<'a, B, S, O> {
             configuration: self.configuration,
             bus: self.bus,
             motion: self.motion,
-            process_velocity: self.process_velocity,
+            process: self.process,
             dialect: self.dialect,
             scheduler,
             observe: self.observe,
@@ -271,7 +285,7 @@ impl<'a, B, S, O> ControllerBuilder<'a, B, S, O> {
             configuration: self.configuration,
             bus: self.bus,
             motion: self.motion,
-            process_velocity: self.process_velocity,
+            process: self.process,
             dialect: self.dialect,
             scheduler: self.scheduler,
             observe: Some(observe),
@@ -299,7 +313,7 @@ impl<B: Bus, S: CycleScheduler, O: FnMut(CycleTiming) + Send + 'static>
             motion,
             scheduler,
             observe,
-            process_velocity,
+            process,
             dialect,
         } = self;
         match observe {
@@ -309,7 +323,7 @@ impl<B: Bus, S: CycleScheduler, O: FnMut(CycleTiming) + Send + 'static>
                 scheduler,
                 observer,
                 motion,
-                process_velocity,
+                process,
                 dialect,
             ),
             None => Controller::initialize::<false>(
@@ -318,7 +332,7 @@ impl<B: Bus, S: CycleScheduler, O: FnMut(CycleTiming) + Send + 'static>
                 scheduler,
                 |_| {},
                 motion,
-                process_velocity,
+                process,
                 dialect,
             ),
         }

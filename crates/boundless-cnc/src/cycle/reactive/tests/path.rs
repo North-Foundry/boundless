@@ -168,7 +168,7 @@ fn invalid_live_target_brakes_and_faults() {
 
 /** Seed the stationary machine in bus order. */
 fn origin() -> Sample {
-    let mut sample = Sample::default();
+    let mut sample = crate::cycle::reactive::tests::machine_sample();
     for (i, position) in INITIAL.into_iter().enumerate() {
         sample.command[i].position = position;
         sample.feedback[i].position = position;
@@ -199,7 +199,7 @@ fn reject_invalid_line_setup_and_changed_reference() {
     let short = AxisKinematicLimits::new(space, [limits.as_slice()[0]]).unwrap();
     assert!(rejected(&axes, &short, period, &sample, true));
     for case in 0..5 {
-        let mut changed = sample;
+        let mut changed = sample.clone();
         match case {
             0 => {
                 changed.command[0].position += 1e-10;
@@ -304,7 +304,10 @@ fn shared_velocity_inputs() {
         let mut sample = origin();
         let mut source = line(&sample);
         let mailbox = source.connect(hardware.then_some(0));
-        sample.inputs.numeric[0] = Some(2.);
+        sample
+            .inputs
+            .set_numeric(0, boundless_hal::Sample::Value(2.))
+            .unwrap();
         tick(&mut source, &mut sample);
         assert_eq!(source.status().0, Execution::Empty);
         source.apply(Action::Start(0.), &sample);
@@ -313,7 +316,10 @@ fn shared_velocity_inputs() {
             if let Some(tx) = &stream {
                 tx.publish(target).unwrap();
             } else {
-                sample.inputs.numeric[0] = Some(target);
+                sample
+                    .inputs
+                    .set_numeric(0, boundless_hal::Sample::Value(target))
+                    .unwrap();
             }
             for _ in 0..400 {
                 tick(&mut source, &mut sample);

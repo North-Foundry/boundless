@@ -119,7 +119,7 @@ fn incompatible_mappings_cannot_activate() {
         Err(Error::Configuration)
     ));
     for slot in 0..3 {
-        let mut shifted = sample;
+        let mut shifted = sample.clone();
         shifted.command[slot].position += 0.1;
         shifted.feedback[slot].position += 0.1;
         let (axes, _, _) = geometry(plane);

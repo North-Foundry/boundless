@@ -39,9 +39,15 @@ impl MotionSource for ReactiveSource {
             return MotionOutput::Fault("AXIS_COUNT");
         };
         // The worker fixture mirrors feedback into process channels.
-        if context.inputs.exchange != 0 {
-            assert_eq!(context.inputs.numeric[0], Some(moving.position));
-            assert_eq!(context.inputs.digital[0], Some(moving.velocity != 0.));
+        if context.inputs.exchange() != 0 {
+            assert_eq!(
+                context.inputs.numeric(0).unwrap().value(),
+                Some(moving.position)
+            );
+            assert_eq!(
+                context.inputs.digital(0).unwrap().value(),
+                Some(moving.velocity != 0.)
+            );
         }
         if !(-1.0..=1.0).contains(&self.request) {
             return MotionOutput::Fault("INVALID_REQUEST");
@@ -92,7 +98,7 @@ impl MotionExecution for ReactiveSource {
      * Exercise the same preparation path as planned execution.
      */
     fn prepare(&mut self, sample: &mut Sample, count: usize, period: Duration) {
-        assert_eq!(sample.inputs.exchange, sample.cycles);
+        assert_eq!(sample.inputs.exchange(), sample.cycles);
         assert!(matches!(
             sample.prepare_motion(self, count, period, self.state),
             MotionOutput::Command(_)
@@ -239,10 +245,24 @@ fn worker_waits_for_stop_feedback() {
          * Follow positions immediately but retain the previous velocity
          * during the first stationary exchange after motion.
          */
-        fn cycle(
+        fn layout(&self) -> crate::ProcessLayout {
+            crate::ProcessLayout {
+                inputs: crate::Channels {
+                    numeric: 1,
+                    digital: 1,
+                    integer: 0,
+                },
+                ..Default::default()
+            }
+        }
+
+        /** Echo the delayed drive measurement in both process channels. */
+        fn exchange(
             &mut self,
             commands: &[Setpoint],
+            _: &crate::ProcessOutputs,
             feedback: &mut [Feedback],
+            inputs: &mut crate::ProcessInputs,
         ) -> Result<(), DriveFault> {
             self.0 += 1;
             for (drive, command) in feedback.iter_mut().zip(commands) {
@@ -251,24 +271,9 @@ fn worker_waits_for_stop_feedback() {
                     drive.velocity = command.velocity;
                 }
             }
-            Ok(())
-        }
-
-        /**
-         * Mirror the lagging measurement, including the first braking tick.
-         */
-        fn cycle_with_inputs(
-            &mut self,
-            commands: &[Setpoint],
-            feedback: &mut [Feedback],
-            exchange: u64,
-        ) -> Result<crate::ProcessInputs, DriveFault> {
-            self.cycle(commands, feedback)?;
-            assert_eq!(self.0 as u64, exchange);
-            let mut inputs = crate::ProcessInputs::new(exchange);
-            inputs.numeric[0] = Some(feedback[1].position);
-            inputs.digital[0] = Some(feedback[1].velocity != 0.);
-            Ok(inputs)
+            assert_eq!(self.0 as u64, inputs.exchange());
+            inputs.set_numeric(0, boundless_hal::Sample::Value(feedback[1].position))?;
+            inputs.set_digital(0, boundless_hal::Sample::Value(feedback[1].velocity != 0.))
         }
 
         /**
@@ -344,12 +349,12 @@ fn worker_waits_for_stop_feedback() {
     assert_eq!(braking.state, Execution::Stopping);
     assert_eq!(braking.sample.command[1].velocity, 0.);
     assert_eq!(braking.sample.feedback[1].velocity, 2.);
-    assert_eq!(braking.sample.inputs.exchange, 3);
-    assert_eq!(braking.sample.inputs.digital[0], Some(true));
+    assert_eq!(braking.sample.cycles, 3);
+    assert_eq!(braking.sample.inputs.channels(), crate::Channels::default());
     let stopped = received.try_recv().unwrap();
     assert_eq!(stopped.state, Execution::Stopped);
     assert_eq!(stopped.sample.cycles, 4);
-    assert_eq!(stopped.sample.inputs.digital[0], Some(false));
+    assert_eq!(stopped.sample.feedback[1].velocity, 0.);
     assert_eq!(stopped.sample.feedback[1].position, 0.002);
     assert!(stopped.sample.settled(2));
     assert!(received.try_recv().is_err());

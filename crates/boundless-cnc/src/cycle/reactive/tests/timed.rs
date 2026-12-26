@@ -3,13 +3,13 @@
 use super::{INITIAL, cyclic_geometry, geometric, geometric_mapping::stationary, run_with_inputs};
 use crate::{
     Execution,
+    cycle::reactive::tests::signal,
     cycle::{
         Action,
         reactive::traversal::{
             TimedTraversalConfig, TraversalOutcome, TraversalPhase, TraversalStatus,
         },
     },
-    external_control_workload::signal,
 };
 use boundless_runtime::{OnlineMotionState, ReactiveGeometricPath};
 use std::time::Duration;
@@ -301,7 +301,9 @@ fn timed_source_emits_terminal_output() {
     let mut source = geometric::source(&sample)
         .with_timed_traversal(config(Duration::from_nanos(1)), &mut status)
         .unwrap();
-    let inputs = signal(1, 0.);
+    let mut inputs = super::machine_sample().inputs;
+    inputs.begin(1);
+    signal(1, 0.).write(&mut inputs);
     let context = CycleContext {
         period: geometric::configuration().cycle,
         feedback: &sample.feedback[..3],

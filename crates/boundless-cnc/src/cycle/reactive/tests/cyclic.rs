@@ -2,16 +2,17 @@
 
 use super::{INITIAL, Reactive, limits, run_with_inputs};
 use crate::{
-    Error, Execution, ProcessInputs, ShutdownError,
-    cycle::{Action, MotionExecution, Sample},
+    Error, Execution, ShutdownError,
+    cycle::reactive::tests::Stimulus,
+    cycle::{Action, MotionExecution},
 };
 use std::time::Duration;
 
 /**
  * Channel two changes on every exchange. The other channel is a decoy.
  */
-fn image(exchange: u64) -> ProcessInputs {
-    let mut image = ProcessInputs::new(exchange);
+fn image(exchange: u64) -> Stimulus {
+    let mut image = Stimulus::new(exchange);
     image.numeric[0] = Some(-4.);
     image.numeric[2] = Some(match exchange {
         1..=700 => 1. + (exchange % 11) as f64 / 100.,
@@ -36,7 +37,7 @@ fn current_feedback_drives_the_very_next_exchange() {
                 .unwrap()
                 .with_control(2, |value, context| {
                     evaluations += 1;
-                    assert_eq!(context.inputs.exchange, evaluations);
+                    assert_eq!(context.inputs.exchange(), evaluations);
                     assert_eq!(context.period, limits().cycle);
                     assert_eq!(context.state, Execution::Running);
                     Ok(2. * value - context.feedback[1].velocity * 0.1)
@@ -74,7 +75,7 @@ fn lifecycle_preempts_control_and_resume_samples_again() {
             Reactive::new(1, 3, limits(), sample)
                 .unwrap()
                 .with_control(2, |value, context| {
-                    let n = context.inputs.exchange;
+                    let n = context.inputs.exchange();
                     assert!(
                         (11..600).contains(&n)
                             || (1500..2200).contains(&n)
@@ -132,13 +133,13 @@ fn lifecycle_preempts_control_and_resume_samples_again() {
  */
 #[test]
 fn cyclic_authority_is_exclusive_before_start() {
-    let mut sample = Sample::default();
+    let mut sample = crate::cycle::reactive::tests::machine_sample();
     for feedback in &mut sample.feedback[..3] {
         feedback.state = crate::DriveState::Enabled;
     }
     let source = || Reactive::new(1, 3, limits(), &sample).unwrap();
     assert!(matches!(
-        source().with_control(ProcessInputs::NUMERIC_COUNT, |value, _| Ok(value)),
+        source().with_control(3, |value, _| Ok(value)),
         Err(Error::Configuration)
     ));
     for channel in [None, Some(0)] {
@@ -245,11 +246,7 @@ fn missing_resume_input_never_replays_previous_velocity() {
             })
         },
         |n| {
-            if n < 500 {
-                image(n)
-            } else {
-                ProcessInputs::new(n)
-            }
+            if n < 500 { image(n) } else { Stimulus::new(n) }
         },
     );
     assert_eq!(calls, 499);

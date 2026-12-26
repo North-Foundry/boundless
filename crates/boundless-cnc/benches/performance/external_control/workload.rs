@@ -7,10 +7,22 @@ pub use crate::cycle::reactive::control::Scale;
 /**
  * Publish one sample on numeric channel zero during the matching exchange.
  */
-pub fn signal(exchange: u64, demand: f64) -> ProcessInputs {
-    let mut image = ProcessInputs::new(exchange);
-    image.numeric[0] = Some(demand);
+pub fn signal(image: &mut ProcessInputs, exchange: u64, demand: f64) {
+    image.begin(exchange);
     image
+        .set_numeric(0, boundless_hal::Sample::Value(demand))
+        .unwrap();
+}
+
+/**
+ * Reserve channel zero before preparing motion or timing signal validation.
+ */
+pub fn image() -> ProcessInputs {
+    ProcessInputs::new(crate::Channels {
+        numeric: 1,
+        ..Default::default()
+    })
+    .unwrap()
 }
 
 /**
@@ -43,24 +55,22 @@ const FLIP: usize = 85;
 /**
  * Reverse during circular travel and return to forward travel later.
  */
-fn timed_signal(exchange: u64) -> ProcessInputs {
-    signal(
-        exchange,
-        if (FLIP as u64..220).contains(&exchange) {
-            -1.
-        } else {
-            1.
-        },
-    )
+fn timed_signal(exchange: u64) -> f64 {
+    if (FLIP as u64..220).contains(&exchange) {
+        -1.
+    } else {
+        1.
+    }
 }
 
 /**
  * Measure the simulated image and its required channel validation separately.
  */
-pub fn signal_tick(exchange: u64) -> f64 {
-    let image = std::hint::black_box(timed_signal(exchange));
-    assert_eq!(image.exchange, exchange);
-    image.numeric[0].filter(|value| value.is_finite()).unwrap()
+pub fn signal_tick(image: &mut ProcessInputs, exchange: u64) -> f64 {
+    signal(image, exchange, timed_signal(exchange));
+    let image = std::hint::black_box(image);
+    assert_eq!(image.exchange(), exchange);
+    image.numeric(0).unwrap().value().unwrap()
 }
 
 /**
@@ -73,7 +83,7 @@ struct Mirror<I, F> {
     image: F,
 }
 
-impl<I: Send + 'static, F: FnMut(u64) -> ProcessInputs + Send + 'static> Bus for Mirror<I, F> {
+impl<I: Send + 'static, F: FnMut(u64) -> f64 + Send + 'static> Bus for Mirror<I, F> {
     /**
      * All three simulated drives start at rest at zero.
      */
@@ -92,32 +102,36 @@ impl<I: Send + 'static, F: FnMut(u64) -> ProcessInputs + Send + 'static> Bus for
     /**
      * Mirror the previous batch into the measured drive image.
      */
-    fn cycle(
+    fn exchange(
         &mut self,
         commands: &[Setpoint],
+        _: &crate::ProcessOutputs,
         feedback: &mut [Feedback],
+        inputs: &mut crate::ProcessInputs,
     ) -> Result<(), DriveFault> {
         for (drive, point) in feedback.iter_mut().zip(commands) {
             drive.position = point.position;
             drive.velocity = point.velocity;
         }
+        let exchange = inputs.exchange();
+        if exchange == self.end + 1 {
+            self.sender = None;
+        }
+        inputs.set_numeric(0, boundless_hal::Sample::Value((self.image)(exchange)))?;
         Ok(())
     }
 
     /**
-     * Supply the external demand once per physical exchange.
+     * Reserve the demand channel before the first exchange.
      */
-    fn cycle_with_inputs(
-        &mut self,
-        commands: &[Setpoint],
-        feedback: &mut [Feedback],
-        exchange: u64,
-    ) -> Result<ProcessInputs, DriveFault> {
-        self.cycle(commands, feedback)?;
-        if exchange == self.end + 1 {
-            self.sender = None;
+    fn layout(&self) -> crate::ProcessLayout {
+        crate::ProcessLayout {
+            inputs: crate::Channels {
+                numeric: 1,
+                ..Default::default()
+            },
+            ..Default::default()
         }
-        Ok((self.image)(exchange))
     }
 
     /**
@@ -135,7 +149,7 @@ pub(crate) fn run<const TIMED: bool, E: MotionExecution>(
     start: E::Start,
     period: Duration,
     end: usize,
-    image: impl FnMut(u64) -> ProcessInputs + Send + 'static,
+    image: impl FnMut(u64) -> f64 + Send + 'static,
     scheduler: impl CycleScheduler,
     observe: impl FnMut(CycleTiming),
 ) where
@@ -160,7 +174,10 @@ pub(crate) fn run<const TIMED: bool, E: MotionExecution>(
  * Prepare the same stationary origin that the mirror bus will report.
  */
 pub(crate) fn initial() -> Sample {
-    let mut sample = Sample::default();
+    let mut sample = Sample {
+        inputs: image(),
+        ..Default::default()
+    };
     for drive in &mut sample.feedback[..3] {
         drive.state = DriveState::Enabled;
     }
@@ -212,9 +229,12 @@ pub fn phases() -> [usize; 3] {
     let (elements, limits) = geometry(10);
     let mut path = ReactiveGeometricPath::new(elements, &limits).unwrap();
     let scale = Scale::new(1., 0.75).unwrap();
+    let mut image = image();
     for tick in 1..220 {
         let previous = path.state();
-        let target = scale.velocity(signal_tick(tick as u64)).unwrap();
+        let target = scale
+            .velocity(signal_tick(&mut image, tick as u64))
+            .unwrap();
         let state = path.tick(target, LIMITS.cycle).unwrap();
         if tick >= FLIP {
             assert_eq!(path.active_element(), 8);

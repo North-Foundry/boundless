@@ -2,7 +2,7 @@
 
 use crate::{
     Axis, Bus, Composite, CycleContext, CycleScheduler, CycleTiming, DriveFault, DriveState,
-    Execution, Feedback, ProcessInputs, Setpoint,
+    Execution, Feedback, Setpoint,
     cycle::{
         Action, MotionExecution, Owner, Sample, drive,
         reactive::{Reactive, ReactivePath},
@@ -43,14 +43,12 @@ fn controller(value: f64, _: CycleContext<'_>) -> Result<f64, &'static str> {
 /**
  * Tag each process image with its actual exchange and match the external trace.
  */
-fn inputs(exchange: u64) -> ProcessInputs {
-    let mut image = ProcessInputs::new(exchange);
-    image.numeric[0] = Some(if exchange < RETRACT as u64 || exchange >= REVERSE as u64 {
+fn demand(exchange: u64) -> f64 {
+    if exchange < RETRACT as u64 || exchange >= REVERSE as u64 {
         2.
     } else {
         -2.
-    });
-    image
+    }
 }
 
 struct Mirror<I> {
@@ -79,10 +77,12 @@ impl<I: Send + 'static> Bus for Mirror<I> {
     /**
      * Echo one command batch.
      */
-    fn cycle(
+    fn exchange(
         &mut self,
         commands: &[Setpoint],
+        _: &crate::ProcessOutputs,
         feedback: &mut [Feedback],
+        inputs: &mut crate::ProcessInputs,
     ) -> Result<(), DriveFault> {
         self.tick += 1;
         for (drive, command) in feedback.iter_mut().zip(commands) {
@@ -110,20 +110,21 @@ impl<I: Send + 'static> Bus for Mirror<I> {
         if self.tick == END + 1 {
             self.sender = None;
         }
+        inputs.set_numeric(0, boundless_hal::Sample::Value(demand(inputs.exchange())))?;
         Ok(())
     }
 
     /**
-     * Return process inputs in the same exchange as the drive feedback.
+     * Reserve the demand channel before the first exchange.
      */
-    fn cycle_with_inputs(
-        &mut self,
-        commands: &[Setpoint],
-        feedback: &mut [Feedback],
-        exchange: u64,
-    ) -> Result<ProcessInputs, DriveFault> {
-        self.cycle(commands, feedback)?;
-        Ok(inputs(exchange))
+    fn layout(&self) -> crate::ProcessLayout {
+        crate::ProcessLayout {
+            inputs: crate::Channels {
+                numeric: 1,
+                ..Default::default()
+            },
+            ..Default::default()
+        }
     }
 
     /**
@@ -189,7 +190,7 @@ pub fn trial(
     scheduler: impl CycleScheduler,
     observe: impl FnMut(CycleTiming),
 ) {
-    let mut sample = Sample::default();
+    let mut sample = crate::external_control_workload::initial();
     for drive in &mut sample.feedback[..3] {
         drive.state = DriveState::Enabled;
     }
@@ -271,10 +272,8 @@ pub struct ControllerFixture(Sample);
  * Prepare valid feedback before the timed batch.
  */
 pub fn controller_fixture() -> ControllerFixture {
-    let mut sample = Sample {
-        inputs: inputs(1),
-        ..Sample::default()
-    };
+    let mut sample = crate::external_control_workload::initial();
+    crate::external_control_workload::signal(&mut sample.inputs, 1, demand(1));
     for drive in &mut sample.feedback[..3] {
         drive.state = DriveState::Enabled;
     }
@@ -294,7 +293,7 @@ pub fn control_tick(fixture: &ControllerFixture) {
     };
     black_box(
         controller(
-            black_box(fixture.0.inputs.numeric[0].unwrap()),
+            black_box(fixture.0.inputs.numeric(0).unwrap().value().unwrap()),
             black_box(context),
         )
         .unwrap(),

@@ -133,9 +133,12 @@ impl<A: MotionExecution, B: MotionExecution> MotionExecution for Composite<A, B>
         if !self.state.active() {
             return;
         }
-        let mut next = *sample;
+        let mut next = sample.snapshot();
         match prepare_batch(self, sample, &mut next, count, period) {
-            Ok(()) => *sample = next,
+            Ok(()) => {
+                sample.command = next.command;
+                sample.underruns = next.underruns;
+            }
             Err(code) => {
                 self.state = Execution::Faulted;
                 self.fault = Some(code);
@@ -225,7 +228,7 @@ impl<A, B> Composite<A, B> {
  */
 fn prepare_batch<A: MotionExecution, B: MotionExecution>(
     pair: &mut Composite<A, B>,
-    sample: &Sample,
+    sample: &mut Sample,
     next: &mut Sample,
     count: usize,
     period: Duration,
@@ -256,15 +259,18 @@ fn prepare_batch<A: MotionExecution, B: MotionExecution>(
 fn prepare_child<E: MotionExecution>(
     child: &mut E,
     axes: AxisOwnership,
-    sample: &Sample,
+    sample: &mut Sample,
     next: &mut Sample,
     period: Duration,
 ) -> Result<(), &'static str> {
     if !child.status().0.active() {
         return Ok(());
     }
-    let mut scratch = *sample;
+    let mut scratch = sample.snapshot();
+    // Lend the same preallocated acquisition to each child in turn.
+    std::mem::swap(&mut sample.inputs, &mut scratch.inputs);
     child.prepare(&mut scratch, axes.axis_count(), period);
+    std::mem::swap(&mut sample.inputs, &mut scratch.inputs);
     if let (Execution::Faulted, code) = child.status() {
         return Err(code.unwrap_or("MOTION_FAULT"));
     }

@@ -71,7 +71,7 @@ pub fn phases() -> ([usize; 6], usize) {
             drive.position = point.position;
             drive.velocity = point.velocity;
         }
-        sample.inputs = signal(tick as u64, 1.);
+        signal(&mut sample.inputs, tick as u64, 1.);
         let before = traversal.traversal_status().phase;
         traversal.settle(&sample, 3, LIMITS.cycle.as_secs_f64());
         if tick == 1 {
@@ -143,7 +143,7 @@ pub fn trial(end: usize, scheduler: impl CycleScheduler, observe: impl FnMut(Cyc
         (),
         LIMITS.cycle,
         end + 2,
-        |exchange| signal(exchange, 1.),
+        |_| 1.,
         scheduler,
         observe,
     );
