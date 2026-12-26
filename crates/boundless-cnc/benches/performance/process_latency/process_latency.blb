@@ -1,0 +1,59 @@
+# Operational process I/O latency
+
+Two motion blocks surround a Continue macro with 16 individually confirmed
+integer writes followed by 16 independently armed virtual-device input waits.
+The real controller uses a one-entry mixed queue, its normal paced scheduler,
+and one successful virtual HAL exchange per worker iteration. The same workload
+runs at configured periods of 250, 500, 1000, 2000 and 4000 microseconds, each
+with a requested report cadence of 10 and 40 milliseconds rounded up to cycles.
+The virtual device introduces no artificial delay.
+
+The process-timing subject feature enables acceptance, acquisition, cutoff,
+acknowledgement availability and input availability probes. An isolated fixed
+atomic trace preserves each individual observation, joined by output version
+or input exchange ordinal. The HAL return timestamp is captured after the
+virtual bus succeeds. Each phase reports elapsed nanoseconds and actual
+successful HAL exchanges in (start,end], not a duration divided by the period.
+The cutoff metrics capture the wait for the first eligible worker preparation
+boundary, the subsequent acquisition delay, and additional acquisition cycles. A producer racing between the cutoff probe and
+acquisition is counted separately. Virtual-bus duration and input arming to HAL
+return distinguish device sampling from macro scheduling. The two available to
+macro phases include the real executor rescheduling and poll. Confirmed write
+intervals include adjacent successful macro returns, HAL returns, and the
+macro continuation until the next request. Worker ticks span wake through
+cycle finish; complete nonoverlapping 32-cycle window means do not cross trials.
+Wake lateness and HAL-return intervals expose scheduler delay and overruns.
+All durations include instrumentation and desktop scheduling effects.
+
+Latency trials use the shared adaptive plan and retain all phase, tick and
+window samples; the 3% stopping target applies to the whole-trial mean, and
+individual phase summaries retain their own variability, median, P99 and max.
+
+Separate, fixed allocation observations track the worker from the first
+completed cycle through the first cycle after the macro finishes, recording
+the number of complete measured worker cycles. The held
+worker burst tries 1024 synchronous writes to one output, checks explicit
+OutputBusy outcomes, verifies ordered HAL delivery, accepts an independent
+output and verifies recovery on the saturated output. The first eligible transfer and recovery exchange are checked deterministically.
+The producer heap samples cover the first accepted write and the subsequent
+rejected burst separately, with retained requested bytes at its midpoint and
+end to expose growth under saturation.
+Requested heap traffic and peak growth are measured, without claiming RSS.
+
+The exact timing probes and bounded-write contract first exist in the new
+revision. The historical checkpoint is expected to report an unsupported or
+incompatible build for this instrumented workload. Compare the unchanged
+executable benchmark separately for historical end-to-end write/HAL and
+HAL/synchronization latency. No historical phase estimates are fabricated.
+>>> checkpoint before_low_latency 45e5c5f
+>>> feature process-timing
+>>> setting modes latency,allocations,memory
+>>> setting warmup_operations 1
+>>> setting iterations 1
+>>> setting repetitions 64
+>>> setting max_samples 256
+>>> setting sampling_budget_ms 60000
+>>> setting relative_sample_error 0.03
+>>> setting batch_size 32
+>>> setting timeout_ms 900000
+>>> version 1

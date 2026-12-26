@@ -106,3 +106,9 @@ harness = false
 name = "executable"
 path = "benches/performance/executable/executable.rs"
 harness = false
+
+[[bench]]
+name = "process_latency"
+path = "benches/performance/process_latency/process_latency.rs"
+harness = false
+required-features = ["process-timing"]
