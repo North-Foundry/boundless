@@ -158,7 +158,11 @@ pub fn compare_metric_values(
     let baseline_mean = baseline_value.summary.value;
     let candidate_mean = candidate_value.summary.value;
     let absolute = candidate_mean - baseline_mean;
-    let percent = (baseline_mean != 0.0).then(|| absolute / baseline_mean * 100.0);
+    let percent = if baseline_mean == 0.0 {
+        None
+    } else {
+        Some(absolute / baseline_mean * 100.0)
+    };
     let relative = if baseline_mean != 0.0 {
         (absolute / baseline_mean).abs()
     } else if candidate_mean != 0.0 {
