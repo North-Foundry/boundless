@@ -1,0 +1,17 @@
+# Lazy planned operation production
+
+One logical producer thread compiles, links and drains 64, 256 or 1024
+one-millimeter incremental X chunks at F600 through PlanningSession.
+Each sample times a full span with a fresh session and a prebuilt dialect.
+Includes VM, planning and command generation. Excludes channel waiting,
+controller, HAL, and trace storage. Peak requested heap growth is local
+to this producer and measured separately for one span per length.
+
+>>> setting modes latency,memory
+>>> setting warmup_operations 1
+>>> setting iterations 1
+>>> setting repetitions 32
+>>> setting max_samples 256
+>>> setting sampling_budget_ms 60000
+>>> setting relative_sample_error 0.03
+>>> version 1

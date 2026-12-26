@@ -893,6 +893,24 @@ to check actual heap activity across a million observed exchanges.
 
 ## Mixed CNC programs
 
+For cross-revision testing use
+`cargo run --release --locked -p boundless-benchmark -- compare --crate boundless-cnc --benchmark mixed_stream --from 63531b7 --to HEAD`.
+Both sides construct the same declarations through the vector API. The
+worker observations include individual ticks, 32-tick means and the ticks
+at interior endpoints (including holds). Recovery measures the first
+advancing tick after a simulated consumer stall. Saturation follows from
+the workload and is not instrumented. Declaration construction, controller
+admission, and complete trial time are separate metrics. Only complete trial
+time drives adaptive sampling. Check dispersion on each secondary series.
+Caller-thread setup peaks exclude the planner thread and are not process RSS.
+
+Measure that producer separately with
+`cargo run --release --locked -p boundless-benchmark -- run --crate boundless-runtime --benchmark stream_producer --head-only`.
+The lazy span includes chunk construction, compilation, VM interpretation,
+lookahead and command generation. It excludes queue waiting and hardware.
+The producer measures its own peak heap growth for each span length.
+This workload requires PlanningSession and has no pre-streaming baseline.
+
 Run `cargo run --release --locked -p boundless-benchmark -- run --crate boundless-cnc --benchmark mixed_operations --head-only`
 on clean committed sources. The [workload](../../crates/boundless-cnc/benches/performance/mixed_operations/mixed_operations.blb)
 compares the same verified cruise exchange of a prebuffered planned clock

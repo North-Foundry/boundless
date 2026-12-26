@@ -28,3 +28,8 @@ harness = false
 name = "instruction_context"
 path = "benches/performance/instruction_context/instruction_context.rs"
 harness = false
+
+[[bench]]
+name = "stream_producer"
+path = "benches/performance/stream_producer/stream_producer.rs"
+harness = false
