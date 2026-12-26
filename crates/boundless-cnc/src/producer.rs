@@ -16,8 +16,6 @@ use std::{
     time::Duration,
 };
 
-mod finite;
-
 /**
  * One compact path sample. Its used prefix follows `Stream::ownership.indices()`.
  */
@@ -63,10 +61,10 @@ pub(crate) struct Stream {
 }
 
 /**
- * Reserve identical path-clock braking headroom for streamed and fully
- * prebuffered planned motion.
+ * Reserve identical path-clock braking headroom for ordinary and mixed
+ * planned motion.
  */
-fn planning_limits(mut limits: Limits) -> Limits {
+pub(crate) fn planning_limits(mut limits: Limits) -> Limits {
     limits.acceleration *= 0.5;
     limits.jerk *= 0.25;
     limits

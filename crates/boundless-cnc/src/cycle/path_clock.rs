@@ -165,7 +165,7 @@ impl Clock {
         }
     }
     /**
-     * Bind a prebuffered operation at the last commanded stationary origin.
+     * Bind a streamed operation at the last commanded stationary origin.
      */
     pub(crate) fn start_prepared(&mut self, stream: Stream, sample: &Sample) {
         // Keep even an invalid stream alive until the clock is retired outside

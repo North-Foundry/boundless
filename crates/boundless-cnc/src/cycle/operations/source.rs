@@ -24,14 +24,9 @@ impl Source {
         axes: &[Axis],
         machine: Limits,
         reference: &mut Sample,
-        runtime: Option<&Runtime>,
     ) -> Result<Self, Error> {
         Ok(match operation {
-            MotionOperation::Planned(program) => {
-                let runtime = runtime.ok_or(Error::Configuration)?;
-                let stream = Stream::planned(program, axes, machine, reference, runtime)?;
-                Self::Planned(Box::new((Clock::new(stream.ownership), Some(stream))))
-            }
+            MotionOperation::Planned(_) => return Err(Error::Configuration),
             MotionOperation::Reactive {
                 path,
                 limits,

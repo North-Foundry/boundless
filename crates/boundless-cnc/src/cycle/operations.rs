@@ -1,6 +1,9 @@
 //! Settled, sequential handoffs on one cyclic worker.
 
+mod pipeline;
 mod source;
+use pipeline::{Message, Pipeline};
+use std::sync::Arc;
 #[cfg(test)]
 mod tests;
 
@@ -18,7 +21,7 @@ use std::time::Duration;
 /// completed while the program is still running or held at the boundary.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct OperationStatus {
-    /// Zero-based position in declaration order, retained at termination.
+    /// First declaration of the current span, retained at termination.
     pub index: usize,
     /// Number of operations, including the current one.
     pub total: usize,
@@ -33,6 +36,7 @@ pub struct OperationStatus {
 }
 
 struct Entry {
+    index: usize,
     origin: [Setpoint; MAX_AXES],
     source: Source,
 }
@@ -46,7 +50,10 @@ enum Boundary {
 }
 
 pub(crate) struct Operations {
-    entries: Vec<Entry>,
+    pipeline: Pipeline,
+    entry: Option<Box<Entry>>,
+    kind: OperationKind,
+    total: usize,
     current: usize,
     ownership: AxisOwnership,
     publisher: Publisher,
@@ -57,42 +64,40 @@ pub(crate) struct Operations {
 
 impl Operations {
     /**
-     * Bind every entry once. Reuse across time is permitted, so certify each
-     * source separately and reserve their ordered union for the whole run.
+     * Wait for the first admission off-worker. Reserve the complete machine
+     * because the future sequence of ownership sets need not be known yet.
      */
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn prepare(
-        operations: Vec<MotionOperation>,
-        mut compatible: impl FnMut(AxisOwnership) -> bool,
+        operations: boundless_sdk::OperationStream,
+        compatible: Box<dyn FnMut(AxisOwnership) -> bool + Send>,
         axes: &[Axis],
         limits: Limits,
         sample: &Sample,
         publisher: Publisher,
-        runtime: Option<&Runtime>,
+        runtime: Option<Arc<Runtime>>,
+        capacity: usize,
     ) -> Result<Self, Error> {
-        let count = axes.len();
-        AxisOwnership::all(count).map_err(|_| Error::Configuration)?;
-        let mut reference = sample.clone();
-        let mut entries = Vec::with_capacity(operations.len());
-        let mut claimed = [false; MAX_AXES];
-        for operation in operations {
-            let origin = reference.command;
-            let source = Source::bind(operation, axes, limits, &mut reference, runtime)?;
-            let slots = source
-                .axis_ownership(count)
-                .map_err(|_| Error::Configuration)?;
-            if !compatible(slots) {
-                return Err(Error::Configuration);
-            }
-            for index in slots.indices() {
-                claimed[index] = true;
-            }
-            entries.push(Entry { origin, source });
-        }
-        let slots: Vec<_> = (0..count).filter(|&i| claimed[i]).collect();
-        let ownership = AxisOwnership::new(count, &slots).map_err(|_| Error::Configuration)?;
+        let ownership = AxisOwnership::all(axes.len()).map_err(|_| Error::Configuration)?;
+        let total = operations.len();
+        let pipeline = Pipeline::spawn(
+            operations,
+            compatible,
+            axes,
+            limits,
+            sample.clone(),
+            runtime,
+            capacity,
+        )?;
+        let Ok(Message::Ready(entry)) = pipeline.ready.recv() else {
+            return Err(Error::Configuration);
+        };
         Ok(Self {
-            entries,
             current: 0,
+            kind: entry.source.kind(),
+            entry: Some(entry),
+            pipeline,
+            total,
             ownership,
             publisher,
             boundary: None,
@@ -101,17 +106,45 @@ impl Operations {
     }
 
     /**
+     * Retire before accepting another entry. A saturated return path holds
+     * the settled batch. Only an explicit End message completes the run.
+     */
+    fn advance(&mut self, sample: &Sample) {
+        if let Some(entry) = self.entry.take()
+            && let Err(error) = self.pipeline.retire(entry)
+        {
+            if error.is_disconnected() {
+                self.fault = Some("PRODUCER_LOST");
+            }
+            self.entry = Some(error.into_inner());
+            return;
+        }
+        match self.pipeline.ready.try_recv() {
+            Ok(Message::Ready(entry)) => {
+                self.entry = Some(entry);
+                self.activate(sample);
+            }
+            Ok(Message::End) => self.boundary = None,
+            Ok(Message::Fault(code)) => self.fault = Some(code),
+            Err(crossbeam_channel::TryRecvError::Empty) => {}
+            Err(_) => self.fault = Some("PRODUCER_LOST"),
+        }
+    }
+
+    /**
      * Require the entire commanded reference, including unchanged axes.
      * Never correct a mismatch by issuing a repositioning command.
      */
-    fn activate(&mut self, index: usize, sample: &Sample) {
+    fn activate(&mut self, sample: &Sample) {
         let count = self.ownership.axis_count();
-        let entry = &mut self.entries[index];
+        let entry = self.entry.as_mut().unwrap();
+        let index = entry.index;
         if sample.command[..count] != entry.origin[..count] || !sample.settled(count) {
             self.fault = Some("UNSETTLED_REFERENCE");
             return;
         }
         self.current = index;
+        self.kind = entry.source.kind();
         self.boundary = None;
         if let Source::Traversal(_, size) = &entry.source {
             self.publisher.select(index, *size);
@@ -123,13 +156,15 @@ impl Operations {
      * Read only constant-size state from the active entry.
      */
     pub(crate) fn operation_status(&self) -> OperationStatus {
-        let source = &self.entries[self.current].source;
         let (overall, fault) = self.status();
         OperationStatus {
             index: self.current,
-            total: self.entries.len(),
-            kind: source.kind(),
-            state: source.status().0,
+            total: self.total,
+            kind: self.kind,
+            state: self
+                .entry
+                .as_ref()
+                .map_or(Execution::Completed, |e| e.source.status().0),
             overall,
             fault,
         }
@@ -157,7 +192,9 @@ impl MotionSource for Operations {
         if self.boundary.is_some() {
             return MotionOutput::Pending;
         }
-        self.entries[self.current].source.evaluate(context)
+        self.entry
+            .as_mut()
+            .map_or(MotionOutput::Completed, |e| e.source.evaluate(context))
     }
 }
 
@@ -189,7 +226,9 @@ impl MotionExecution for Operations {
                 None,
             );
         }
-        self.entries[self.current].source.status()
+        self.entry
+            .as_ref()
+            .map_or((Execution::Completed, None), |e| e.source.status())
     }
 
     /**
@@ -202,17 +241,20 @@ impl MotionExecution for Operations {
         }
         if let Some(state) = &mut self.boundary {
             match action {
-                Action::Stop => *state = Boundary::Stopped,
+                Action::Stop => {
+                    self.pipeline.cancel();
+                    *state = Boundary::Stopped;
+                }
                 Action::Pause if !matches!(state, Boundary::Stopped) => *state = Boundary::Paused,
                 Action::Resume if matches!(state, Boundary::Paused) => *state = Boundary::Advance,
                 _ => {}
             }
         } else if matches!(action, Action::Start(())) {
             if self.status().0 == Execution::Empty {
-                self.activate(0, sample);
+                self.activate(sample);
             }
-        } else {
-            self.entries[self.current].source.apply(action, sample);
+        } else if let Some(entry) = &mut self.entry {
+            entry.source.apply(action, sample);
         }
     }
 
@@ -226,29 +268,38 @@ impl MotionExecution for Operations {
                 self.boundary = Some(Boundary::Advance);
                 return;
             }
-            Some(Boundary::Advance) => self.activate(self.current + 1, sample),
+            Some(Boundary::Advance) => {
+                self.advance(sample);
+                if self.boundary.is_some() {
+                    return;
+                }
+            }
             Some(_) => return,
             None => {}
         }
         if self.fault.is_none() && self.status().0.active() {
-            self.entries[self.current]
+            self.entry
+                .as_mut()
+                .unwrap()
                 .source
                 .prepare(sample, count, period);
         }
     }
 
     /**
-     * Defer selection until after the next action opportunity. Keep all
-     * completed entries and their buffers alive until worker teardown.
+     * Defer selection until after the next action opportunity. Retire the
+     * completed entry only after one confirming exchange.
      */
     fn settle(&mut self, sample: &Sample, count: usize, seconds: f64) {
         if self.boundary.is_some() || !self.status().0.active() {
             return;
         }
-        let source = &mut self.entries[self.current].source;
+        let source = &mut self.entry.as_mut().unwrap().source;
         source.settle(sample, count, seconds, &mut self.publisher);
-        if source.status() == (Execution::Completed, None) && self.current + 1 < self.entries.len()
-        {
+        if matches!(source.status().0, Execution::Stopped | Execution::Faulted) {
+            self.pipeline.cancel();
+        }
+        if source.status() == (Execution::Completed, None) {
             self.boundary = Some(Boundary::Confirm);
         }
     }

@@ -6,7 +6,7 @@ use crate::{
         Action, MotionExecution, Sample, operations::Operations, path_clock::Clock,
         reactive::observation,
     },
-    producer::Stream,
+    producer::Producer,
 };
 use boundless_sdk::{
     AxisKinematicLimit, AxisKinematicLimits, AxisSpace, LinearPath, MotionOperation, OperationKind,
@@ -27,7 +27,7 @@ const HORIZON: usize = 10_000;
  * Slots are planned, reactive, traversal, handoff and standalone planned.
  */
 pub fn trial(
-    runtime: &boundless_runtime::Runtime,
+    runtime: std::sync::Arc<boundless_runtime::Runtime>,
     mut exchange: impl FnMut(usize, &mut dyn FnMut()),
 ) {
     let axes = ["X", "Y"].map(|id| Axis {
@@ -85,17 +85,30 @@ pub fn trial(
     for feedback in &mut sample.feedback[..2] {
         feedback.state = DriveState::Enabled;
     }
-    let (publisher, _reader) = observation::prepare(1);
+    // The virtual worker runs faster than wall time. Both short paths fit
+    // their point buffers and all four entries fit the admission queue.
+    // Wait for the planner to release the iterator after its final run so
+    // the second boundary exchange measures activation, never starvation.
+    let (lifetime, released) = crossbeam_channel::bounded::<()>(0);
+    let operations = operations.into_iter().inspect(move |_| {
+        let _keep_alive = &lifetime;
+    });
+    let (publisher, _reader) = observation::mixed(1);
     let mut source = Operations::prepare(
-        operations,
-        |owned| owned.indices().eq([0, 1]),
+        boundless_sdk::OperationStream::new(operations, 1),
+        Box::new(|owned| owned.indices().eq([0, 1])),
         &axes,
         LIMITS,
         &sample,
         publisher,
-        Some(runtime),
+        Some(runtime.clone()),
+        4,
     )
     .unwrap();
+    assert_eq!(
+        released.recv_timeout(Duration::from_secs(5)),
+        Err(crossbeam_channel::RecvTimeoutError::Disconnected)
+    );
     source.apply(Action::Start(()), &sample);
     let mut measured = [false; 5];
     let mut boundary_prepares = 0;
@@ -153,6 +166,7 @@ pub fn trial(
     assert!(completed);
     assert!(planned_tick > 0 && measured[..4].iter().all(|v| *v));
 
+    drop(source);
     let mut origin = Sample {
         inputs: crate::external_control_workload::image(),
         ..Default::default()
@@ -160,15 +174,21 @@ pub fn trial(
     for feedback in &mut origin.feedback[..2] {
         feedback.state = DriveState::Enabled;
     }
-    let mut endpoint = origin.snapshot();
-    let stream = Stream::planned(
-        "G90 G01 X0.2 F60".into(),
-        &axes,
+    let program = crate::Prepared::compile(runtime, "G90 G01 X0.2 F60".into()).unwrap();
+    let (producer, stream) = Producer::start(
+        &program,
+        vec![0.; 2],
         LIMITS,
-        &mut endpoint,
-        runtime,
+        AxisOwnership::all(2).unwrap(),
     )
     .unwrap();
+    // Match the mixed clock's prefilled first tick without consuming EOF.
+    {
+        let mut ready = crossbeam_channel::Select::new();
+        ready.recv(&stream.terminal);
+        ready.ready_timeout(Duration::from_secs(5)).unwrap();
+    }
+    producer.cancel_and_join().unwrap();
     let mut clock = Clock::new(AxisOwnership::all(2).unwrap());
     clock.start_prepared(stream, &origin);
     for tick in 1..=planned_tick {

@@ -33,12 +33,14 @@ pub enum MotionConfig<'a> {
         /// Setup-only approval for direct motion on the union of commanded slots.
         compatible: Box<dyn FnOnce(AxisOwnership) -> bool + 'a>,
     },
-    /// Run one finite program. See [`Self::operations`].
+    /// Stream a single-use mixed program.
     Operations {
-        /// Ordered operations prepared before starting the worker.
-        operations: Vec<boundless_sdk::MotionOperation>,
-        /// Setup-only approval for each source in order.
-        compatible: Box<dyn FnMut(AxisOwnership) -> bool + 'a>,
+        /// Ordered declarations consumed by the producer.
+        operations: boundless_sdk::OperationStream,
+        /// Approval on the producer before admission.
+        compatible: Box<dyn FnMut(AxisOwnership) -> bool + Send>,
+        /// Number of pending execution entries.
+        capacity: usize,
     },
     /// Plan and control velocity concurrently. See [`Self::composite`].
     Composite {
@@ -62,25 +64,65 @@ impl Default for MotionConfig<'_> {
 
 impl<'a> MotionConfig<'a> {
     /**
-     * Prepare a nonempty single-use program. Certify the machine mapping and
-     * independence from held slots for each successive operation. Planned
-     * programs reserve every axis. Successive operations may reuse any slot.
-     * Each transition requires identical stationary commands and settled feedback.
-     * Each planned source must move and fit within 262,144 samples. Setup
-     * keeps all streams and trackers until teardown. There is no modal state
-     * transfer between source programs. Reactive and traversal operations
-     * read their own normalized HAL channel only while active.
-     * Call [`Controller::start`] or [`Controller::play`] after building.
-     * Read [`Controller::operation_status`] to observe progress.
+     * Submit owned declarations to the streaming producer. Use [Self::stream]
+     * to avoid storing all declarations. Adjacent planned chunks share lookahead.
      */
     pub fn operations(
         operations: Vec<boundless_sdk::MotionOperation>,
-        compatible: impl FnMut(AxisOwnership) -> bool + 'a,
+        compatible: impl FnMut(AxisOwnership) -> bool + Send + 'static,
+    ) -> Self {
+        let size = operations
+            .iter()
+            .filter_map(|op| match op {
+                boundless_sdk::MotionOperation::Traversal { sequence, .. } => {
+                    Some(sequence.items.len())
+                }
+                _ => None,
+            })
+            .max()
+            .unwrap_or_default();
+        Self::stream(
+            boundless_sdk::OperationStream::new(operations.into_iter(), size),
+            compatible,
+        )
+    }
+
+    /**
+     * Prepare the first entry at startup and validate successors on the
+     * producer. A rejected successor faults at the corresponding handoff.
+     * Supply a dialect whenever a planned chunk can occur.
+     *
+     * ```
+     * use boundless_cnc::MotionConfig;
+     * use boundless_sdk::{MotionOperation, OperationStream};
+     *
+     * let chunks = ["G90 G01 X1 F60", "G91 G01 X1"].into_iter()
+     *     .map(|line| MotionOperation::Planned(line.into()));
+     * // Independent Cartesian axes, no traversals.
+     * let motion = MotionConfig::stream(OperationStream::new(chunks, 0), |_| true)
+     *     .queue_capacity(1);
+     * ```
+     */
+    pub fn stream(
+        operations: boundless_sdk::OperationStream,
+        compatible: impl FnMut(AxisOwnership) -> bool + Send + 'static,
     ) -> Self {
         Self::Operations {
             operations,
             compatible: Box::new(compatible),
+            capacity: 4,
         }
+    }
+
+    /**
+     * Configure 1 to 256 queued mixed entries. Other modes have no mixed queue.
+     */
+    #[must_use]
+    pub fn queue_capacity(mut self, entries: usize) -> Self {
+        if let Self::Operations { capacity, .. } = &mut self {
+            *capacity = entries;
+        }
+        self
     }
 
     /**

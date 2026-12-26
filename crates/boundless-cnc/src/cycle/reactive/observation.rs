@@ -5,7 +5,6 @@ use crossbeam_channel::{Receiver, Sender, bounded};
 use std::sync::{Arc, Mutex};
 
 use crate::{Execution, OperationStatus};
-use boundless_sdk::MotionOperation;
 
 pub(crate) type Snapshot = Arc<Mutex<Published>>;
 
@@ -81,30 +80,14 @@ pub(crate) fn prepare(count: usize) -> (Publisher, Reader) {
 /**
  * Only the latest traversal is observable, so the largest item count suffices.
  */
-pub(crate) fn mixed(operations: &[MotionOperation]) -> Result<(Publisher, Reader), crate::Error> {
-    let first = operations.first().ok_or(crate::Error::Configuration)?;
-    let size = operations
-        .iter()
-        .filter_map(|op| match op {
-            MotionOperation::Traversal { sequence, .. } => Some(sequence.items.len()),
-            _ => None,
-        })
-        .max()
-        .unwrap_or_default();
+pub(crate) fn mixed(size: usize) -> (Publisher, Reader) {
     let (publisher, reader) = prepare(size);
-    {
-        let mut state = reader.snapshot.lock().unwrap_or_else(|e| e.into_inner());
-        state.traversal = None;
-        state.operation = Some(OperationStatus {
-            index: 0,
-            total: operations.len(),
-            kind: first.kind(),
-            state: Execution::Empty,
-            overall: Execution::Empty,
-            fault: None,
-        });
-    }
-    Ok((publisher, reader))
+    reader
+        .snapshot
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .traversal = None;
+    (publisher, reader)
 }
 
 impl Publisher {

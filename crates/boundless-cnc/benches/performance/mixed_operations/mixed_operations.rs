@@ -28,7 +28,7 @@ use boundless_standard::dialects::standard;
  */
 fn trial(exchange: impl FnMut(usize, &mut dyn FnMut())) {
     let runtime = Runtime::new(&["X".into(), "Y".into()], standard).unwrap();
-    mixed_operations_workload::trial(&runtime, exchange);
+    mixed_operations_workload::trial(std::sync::Arc::new(runtime), exchange);
 }
 
 #[global_allocator]
@@ -208,7 +208,13 @@ fn main() {
     if std::env::args().any(|arg| arg == "--request") {
         run_main(Benchmark);
     } else {
-        trial(|_, step| step());
+        trial(|slot, step| {
+            assert_eq!(
+                measure_operation(step).1,
+                AllocationCounters::default(),
+                "slot {slot}"
+            );
+        });
         println!("Mixed operations smoke passed.");
     }
 }

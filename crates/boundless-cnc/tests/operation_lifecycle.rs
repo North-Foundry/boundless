@@ -230,7 +230,7 @@ fn operations() -> Vec<MotionOperation> {
 fn build(
     operations: Vec<MotionOperation>,
     observations: &Arc<Observations>,
-    compatible: impl FnMut(AxisOwnership) -> bool,
+    compatible: impl FnMut(AxisOwnership) -> bool + Send + 'static,
 ) -> Result<Controller, Error> {
     let planned = operations
         .iter()
@@ -415,11 +415,6 @@ fn invalid_sequences_and_entries_are_rejected() {
         vec![],
         vec![MotionOperation::Planned("G01 X1".into())],
         vec![reactive(1., 2.)],
-        vec![
-            MotionOperation::Planned("G90 G01 X2 F120".into()),
-            reactive(3., 4.),
-        ],
-        vec![reactive(0., 2.), traversal(3., 4.)],
         vec![MotionOperation::Traversal {
             sequence: TraversalSequence::default(),
             limits,
@@ -447,24 +442,68 @@ fn invalid_sequences_and_entries_are_rejected() {
 }
 
 /**
- * Require approval for every operation and reject competing command authority.
+ * A rejected successor must fault only after the admitted prefix settles.
+ */
+#[test]
+fn rejects_discontinuous_successors_at_handoff() {
+    for ops in [
+        vec![
+            MotionOperation::Planned("G90 G01 X2 F120".into()),
+            reactive(3., 4.),
+        ],
+        vec![reactive(0., 2.), traversal(3., 4.)],
+    ] {
+        let observations = Arc::new(Observations::default());
+        let cnc = build(ops, &observations, |_| true).unwrap();
+        cnc.start().unwrap();
+        wait_until(
+            || {
+                cnc.operation_status()
+                    .is_some_and(|s| s.overall == Execution::Faulted)
+            },
+            "missing admission fault",
+        );
+        assert_eq!(
+            cnc.try_shutdown(),
+            Err(ShutdownError::Motion("INVALID_OPERATION"))
+        );
+        assert_eq!(
+            f64::from_bits(observations.position.load(Ordering::Acquire)),
+            2.
+        );
+    }
+}
+
+/**
+ * Require approval before each activation and reject competing authority.
  */
 #[test]
 fn incompatible_ownership_and_competing_authority_are_rejected() {
     let observations = Arc::new(Observations::default());
-    let mut approvals = 0;
-    let result = build(
+    let approvals = Arc::new(AtomicUsize::new(0));
+    let calls = approvals.clone();
+    let cnc = build(
         vec![reactive(0., 1.), traversal(1., 2.)],
         &observations,
-        |slots| {
+        move |slots| {
             assert!(slots.indices().eq([0]));
-            approvals += 1;
-            approvals != 2
+            calls.fetch_add(1, Ordering::Relaxed) == 0
         },
+    )
+    .unwrap();
+    cnc.start().unwrap();
+    wait_until(
+        || {
+            cnc.operation_status()
+                .is_some_and(|s| s.overall == Execution::Faulted)
+        },
+        "missing ownership fault",
     );
-    assert!(matches!(result, Err(Error::Configuration)));
-    assert_eq!(approvals, 2);
-    assert_eq!(observations.exchanges.load(Ordering::Acquire), 0);
+    assert_eq!(
+        cnc.try_shutdown(),
+        Err(ShutdownError::Motion("AXIS_OWNERSHIP"))
+    );
+    assert_eq!(approvals.load(Ordering::Relaxed), 2);
     assert_eq!(observations.shutdowns.load(Ordering::Acquire), 1);
 
     let observations = Arc::new(Observations::default());
@@ -540,4 +579,19 @@ fn planned_operation_ignores_invalid_process_input() {
         2.
     );
     cnc.try_shutdown().unwrap();
+}
+
+/** Reject invalid bounds before asking the source to produce any work. */
+#[test]
+fn invalid_stream_bounds_are_rejected_before_iteration() {
+    for (queue, items) in [(0, 1), (257, 1), (1, 65_537)] {
+        let ops = (0..1).map(|_| -> MotionOperation { panic!("premature iteration") });
+        let config =
+            MotionConfig::stream(boundless_sdk::OperationStream::new(ops, items), |_| true)
+                .queue_capacity(queue);
+        let result = Controller::builder(machine(), TestBus(Arc::default()), config)
+            .scheduler(Scheduler)
+            .build();
+        assert!(matches!(result, Err(Error::Configuration)));
+    }
 }

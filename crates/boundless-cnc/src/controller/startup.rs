@@ -10,7 +10,7 @@ use crate::{
     ramp::ramp_width,
 };
 use boundless_runtime::Runtime;
-use boundless_sdk::{MotionOperation, gcode::Address};
+use boundless_sdk::gcode::Address;
 use boundless_state::Registry;
 use crossbeam_channel::{Sender, bounded};
 use std::{
@@ -119,16 +119,20 @@ impl Controller {
             MotionConfig::Operations {
                 operations,
                 compatible,
+                capacity,
             } => {
-                let runtime = if operations
-                    .iter()
-                    .any(|operation| matches!(operation, MotionOperation::Planned(_)))
+                let runtime = dialect
+                    .map(|factory| configure_runtime(Some(factory), &configuration.axes, full))
+                    .transpose()?;
+                if !(1..=256).contains(&capacity)
+                    || operations.len() == 0
+                    || operations.traversal_capacity() > 65536
                 {
-                    Some(configure_runtime(dialect, &configuration.axes, full)?)
-                } else {
-                    None
-                };
-                let (publisher, reader) = cycle::reactive::observation::mixed(&operations)?;
+                    return Err(Error::Configuration);
+                }
+                let (publisher, reader) =
+                    cycle::reactive::observation::mixed(operations.traversal_capacity());
+                let snapshot = reader.snapshot.clone();
                 let axes = configuration.axes.clone();
                 Self::launch::<OBSERVE_TIMING, _>(
                     configuration,
@@ -137,14 +141,11 @@ impl Controller {
                     observe,
                     |sample| {
                         let execution = cycle::operations::Operations::prepare(
-                            operations,
-                            compatible,
-                            &axes,
-                            limits,
-                            sample,
-                            publisher,
-                            runtime.as_deref(),
+                            operations, compatible, &axes, limits, sample, publisher, runtime,
+                            capacity,
                         )?;
+                        snapshot.lock().map_err(|_| Error::Unavailable)?.operation =
+                            Some(execution.operation_status());
                         Ok((execution, None))
                     },
                     |tx| Actions::Traversals { tx, reader },

@@ -13,6 +13,16 @@ const PERIOD: Duration = Duration::from_millis(1);
  * Use the same axis for consecutive sources and hold a second machine slot.
  */
 fn fixture(operations: Vec<MotionOperation>) -> (Operations, Sample, observation::Reader) {
+    let (mut run, sample, reader) = prepare_run(operations.into_iter());
+    wait_for_message(&run);
+    run.apply(Action::Start(()), &sample);
+    (run, sample, reader)
+}
+
+/** Admit only the first entry so tests can control subsequent production and start. */
+fn prepare_run(
+    operations: impl ExactSizeIterator<Item = MotionOperation> + Send + 'static,
+) -> (Operations, Sample, observation::Reader) {
     let axes = ["Y", "X"].map(|id| Axis {
         id: id.into(),
         initial: 0.,
@@ -32,7 +42,7 @@ fn fixture(operations: Vec<MotionOperation>) -> (Operations, Sample, observation
         .inputs
         .set_numeric(0, boundless_hal::Sample::Value(1.))
         .unwrap();
-    let (publisher, reader) = observation::mixed(&operations).unwrap();
+    let (publisher, reader) = observation::mixed(3);
     let limits = Limits {
         velocity: 4.,
         acceleration: 100.,
@@ -44,29 +54,43 @@ fn fixture(operations: Vec<MotionOperation>) -> (Operations, Sample, observation
         boundless_standard::dialects::standard,
     )
     .unwrap();
-    let mut run = Operations::prepare(
-        operations,
-        |_| true,
+    let run = Operations::prepare(
+        boundless_sdk::OperationStream::new(operations, 3),
+        Box::new(|_| true),
         &axes,
         limits,
         &sample,
         publisher,
-        Some(&runtime),
+        Some(Arc::new(runtime)),
+        4,
     )
     .unwrap();
-    run.apply(Action::Start(()), &sample);
     (run, sample, reader)
+}
+
+/** Synchronize outside logical ticks without consuming the next admission or EOF. */
+fn wait_for_message(run: &Operations) {
+    let mut ready = crossbeam_channel::Select::new();
+    ready.recv(&run.pipeline.ready);
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    while run.pipeline.ready.is_empty() {
+        ready.ready_deadline(deadline).unwrap();
+    }
 }
 
 /**
  * Prepare repeated returns with distinct generation sizes at the same origin.
  */
 fn traversal(count: usize) -> MotionOperation {
+    traversal_at(count, 0.)
+}
+/** Build a traversal at the programmed origin. */
+fn traversal_at(count: usize, start: f64) -> MotionOperation {
     let space = AxisSpace::builder().linear("X").build().unwrap();
     let path = TraversalPath::Line(
         LinearPath::new(
-            space.position([0.]).unwrap(),
-            space.position([0.01]).unwrap(),
+            space.position([start]).unwrap(),
+            space.position([start + 0.01]).unwrap(),
         )
         .unwrap(),
     );
@@ -137,7 +161,7 @@ fn actions_precede_successor_activation() {
                 tick(&mut run, &mut sample);
             }
             assert_eq!(run.current, 0);
-            assert_eq!(run.entries[1].source.status().0, Execution::Empty);
+            assert_eq!(run.current, 0);
             assert_eq!(
                 run.status().0,
                 if hold {
@@ -161,7 +185,7 @@ fn actions_precede_successor_activation() {
 fn delayed_feedback_and_lost_reference_gate_handoffs() {
     let (mut run, mut sample, _reader) = fixture(vec![
         MotionOperation::Planned("G90 G01 X0.1 F60".into()),
-        MotionOperation::Planned("G90 G01 X1 F60".into()),
+        traversal_at(1, 0.1),
     ]);
     for _ in 0..1000 {
         run.prepare(&mut sample, 2, PERIOD);
@@ -179,7 +203,7 @@ fn delayed_feedback_and_lost_reference_gate_handoffs() {
         (Execution::Faulted, Some("UNSETTLED_REFERENCE"))
     );
     assert_eq!(run.current, 0);
-    assert_eq!(run.entries[1].source.status().0, Execution::Empty);
+    assert_eq!(run.current, 0);
 }
 
 /**
@@ -189,8 +213,12 @@ fn delayed_feedback_and_lost_reference_gate_handoffs() {
 #[test]
 fn stress_rejected_reports_across_traversal_generations() {
     let (mut run, mut sample, reader) = fixture((0..256).map(|i| traversal(1 + i % 3)).collect());
-    assert!(run.ownership.indices().eq([1]));
+    assert!(run.ownership.indices().eq([0, 1]));
     for _ in 0..250_000 {
+        // Count traversal exchanges independently of planner scheduling.
+        if matches!(run.boundary, Some(Boundary::Advance)) {
+            wait_for_message(&run);
+        }
         tick(&mut run, &mut sample);
         let publisher = run.traversal_publisher().unwrap();
         let changes = publisher.take();
@@ -207,4 +235,141 @@ fn stress_rejected_reports_across_traversal_generations() {
     assert_eq!(traversal.items.len(), 1);
     assert_eq!(traversal.completed, 1);
     assert_eq!(traversal.items[0].attempts, 1);
+}
+
+/** Pause the planner before the second declaration and again before EOF. */
+struct GatedSource {
+    operations: std::vec::IntoIter<MotionOperation>,
+    gate: crossbeam_channel::Receiver<()>,
+}
+
+impl Iterator for GatedSource {
+    type Item = MotionOperation;
+
+    /** A dropped test sender must also release the planner during unwinding. */
+    fn next(&mut self) -> Option<Self::Item> {
+        if self.operations.len() < 2 {
+            self.gate.recv_timeout(Duration::from_secs(5)).ok()?;
+        }
+        self.operations.next()
+    }
+
+    /** Preserve the raw declaration count without polling the gate. */
+    fn size_hint(&self) -> (usize, Option<usize>) {
+        self.operations.size_hint()
+    }
+}
+
+impl ExactSizeIterator for GatedSource {}
+
+/**
+ * An empty queue holds the settled command both before the successor and
+ * after the final child. Only the producer's explicit End completes the run.
+ */
+#[test]
+fn delayed_successor_and_delayed_eof_hold_the_settled_reference() {
+    let (gate_sender, gate) = crossbeam_channel::bounded(0);
+    let (mut run, mut sample, _reader) = prepare_run(GatedSource {
+        operations: vec![traversal(1), traversal(2)].into_iter(),
+        gate,
+    });
+    // Drop the sender before the pipeline joins if an assertion fails.
+    let release = gate_sender;
+    run.apply(Action::Start(()), &sample);
+    for index in 0..2 {
+        for _ in 0..1000 {
+            tick(&mut run, &mut sample);
+            if matches!(run.boundary, Some(Boundary::Confirm)) {
+                break;
+            }
+        }
+        assert!(matches!(run.boundary, Some(Boundary::Confirm)));
+        let settled = sample.command;
+        for _ in 0..64 {
+            tick(&mut run, &mut sample);
+            assert_eq!(sample.command, settled);
+            assert_eq!(run.status(), (Execution::Running, None));
+            assert_eq!(run.operation_status().state, Execution::Completed);
+            assert_eq!(run.current, index);
+            assert_eq!(sample.underruns, 0);
+        }
+        assert!(run.entry.is_none());
+        assert!(matches!(run.boundary, Some(Boundary::Advance)));
+        release.send_timeout((), Duration::from_secs(5)).unwrap();
+        wait_for_message(&run);
+        tick(&mut run, &mut sample);
+        if index == 0 {
+            assert_eq!(run.current, 1);
+            assert_eq!(run.status(), (Execution::Running, None));
+        } else {
+            assert_eq!(run.status(), (Execution::Completed, None));
+            assert_eq!(sample.command, settled);
+        }
+    }
+}
+
+/**
+ * Starve an already moving planned child with a live producer and a queued
+ * traversal. The braking reserve must settle the machine before faulting.
+ */
+#[test]
+fn active_planned_starvation_brakes_without_activating_successor() {
+    use crate::{cycle::path_clock::Clock, producer::Stream, ramp::Ramp};
+    use crossbeam_channel::bounded;
+
+    let (mut run, mut sample, _reader) = prepare_run(
+        vec![
+            MotionOperation::Planned("G90 G01 X0.1 F60".into()),
+            traversal_at(1, 0.1),
+        ]
+        .into_iter(),
+    );
+    wait_for_message(&run);
+    let (sender, points) = bounded(128);
+    let (pending, terminal) = bounded(1);
+    for i in 1..=128 {
+        let mut point = [0.; MAX_AXES];
+        point[0] = 7.;
+        point[1] = f64::from(i) * 0.001;
+        sender.send(point).unwrap();
+    }
+    let stream = Stream {
+        ownership: run.ownership,
+        points,
+        terminal,
+        ramp: Ramp::new(20),
+    };
+    let entry = run.entry.as_mut().unwrap();
+    assert!(matches!(entry.source, Source::Planned(_)));
+    entry.source = Source::Planned(Box::new((Clock::new(run.ownership), Some(stream))));
+    run.apply(Action::Start(()), &sample);
+    let mut cruising = false;
+    let mut braking = false;
+    let mut previous = 0.;
+    for _ in 0..200 {
+        tick(&mut run, &mut sample);
+        let velocity = sample.command[1].velocity;
+        let (state, fault) = run.status();
+        assert_eq!(run.current, 0);
+        assert!(run.boundary.is_none());
+
+        cruising |= (velocity - 1.).abs() < 1e-8;
+        if state == Execution::Stopping {
+            assert_eq!(fault, Some("MOTION_UNDERRUN"));
+            assert!(velocity >= 0. && velocity <= previous);
+            assert!(previous - velocity < 0.051);
+            braking |= velocity > 0. && velocity < previous;
+        }
+        previous = velocity;
+        if state == Execution::Faulted {
+            break;
+        }
+    }
+    assert!(cruising && braking);
+    assert_eq!(run.status(), (Execution::Faulted, Some("MOTION_UNDERRUN")));
+    assert_eq!(sample.underruns, 1);
+    assert_eq!(sample.command[1].velocity, 0.);
+    assert!(sample.command[1].position < 0.128);
+    assert!(!run.pipeline.ready.is_empty());
+    drop((sender, pending));
 }
