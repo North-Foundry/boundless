@@ -101,7 +101,8 @@ pub fn run_controlled(
     emit: impl FnMut(&[f64]) -> bool,
 ) -> Result<(), RuntimeError> {
     let environment = program.environment.clone();
-    let mut single = Some(program);
+    // Keep the admitted program alive through the final planner drain.
+    let mut single = Some(program.clone());
     produce(
         &environment,
         None,
