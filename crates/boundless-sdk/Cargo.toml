@@ -14,3 +14,4 @@ boundless-hal.workspace = true
 boundless-state.workspace = true
 thiserror.workspace = true
 boundless-gcode.workspace = true
+serde.workspace = true

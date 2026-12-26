@@ -139,3 +139,12 @@ pub mod state;
 pub mod motion_context;
 /// Generic instruction, parameter and dialect contracts.
 pub use boundless_gcode as gcode;
+
+/// Ordered asynchronous instructions and their restricted execution capabilities.
+pub mod executable;
+pub use executable::{
+    CompletionKey, Executable, ExecutableInstruction,
+    ExecutionContext as InstructionExecutionContext, ExecutionError as InstructionExecutionError,
+    ExecutionHost, InstructionCompletion, InstructionLifecycle, InstructionTransaction,
+    PlanningPolicy,
+};

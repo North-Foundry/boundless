@@ -173,6 +173,7 @@ dependencies = [
  "boundless-math",
  "boundless-state",
  "boundless-vm",
+ "serde",
  "thiserror",
 ]
 

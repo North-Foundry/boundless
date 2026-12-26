@@ -13,6 +13,14 @@ pub trait Instruction<C>: Send + Sync {
      */
     fn definition(&self) -> &InstructionDefinition;
 
+    /**
+     * Mark a handler that must defer exactly one task to the execution host.
+     * The runtime records this capability when linking the dialect.
+     */
+    fn executable(&self) -> bool {
+        false
+    }
+
     /// Contribute state declarations and requirements without receiving authority.
     fn declare_states(&self, _component: &mut boundless_state::Component) {}
 
