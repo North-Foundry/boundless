@@ -2,6 +2,7 @@
 #![forbid(unsafe_code)]
 
 mod bus;
+pub mod edm;
 pub mod trace;
 
 pub use bus::VirtualBus;
