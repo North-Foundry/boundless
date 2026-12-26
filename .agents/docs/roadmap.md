@@ -104,6 +104,8 @@ Deferred temporal work includes acceleration-state look-ahead, concurrent public
 
 The HAL exchanges typed process images with axis commands and feedback.
 The simulation crate supplies virtual drives and devices to the production CNC.
-Next: resolve symbolic state paths to channels at startup, validate permissions
-and single input writers, and publish observations outside the worker. Future
-EtherCAT and CODESYS adapters use the same generic image contract.
+Symbolic mapping now resolves state paths and channel ownership at startup,
+validates permissions and publishes observations outside the worker. The EDM
+signal simulator supports manual controls and logical scenarios. See
+[process mapping](process-mapping.md) and [simulation](simulation.md).
+EtherCAT and CODESYS adapters remain future work.

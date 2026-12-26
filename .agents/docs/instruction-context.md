@@ -49,8 +49,8 @@ supported by preparation handlers.
 
 `Runtime::external()` observes declared programmed values. Look-ahead can
 lead physical motion. Do not infer machine position, safety permission or
-output application from that view. No cyclic mapping, automatic physical
-lifecycle transitions or execution-synchronized reads are implemented.
+output application from that view. The separate process mapping publishes selected runtime values and samples
+outputs asynchronously; it does not synchronize programmed state to motion.
 The future mixed execution boundary must acquire fresh physical values at
 execution and apply ordered effects there. See [conical orbit](conical-orbit.md).
 
@@ -116,7 +116,7 @@ execution boundary; it does not directly operate a discharge generator.
 
 See [platform](platform.md) for current HAL inputs and cyclic execution, and
 [strategy interfaces](strategy-interfaces.md) for public traversal configuration
-and observation. Programmed state is linked and authorized per instruction. Ordered physical
-I/O and symbolic process channel mappings remain future work.
+and observation. Programmed state is linked and authorized per instruction. Ordered instruction I/O remains future work.
+Symbolic channel mapping is available independently.
 
-See [future process mapping](simulation.md#future-process-mapping) for channel resolution and ownership.
+See [process mapping](process-mapping.md) for channel resolution and ownership.

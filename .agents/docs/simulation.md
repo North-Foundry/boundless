@@ -4,7 +4,8 @@ The production runtime and CNC execute programs through the HAL. `boundless-sim`
 provides ideal drives and virtual process devices; it has no separate planner,
 interpreter or offline controller.
 
-Construct `VirtualBus::default().with_layout(layout).with_device(callback)`.
+Construct `VirtualBus::default().with_channels(layout).with_device(callback)`.
+Use `with_layout` for raw dimensions without symbolic channels.
 The callback receives the current outputs and writes typed input samples.
 Use `with_observer` to record successful exchanges and `with_fault` to inject
 a drive fault. Callbacks run on the bus owner and must be bounded, nonblocking
@@ -47,8 +48,8 @@ operations are O(1). Trace storage scales with capacity times axis count.
 The CNC hands the same input image to both composite sources without
 copying its buffers into actor reports.
 
-Pause, resume and stop preserve configured output references. This step
-does not change outputs dynamically. Programmed variables can lead motion.
+Pause, resume and stop preserve application requests. Mapped outputs can
+change as the actor acquires new snapshots. Programmed variables can lead motion.
 Execution state, the reference seen by the device at exchange N and the
 returned sensor measurements are distinct. A failed transfer cannot
 confirm hardware application or deactivation. The owner calls shutdown
@@ -57,20 +58,34 @@ on failure and normal teardown. No extra polling thread is involved.
 ## Migration
 
 Replace the former cycle methods with `Bus::exchange`. Import VirtualBus
-from boundless-sim. The offline builder, separate virtual clock, executor
+from boundless-sim. Replace raw indices with layout handles for symbolic mappings;
+see [process mapping](process-mapping.md). The offline builder, separate virtual clock, executor
 driver and paired metadata exporter have been removed. Use the
 [CLI](cli.md) for programs, [exchange traces](trace-format.md) for
 observation and boundless-standard examples for mathematical sampling.
 
-## Future process mapping
+## EDM signal simulator
 
-The intended mapping is state path → process mapping → resolved typed channel
-→ HAL process image → hardware adapter. Examples include `/edm/enabled`,
-`/edm/demand`, `/edm/process_ready`, `/edm/active_vector` and
-`/cnc/execution`. Resolve and validate types, permissions and one effective
-writer per cyclic input at startup; allow multiple readers. Publish observations
-outside the worker. EtherCAT and CODESYS adapters own their hardware addresses.
-The future EDM device can provide manual demand in [-1, 1], deterministic
-scenarios, consents, missing or stale inputs and responses to CNC state.
-The future `boundless_sim::edm` module will use public APIs and model
-signal scenarios only. No erosion physics is planned for that device.
+The [EDM example](../../crates/boundless-sim/examples/edm.rs) configures manual
+and automatic devices. Run `cargo run -p boundless-sim --example edm --offline`.
+Build a layout, pass its typed CNC inputs to `demand_output` and
+`ready_output`, then call `edm.attach(VirtualBus::default().with_channels(layout))`.
+The device checks ownership against that bus before registering its callback.
+
+The device produces demand and consent toward the CNC. Optional
+`enabled_input`, `vector_input` and `execution_input` observe CNC outputs.
+Obtain a control handle before moving the device. `set_demand` accepts finite
+values in [-1, 1]: negative retracts, zero requests a controlled stop, and
+positive advances. `set_ready` sets consent. Defaults are zero and false;
+`initial` changes them. A constant manual value is fresh on each exchange.
+`inject_demand` can explicitly produce missing, stale, invalid or arbitrary
+samples for fault exercises. The simulator does not infer demand from axes.
+
+A scenario is a prepared sequence of `EdmScenarioStep` values with positive
+cycle counts, demand samples and consent. The last step is held indefinitely.
+Scenario signals take precedence over manual controls. The device advances
+by exchanges without allocating for transitions or spawning a thread. It
+models signals only; it has no erosion physics or gap regulator. Consent
+does not implicitly gate generic CNC motion.
+
+See [process mapping](process-mapping.md) for state binding and publication.

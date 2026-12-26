@@ -264,15 +264,6 @@ to programmed state. The [conical orbit design](conical-orbit.md) preserves
 the decisions for M2000, M2001, G2001 and both G01 implementations.
 
 Registry operations use locks and serialize values. Resolve paths and
-permissions outside the cyclic worker. A future cyclic mapping needs its own
-preallocated, indexed contract and ownership rules; ordinary state handles do
-not provide that contract.
-
-## Future HAL process mapping
-
-The state schema does not yet bind symbolic paths to cyclic channels. A future
-startup mapping will validate types and permissions and resolve each path to
-a typed index in the HAL process image. Multiple readers may observe a channel;
-each cyclic input has one effective writer. The worker uses indices only.
-Publish filtered state observations outside the worker. See
-[simulation](simulation.md#future-process-mapping) for example paths.
+permissions outside the cyclic worker. The [process mapping](process-mapping.md)
+guide describes the preallocated exchange boundary and input ownership.
+Ordinary state handles remain outside the worker.

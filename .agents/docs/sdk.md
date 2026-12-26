@@ -36,6 +36,12 @@ runtime's `InstructionContext` when they need transaction-scoped state.
 See [dialects](dialects.md) for a runnable proprietary example. Application
 code selects a factory explicitly. Official factories live in standard.
 
+## Process mapping
+
+Use `boundless_sdk::process::ProcessMapping` to associate linked state paths
+with typed HAL channels. The CNC resolves permissions at startup. See
+[process mapping](process-mapping.md) and the [runnable example](../../crates/boundless-cnc/examples/process_mapping.rs).
+
 ## Typed state extensions
 
 Use [`boundless_sdk::state`](../../crates/boundless-sdk/src/state.rs) explicitly

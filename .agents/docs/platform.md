@@ -245,7 +245,7 @@ Exchange N acquires the current feedback and inputs. Preparation uses those
 samples for the commands sent at N+1. A failed exchange terminates execution
 and preserves the last valid feedback. Virtual devices must preserve image
 shape and exchange identity. See [simulation](simulation.md) for callbacks
-and [future symbolic mapping](simulation.md#future-process-mapping).
+and [symbolic mapping](process-mapping.md).
 
 ## Cyclic reactive control
 

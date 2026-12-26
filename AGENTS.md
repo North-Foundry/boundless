@@ -20,6 +20,7 @@ This is the single project instruction entry point. Read the applicable document
 - [prepared-execution.md](.agents/docs/prepared-execution.md) — prepared workspace, capacities, borrowed observations, event continuation, and verified allocation boundaries.
 - [strategy-interfaces.md](.agents/docs/strategy-interfaces.md) — SDK traversal contracts, public CNC activation and observations.
 - [mixed-operations.md](.agents/docs/mixed-operations.md) — finite CNC programs, settled transitions and observation.
+- [process-mapping.md](.agents/docs/process-mapping.md) — symbolic HAL mapping, permissions, publication timing and lifecycle projection.
 - [state-schema.md](.agents/docs/state-schema.md) — typed state declarations, dependency linking, grants, write phases and filtered observation.
 - [instruction-context.md](.agents/docs/instruction-context.md) — programmed state, handler authority, admission, retries and future process I/O.
 - [dialects.md](.agents/docs/dialects.md) — G-code extension contracts, dialect composition and runtime selection.

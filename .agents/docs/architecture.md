@@ -249,3 +249,9 @@ callers observe its disconnection alongside their own reply. If the actor
 exits with a request still queued, its reply sender may remain alive in
 the bounded queue. Callers return an already sent result or `Unavailable`.
 This signal stays outside the cyclic worker.
+
+## Symbolic process mapping
+
+The SDK collects associations, CNC resolves and publishes them, and HAL owns
+typed channel layouts. State owns permissions and transactions; simulation
+provides signal devices. See [process mapping](process-mapping.md).
