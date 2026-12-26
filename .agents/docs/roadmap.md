@@ -1,12 +1,12 @@
 # Roadmap
 
-The motion kernel includes dynamic-dimensional mathematics, configurable axes and partial targets, linear and external geometric paths, explicit-duration and feed programming, extensible temporal motion profiles, per-axis kinematic limits, normalized constraint projection, constrained linear planning, bidirectional path and trajectory cursors, synchronous FIFO execution of native and external motion primitives, ordered motion validation, structured diagnostics, deterministic simulation, and version-two CSV/JSON traces with commanded velocities. The SDK exposes the public extension API without depending on standard implementations or simulation. The CLI supports both timing modes for linear axes.
+The motion kernel includes dynamic-dimensional mathematics, configurable axes and partial targets, linear and external geometric paths, explicit-duration and feed programming, extensible temporal motion profiles, per-axis kinematic limits, normalized constraint projection, constrained linear planning, bidirectional path and trajectory cursors, synchronous FIFO execution of native and external motion primitives, ordered motion validation, structured diagnostics, bidirectional HAL exchanges and bounded CSV exchange traces. The SDK exposes the public extension API without depending on standard implementations or simulation. The CLI executes G-code programs on the virtual bus.
 
-Completed temporal work includes the object-safe `MotionProfile` and `ProfileSample` contracts, profile sample validation and structured profile errors, composition of paths with arbitrary profiles in `TimedMovement`, affine physical per-axis velocity diagnostics, `AxisKinematicLimit` and `AxisKinematicLimits`, `ProgressConstraints`, `project_linear_constraints`, `MotionPlanner::plan_linear_constrained`, the `MotionProfileGenerator` and `MotionLaw` extension contracts, connected feed-programmed sequence planning with exact-stop and forward/backward look-ahead, `MotionPlan` cumulative timing, the standard constant-velocity and trapezoidal/triangular profiles, the trapezoidal generator, and constrained standard linear movement. Simulation records time-dependent interior commanded velocities without assuming uniform progression.
+Completed temporal work includes the object-safe `MotionProfile` and `ProfileSample` contracts, profile sample validation and structured profile errors, composition of paths with arbitrary profiles in `TimedMovement`, affine physical per-axis velocity diagnostics, `AxisKinematicLimit` and `AxisKinematicLimits`, `ProgressConstraints`, `project_linear_constraints`, `MotionPlanner::plan_linear_constrained`, the `MotionProfileGenerator` and `MotionLaw` extension contracts, connected feed-programmed sequence planning with exact-stop and forward/backward look-ahead, `MotionPlan` cumulative timing, the standard constant-velocity and trapezoidal/triangular profiles, the trapezoidal generator, and constrained standard linear movement. Exchange traces record the commanded and observed velocities supplied by the bus.
 
 Numerical stabilization completed explicit triangular and trapezoidal construction, stable triangular peak calculation, conservative temporal dilation of nanosecond-quantized durations, coherent single-evaluation `TimedMovement::sample_at` observations, robust affine velocity diagnostics, strengthened profile and generator contracts, and deterministic generated profile coverage including phase-boundary and finite-difference checks.
 
-The next trace increment is an independent reader and validator for version-two traces. It can verify column order, units, timing, boundary semantics, and numerical round trips without changing the engine.
+A possible future increment is an independent reader and validator for exchange traces. It can verify column order, units, timing, boundary semantics, and numerical round trips without changing the engine.
 
 Completed benchmarking infrastructure includes the standalone
 `boundless-benchmark` crate with crate-owned `.blb` benchmarks and per-benchmark
@@ -72,16 +72,12 @@ program-local dispatch tables, and execute through the SDK without predefined
 or CNC concepts. Direct `Host` implementations and host backpressure remain
 supported. Binary encoding and source-language compilation remain deferred.
 
-The next execution increment is a hardware-independent cyclic runtime and
-Hardware Abstraction Layer exercised through a virtual backend. It should own
-physical scheduling policy and setpoint delivery without changing the
-planning, preparation or logical-time contracts. EtherCAT, CiA 402, drive
-feedback, homing, and PREEMPT_RT integration remain later increments.
+The CNC now owns cyclic execution and scheduling through the HAL. VirtualBus exercises the bidirectional process image. EtherCAT, CiA 402, homing and PREEMPT_RT integration remain later increments.
 
 [Contour control](path-planning.md) now supports per-block permissions, exact
 stops, symmetric tolerance bounds on Cartesian circular fillets, derivative-based
 projection, protected execution groups and source mapping. External strategies
-and arc-length curves use SDK contracts. A textual dialect remains future work.
+and arc-length curves use SDK contracts. The runtime supports explicitly selected textual dialects.
 
 Motion consolidation also preserves authoritative local affine directions on
 trimmed arms when rounded endpoints lose that direction, applies conservative
@@ -103,3 +99,11 @@ conditional prefix proofs, adaptive publication, and prepared continuation
 replacement under one exclusive owner.
 
 Deferred temporal work includes acceleration-state look-ahead, concurrent publication, streamed blending, dynamic feed override, active-motion replanning, constrained fixed-duration planning, arbitrary-parameter curve projection, and independent runtime kinematic validation compatible with arbitrary custom primitives. Deferred mechanical work includes motion-executor integration, closed-chain execution and general hard-constraint solving, dedicated gantry/CoreXY/robot/hexapod models, and dynamic plugin loading. Deferred mathematical work includes a measured review of the default solver, broader column-scaling experiments, and larger-matrix performance work if industrial workloads require it. Curvature-continuous blending, explicit mixed-unit metric policies, PLC and process integration, hardware drivers, real-time execution and visualization remain out of scope. Dedicated performance hardware, persistent historical artifact services, and automated GitHub performance baselines remain future infrastructure work.
+
+## Bidirectional HAL and simulation
+
+The HAL exchanges typed process images with axis commands and feedback.
+The simulation crate supplies virtual drives and devices to the production CNC.
+Next: resolve symbolic state paths to channels at startup, validate permissions
+and single input writers, and publish observations outside the worker. Future
+EtherCAT and CODESYS adapters use the same generic image contract.

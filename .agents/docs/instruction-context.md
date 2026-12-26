@@ -93,7 +93,7 @@ physical outputs.
 
 ## Ordered process I/O
 
-Plan generic process outputs complementary to HAL `ProcessInputs`. Example
+HAL provides typed `ProcessOutputs` complementary to `ProcessInputs`. Example
 EDM signals are `/edm/mode_enabled`, `/edm/motion_active`,
 `/edm/process_ready` and `/edm/demand`. These names belong to the application;
 core mathematics and the generic CNC worker must not hardcode them.
@@ -116,5 +116,7 @@ execution boundary; it does not directly operate a discharge generator.
 
 See [platform](platform.md) for current HAL inputs and cyclic execution, and
 [strategy interfaces](strategy-interfaces.md) for public traversal configuration
-and observation. Process outputs, ordered I/O operations and the complete
+and observation. Ordered I/O operations and the complete
 instruction-level permission and linking integration remain future work.
+
+See [future process mapping](simulation.md#future-process-mapping) for channel resolution and ownership.

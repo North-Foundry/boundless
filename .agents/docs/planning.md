@@ -2,7 +2,7 @@
 
 [Continuous motion](../../crates/boundless-standard/examples/continuous_motion.rs)
 is a complete application using the SDK and standard implementations.
-[Sequence simulation](../../crates/boundless-sim/examples/sequence_planning.rs)
+[Sequence simulation](../../crates/boundless-standard/examples/sequence_planning.rs)
 compares both strategies on the existing virtual clock.
 
 ## Geometry and synchronization
@@ -197,8 +197,7 @@ These are continuous-time values before nanosecond representation.
 nanosecond range. `sample_at` finds the local elapsed time by binary search,
 assigning an exact joint to its preceding block. Each timed movement retains
 the original feed, metric length, endpoints, duration and evaluated profile.
-Use `boundary_velocities` for junction diagnostics. Trace v2 keeps empty
-boundary velocity fields. Interior samples expose only available derivatives.
+Use `boundary_velocities` for junction diagnostics. Exchange traces report only commanded and observed velocities. Interior samples expose only available derivatives.
 
 `TimedMovementPrimitive::enqueue_plan` queues borrowed movements in order.
 Keep the plan alive. A started group retains its pending continuations across queue clears. Every activation checks

@@ -75,7 +75,8 @@ download those snapshots, even if its axis names are identical.
 ```rust
 use boundless_cnc::{Configuration, Controller, MotionConfig};
 use boundless_runtime::Runtime;
-use boundless_standard::{VirtualBus, dialects::standard};
+use boundless_sim::VirtualBus;
+use boundless_standard::dialects::standard;
 
 fn machine(config: Configuration) -> Result<Controller, boundless_cnc::Error> {
     Controller::builder(config, VirtualBus::default(), MotionConfig::default())

@@ -1,62 +1,76 @@
 # Simulation
 
-A simulation takes an immutable axis space, an absolute initial position, and a positive cycle time. The default cycle time is 1 ms. An empty movement list produces one sample at time zero with zero duration. Simulation is a bounded trace observer built on the core executor; it does not replace the executor's explicit-time lifecycle or validation contracts.
+The production runtime and CNC execute programs through the HAL. `boundless-sim`
+provides ideal drives and virtual process devices; it has no separate planner,
+interpreter or offline controller.
 
-Program consecutive absolute linear targets using a duration or requested feed, or append custom timed paths. A custom path must have a compatible axis space and its start must match the preceding endpoint exactly under coordinate equality. Linear moves inherit that endpoint automatically and are resolved by the default core planner before scheduling. The simulator enqueues borrowed timed-movement primitives and drives them with explicit time budgets while recording bounded trace samples. It never consults a wall clock.
+Construct `VirtualBus::default().with_layout(layout).with_device(callback)`.
+The callback receives the current outputs and writes typed input samples.
+Use `with_observer` to record successful exchanges and `with_fault` to inject
+a drive fault. Callbacks run on the bus owner and must be bounded, nonblocking
+and allocation free. The [device example](../../crates/boundless-sim/examples/device.rs)
+shows a simple output echo. An external producer can provide manual requests
+through atomics read by the device callback.
 
-The virtual clock uses checked integer nanoseconds and supplies successive global-grid cycle budgets, with the final budget capped at the sequence end. The executor can report movement boundaries that occur inside a regular tick; the simulator records those off-grid events as trace samples without advancing on a second schedule. A coincident boundary and grid tick is recorded once. A boundary belongs to the movement that just completed. The regular grid continues from time zero after each boundary.
+The CNC builder accepts static process outputs with `process_outputs`.
+The bus declares its layout at startup. Exchange N sends prepared commands
+and outputs and receives feedback and inputs; preparation N affects exchange
+N+1. Missing, invalid and stale samples cannot be used as current values.
+Shutdown disables virtual drives and preserves their positions. Simulation
+does not certify hardware safety.
 
-The trace records ideal commanded coordinates and available analytical velocities in axis order. Initial, final and shared-boundary samples have unavailable velocity. Interior samples record the instantaneous commanded velocity reported by the active primitive at that tick, so non-uniform temporal profiles produce time-dependent axis velocities without being approximated as constant. Movement metadata preserves the programming request and the executable timing. Given the same inputs and deterministic path implementations, repeated runs produce the same result.
+## Buffer ownership and timing
 
-Each timestamp and the cycle duration must fit in an unsigned 64-bit nanosecond value. Before scheduling a movement, reject traces exceeding 1,000,000 samples or 8,000,000 recorded scalar coordinates. These limits include the sample at time zero and exact off-grid endpoints. A rejected append leaves the sequence unchanged. Each movement contributes a sample at its endpoint, so the existing coordinate limit also bounds the number of stored axis velocity components.
+Use `boundless_sdk::hal` or `boundless_hal`. The two `Channels` counts in
+`ProcessLayout` are independent. In each direction the sum of f64 numeric,
+i64 integer and bool digital slots is checked for overflow and capped at
+1,048,576 to bound memory. Empty directions allocate no slots. Indices
+start at zero within each type. Adapter-specific widths are converted by
+the adapter. `ProcessOutputs::new` starts with zeros and false. A rejected
+write leaves the previous value intact. A custom output image must match
+the advertised dimensions exactly.
 
-Append a profiled movement with `Simulation::append` when the movement already
-composes a temporal profile. `move_linear` continues to use ordinary
-unconstrained planning. The simulator never assumes that interior velocity is
-constant and never fabricates derivatives that the profile leaves unavailable.
-The coherent timed-movement sample used by the primitive does not change trace
-ordering, off-grid boundaries, completion events, or the Trace v2 policy that
-leaves boundary velocity unavailable.
+Before calling `Bus::exchange`, the owner calls `ProcessInputs::begin(n)`.
+Every input starts Missing. Drivers must report Invalid for bad samples and
+Stale for cached observations. `Sample::tagged(source, n, value)` preserves
+the acquisition identity when forwarding a sensor reading. A copied scalar
+cannot reveal its age by itself. A wrong batch tag is unusable. Optional
+velocity demand falls back to a zero request. A required traversal input
+failure triggers the established controlled fault policy.
 
-Run `cargo run -p boundless-sim --example contour_comparison -- --samples`
-for programmed and effective coordinates, corner decisions, source indices,
-boundary times, physical velocities and available acceleration. The example
-uses the generic driver and leaves the version-two trace format unchanged.
+Each `with_device` appends one callback. Assign one writer per channel.
+Callbacks run in registration order. A failure prevents successful
+observation of that batch. The bus does not roll back private device state.
+The virtual exchange and input reset cost O(axes + input slots + numeric
+outputs + device work), plus O(axes) if recording. Individual channel
+operations are O(1). Trace storage scales with capacity times axis count.
+The CNC hands the same input image to both composite sources without
+copying its buffers into actor reports.
 
-## Comparing temporal laws
+Pause, resume and stop preserve configured output references. This step
+does not change outputs dynamically. Programmed variables can lead motion.
+Execution state, the reference seen by the device at exchange N and the
+returned sensor measurements are distinct. A failed transfer cannot
+confirm hardware application or deactivation. The owner calls shutdown
+on failure and normal teardown. No extra polling thread is involved.
 
-Run `cargo run -p boundless-sim --example s_curve_comparison > /tmp/motion.csv`
-on Unix. The [XYZ example](../../crates/boundless-sim/examples/s_curve_comparison.rs)
-drives the production executor at 1 ms and adds exact movement endpoints
-to the observation grid. It writes one row per axis with global nanoseconds,
-movement index, phase, progress, position and analytical derivatives.
-A shared timestamp has two one-sided observations. Trapezoidal jerk is blank.
-This plotting table is separate from the unchanged Trace v2 schema.
+## Migration
 
-## Generic executor driving
+Replace the former cycle methods with `Bus::exchange`. Import VirtualBus
+from boundless-sim. The offline builder, separate virtual clock, executor
+driver and paired metadata exporter have been removed. Use the
+[CLI](cli.md) for programs, [exchange traces](trace-format.md) for
+observation and boundless-standard examples for mathematical sampling.
 
-`drive_executor(&mut executor, cycle_time, max_ticks, observe)` is a bounded
-observer for executor queues that may contain external primitives with unknown
-completion times. `cycle_time` must be positive and `max_ticks` is a
-`NonZeroUsize`. The callback receives each successful `ExecutionStep` and, on
-failure, the partial step retained by `ExecutionError::Faulted`. The result is
-a `RunOutcome` or a typed `GenericSimulationError`; callers can inspect its
-`partial_step()` after an execution failure. The caller starts the executor explicitly. A paused or completed executor makes zero tick calls. An executor that already faulted returns its existing diagnostic through `fault()`, with no new step.
+## Future process mapping
 
-If an executor yields with unused cycle time, the driver passes that remainder
-to the next tick before supplying another full cycle. The tick limit bounds
-the call. It does not impose a wall-clock deadline or guarantee that extension
-code returns.
-
-## Prepared interpolation
-
-Run `cargo run -p boundless-sim --example prepared_interpolation` to compare each prepared XYZ command and velocity against drive_executor for an affine S-curve and a circularly blended trapezoid.
-See [prepared execution](prepared-execution.md) for the full contract.
-
-## Streaming example
-
-Run `cargo run --locked -p boundless-sim --example streaming`. The virtual
-host supplies 100 affine blocks in groups of up to four, uses a 16-slot
-adaptive S-curve window and ticks in 10 ms cycles. Check starvation at 31,
-synchronization at 65, final completion at 100 and X = 25 mm. The example
-checks each completion position and the cumulative logical clock.
+The intended mapping is state path → process mapping → resolved typed channel
+→ HAL process image → hardware adapter. Examples include `/edm/enabled`,
+`/edm/demand`, `/edm/process_ready`, `/edm/active_vector` and
+`/cnc/execution`. Resolve and validate types, permissions and one effective
+writer per cyclic input at startup; allow multiple readers. Publish observations
+outside the worker. EtherCAT and CODESYS adapters own their hardware addresses.
+The future EDM device can provide manual demand in [-1, 1], deterministic
+scenarios, consents, missing or stale inputs and responses to CNC state.
+The future `boundless_sim::edm` module will use public APIs and model
+signal scenarios only. No erosion physics is planned for that device.

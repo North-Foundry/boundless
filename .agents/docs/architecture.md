@@ -13,12 +13,12 @@
 | `boundless-compiler` | Resolve source through a supplied dialect and emit indexed VM invocations. | G-code and bytecode |
 | `boundless-state` | Typed registry, declarative linking, capability grants, validation and filtered observation. | Serde, JSON and error support |
 | `boundless-sdk` | Public extension API, state contracts, deliberate re-exports, prelude, profile and kinematic contracts, execution, validation, diagnostics, bytecode host linking, and reusable geometry toolkits. | `boundless-math`, `boundless-core`, `boundless-bytecode`, `boundless-vm`, `boundless-hal`, `boundless-state`, `boundless-gcode` |
-| `boundless-primitives` | Shared implementations for runtime and standard, including motion primitives, profiles, look-ahead, streaming and virtual bus. | `boundless-sdk` |
+| `boundless-primitives` | Shared implementations for runtime and standard, including motion primitives, profiles, look-ahead and streaming. | `boundless-sdk` |
 | `boundless-runtime` | Link application-selected dialects, prepare transactional instructions and stream planned blocks. | `boundless-primitives`, `boundless-sdk`, compiler, G-code, bytecode and VM |
 | `boundless-cnc` | Generic cyclic execution, ownership, traversal, retry, settlement and lifecycle. | SDK, runtime, HAL, scheduling and state |
 | `boundless-standard` | Conventional handlers, official dialects, machine models, validators, metrics, path strategies and EDM geometry. Reexports the shared primitives under their original names. | `boundless-primitives`, `boundless-kinematics`, `boundless-gcode`, `boundless-sdk` |
-| `boundless-sim` | Simulation configuration, bounded virtual observation, trace recording, and export. Uses SDK execution APIs and the standard borrowed timed primitive. | `boundless-sdk`, `boundless-standard` |
-| `boundless-cli` | Argument handling, simulation orchestration, export, and user-facing summaries. | `boundless-sdk`, `boundless-sim` |
+| `boundless-sim` | VirtualBus, virtual devices and bounded exchange recording. Uses the public HAL. | `boundless-hal` |
+| `boundless-cli` | Configure and run the production CNC with a virtual bus and export observations. | `boundless-cnc`, `boundless-runtime`, `boundless-standard`, `boundless-sim` |
 | `boundless-benchmark` | Benchmarking toolkit (`.blb` parsing/discovery, timing, allocation/memory primitives, metrics, reports, history, replay) and Git-aware external runner. | No application crates |
 
 Core defines geometry and scalar motion. CNC applies timing and execution policy
@@ -31,8 +31,7 @@ observation. Simulation integration tests depend on CNC through a dev dependency
 Keep dependencies acyclic and directed inward as shown above. The SDK exposes
 the public extension contracts over core, math, bytecode, VM host linking,
 HAL, [dialects](dialects.md) and [typed state](state-schema.md).
-Standard implements those contracts through the SDK. Simulation and the CLI compose the SDK with standard
-implementations. Applications depend on the SDK for their own primitives and
+Standard implements those contracts through the SDK. Simulation implements HAL; the CLI connects the production CNC to the virtual bus. Applications depend on the SDK for their own primitives and
 validators, and on standard for ready-made implementations they use.
 
 ## Execution flow
@@ -55,11 +54,7 @@ A linear movement request supplies endpoints and `MotionTiming`. In core, `Motio
 invocation stages a proposal; the configured `ValidationPipeline` checks it
 before the executor commits its target and consumed logical time. Core
 execution owns lifecycle and validation semantics but does not schedule against
-wall time. The simulator is a separate bounded observer: it uses SDK execution
-APIs and the standard timed primitive, then records positions, available
-velocities, and exact endpoints. Trace serialization lives in simulation
-export modules. The CLI reads planning results through simulation trace
-metadata.
+wall time. The production CNC owns cyclic execution. The simulator implements the HAL and records successful exchanges; the CLI loads programs and exports traces outside the worker.
 
 Core separates the model into `motion/timing`, `motion/metric`,
 `motion/profile`, `motion/kinematics`, `motion/planning`, `motion/primitive`,
@@ -67,7 +62,7 @@ Core separates the model into `motion/timing`, `motion/metric`,
 commanded-motion diagnostics. Standard supplies first-party implementations
 against SDK contracts. Core owns `euclidean_linear_length`, shared by planner
 and `TimedMovement` defaults. The SDK re-exports the extension-facing core API.
-Simulation remains a separate observer crate.
+Simulation remains a separate HAL adapter crate.
 
 Benchmarking is a separate development tool with centralized infrastructure and
 decentralized crate-owned implementations and histories. Each crate places
@@ -112,8 +107,7 @@ provides forward frame evaluation, transmission and constraint contracts,
 tasks, numerical Jacobians, and a replaceable inverse solver.
 `boundless_standard::kinematics` provides three machine builders using the
 public graph API. The builders produce models that implement the
-`MachineKinematics` interface from `boundless-kinematics`. Motion execution,
-simulation, and hardware integration remain pending. The temporal
+`MachineKinematics` interface from `boundless-kinematics`. Integration of these mechanical models into motion execution and hardware remains pending. The temporal
 `KinematicError` and per-axis limits in core remain distinct from the
 mechanical `KinematicsError` and joint models.
 

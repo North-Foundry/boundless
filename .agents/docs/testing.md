@@ -15,20 +15,20 @@ Every implemented crate must have meaningful automated tests, added with its mil
 - **Constrained planning** covers the requested feed and projected axis velocity as independent upper bounds, acceleration and deceleration limits, triangular short movements, generator-supplied profiles, preserved structured errors, and unchanged unconstrained planning.
 - **Motion sequences** cover the [analytical three-feed reference](planning.md), backward and forward propagation, quantized endpoint derivatives, axis synchronization, application-defined laws, and FIFO time and failure accounting.
 - **Generated profile coverage** uses a deterministic Cartesian product of velocity and acceleration limits plus extreme representable cases. It checks endpoints, monotonicity, nonnegative velocity, configured bounds, phase-boundary samples, and finite-difference derivative consistency. A sampling counter verifies the standard primitive evaluates the temporal profile exactly once per tick.
-- **Simulation** covers the global grid, off-grid and coincident endpoints, several boundaries within one interval, short movements, continuity, timestamp overflow, repeatability, resource bounds, and invalid cycles and durations. Two seconds at a 1 ms cycle yields exactly 2,001 samples including both endpoints.
+- **Simulation** covers typed process layouts, missing and stale samples, device faults, axis tracking, shutdown and reinitialization. Test manual and automatic devices and preserve exchange order.
 - **State** covers typed hierarchical reads, foreign and stale handles, atomic multi-leaf commits, path conflicts and removal, root-subscription deduplication, observer coalescing and independence, canonical JSON parity with `serde_json` across randomized float bit patterns, map keys, enums, nested values and numeric boundaries, deterministic contended-commit fallbacks, and lock-free user callbacks. Allocation tests verify zero heap activity for steady-state scalar reads, unchanged polls and empty commits, bounded transaction overhead, and memory plateaus and cleanup for registries and slow observers. Latency and allocation/memory benchmarks are separate binaries.
 - **Behavioral execution** covers validation of the initial position and every invocation, FIFO activation, borrowed primitive and validator lifetimes, exact time accounting, and rollback when validation or finalization fails. Cover zero-budget work, exact-budget boundary deferral, the 1,024 zero-time completion yield, pause/resume/reset, retained faults and steps, abort contexts, and monotonically increasing identifiers across reset.
 - **Cursors** cover signed forward and reverse advancement, zero-velocity holds, unit mismatches, exact integer-nanosecond boundary rounding, leftover time, and all ordered trajectory corners crossed by a tick.
-- **Generic execution observation** covers positive cycle validation, the nonzero tick limit, unused cycle-time carryover, successful and partial error observations, and typed access to the partial executor step.
+- **Execution observation** covers explicit time budgets, partial faults and ordered transitions in the core executor.
 - **Diagnostics and validation** cover extension-defined source and code strings, preserved error causes, structured axis-limit violations, fault context, automatic validation before commit, and unchanged committed positions after rejection.
 - **Bytecode** covers typed constants, ordered instruction and local indices, forward and backward jumps, minimal and multi-constant programs, every structural rejection, builder finalization, checked index overflow, and const-context access to value and signature metadata.
 - **VM host linking** covers independent empty registries, arbitrary names, rejection of empty and duplicate registration, unchanged state after failed registration, exact parameter and return signature matching (count, type, and order), missing functions, registration order versus program-local import order, multiple programs sharing functions at different indices, non-invocation during linking, snapshot independence after registry changes, exact program-allocation binding and incompatible-program rejection, mixed-type linked dispatch, context access, host failures and atomicity, preserved direct `Host` implementations, and 100-operation bounded-queue backpressure across instruction budgets and consumer schedules. A release-only ignored performance profile measures non-host, direct-host, linked-host, typed multi-argument, `WouldBlock`, registration, linking, and linked memory layout.
 - **Host result initialization** covers missing boolean, integer, and floating-point results; explicit boolean false/true, integer zero, signed zero, and NaN bit preservation; multiple and mixed results with missing slots; initialization-before-type error precedence; incorrect result types; zero-result calls; atomic faults; and no automatic retries. Retry isolation verifies partial writes before `WouldBlock`, after successful calls, after failures, and after reset cannot leak into later invocations, for both direct and registry-linked hosts.
 - **Host dispatch equivalence** compares concrete direct hosts, `&mut dyn Host` trait objects, and registry-linked hosts for results, instruction counts, program counters, statuses, context changes, errors, and backpressure. Program-binding tests also reject separately allocated unrelated programs with identical import tables. A one-hundred-thousand-operation stress test spans capacities 1, 3, 16, 64, and 256 with budgets 1, 7, 32, 128, and 1024. An isolated counting-allocator test verifies execution and reset perform zero heap activity after initialization.
-- **Trace and CLI** cover dynamic CSV headers, axis order, timestamps, round-trip precision, optional velocity fields, programming metadata, output-path failures, overwrite policy, both timing modes, invalid flags and negative coordinates.
+- **Trace and CLI** cover ordered command and feedback columns, bounded recording, program errors, execution failures, timeout and overwrite behavior.
 - **SDK** covers consumer construction of math types and axis spaces, custom paths, interpolation, execution contracts, and external geometry.
 - **Standard** covers first-party primitives, metrics, validation, and extension-compatible execution.
-- **Simulation** covers repeatable traces, exact boundaries, export, and bounded external primitive observation.
+- **Simulation** covers the public virtual bus and devices; CNC integration tests cover lifecycle and cyclic process latency.
 - **Benchmarking** covers `.blb` parsing/discovery/layout validation, checkpoint ordering and automatic `HEAD`, metric definitions/units/directions/tolerances/classifications and reliability guards, centralized adaptive sampling min/max/budget/target behavior and configuration-driven operation counts, order-balanced pairwise observation merging, allocation live/peak/baseline/overflow semantics, statistics and percentile gates, structured report Markdown/JSON consistency, toolkit/build/environment provenance, timestamp collisions and `.invalid` exclusions, compatible baseline discovery, timeout/crash handling, historical detached worktree builds/caching/cleanup and true historical replay from recorded implementation and toolkit commits. A controlled repository test creates two real commits, builds the same benchmark implementation against both, compares them, verifies dirty result exclusion, replays the report from the original commits, and verifies incompatible historical API reporting without modifying the caller's checkout.
 - **Mechanical kinematics** covers fixed-size vector, matrix, quaternion and transform reference cases; invalid rotations; serial, branched, cyclic and disconnected graphs; deterministic traversal; identity ownership; subgraph remapping; every generic joint; zero-dimensional fixed configurations; transactional runtime failure; moving-frame relative transforms; direct and affine transmissions; built-in constraints; position, orientation, pose, relative, joint-coordinate and composite tasks; analytical and numerical Jacobians; one-sided limit derivatives; damped least-squares convergence and failure statuses; redundant, underactuated and passive coordinates; spherical and floating dimension splits; external joint, task, constraint, transmission and solver implementations; the synthetic six-revolute chain; and the bed-slinger, C-head and C-table acceptance cases.
 - **Least-squares solvers** cover identity, square, consistent and inconsistent overdetermined, damped, zero, single-row, single-column, wide, rank-deficient and ill-conditioned systems; minimum-norm solutions; normal-equation optimality; dimension and non-finite rejection; tolerance and configuration validation; insufficient workspace and output preservation on failure; workspace reuse; rank thresholds; deterministic QR pivoting; bounded SVD sweeps; and an external solver implementation through the public trait.
@@ -65,7 +65,7 @@ benchmark dependencies.
 
 Exercise the [contour scenarios](path-planning.md) with
 `cargo test -p boundless-standard --test contour` and
-`cargo run -p boundless-sim --example contour_comparison`. Compare the
+`cargo run -p boundless-standard --example contour_comparison`. Compare the
 analytical radius and derivative bounds as well as sampled motion.
 
 For the contour consolidation, retain deterministic oblique and translated
@@ -109,13 +109,15 @@ historical execution with fabricated or copied measurements.
 
 ## End-to-end checks
 
-Include an automated end-to-end test that declares X/Y/Z axes, executes a movement, exports a trace, then verifies final coordinates and duration. Before acceptance, also run and inspect the generated CSV and metadata for:
+Run the CLI with a G-code program and inspect the exchange CSV:
 
 ```bash
-cargo run -p boundless-cli -- simulate linear --axes X,Y,Z --from 0,0,0 --to 10,20,30 --duration-ms 2000 --cycle-us 1000 --output output/linear.csv
+cargo run -p boundless-cli -- simulate PROGRAM.nc --axes X,Y,Z --cycle-ms 1 --out output/trace.csv
 ```
 
-Verify the initial sample at `0 ns` is `X0 Y0 Z0` and the final sample at `2000000000 ns` is `X10 Y20 Z30`. The trace must contain exactly `2001` samples. Run and inspect the feed, mixed timing, rotary, sequential movement, custom path and multidimensional axis examples. Verify zero interior velocity during the stationary segment, angular rotary units, and empty velocity fields on the custom path. Confirm the custom path uses the SDK geometry contract and production interpolator, and verify arbitrary-axis interpolation with the multidimensional example.
+Check compilation errors, execution failures, final feedback, axis ordering,
+and overwrite behavior. Run `cargo test -p boundless-sim --test virtual_bus --test virtual_process_inputs`
+for bus lifecycle, typed samples, layout validation and device faults.
 
 ## Jerk-limited motion
 
@@ -123,7 +125,7 @@ Run `cargo test -p boundless-standard --test s_curve_math --test s_curve_plannin
 and `cargo test -p boundless-sdk --test zero_acceleration`. Check analytical
 phase integrals and extrema, grid fitting, signed axis limits, reachability,
 open boundaries, exact stops, curved rejection and grouped execution. Use
-the [simulation comparison](simulation.md#comparing-temporal-laws) for plotting.
+the [standard comparison example](../../crates/boundless-standard/examples/s_curve_comparison.rs) for plotting.
 
 ## Online motion
 
@@ -228,7 +230,7 @@ Run `cargo test --locked -p boundless-standard --test streaming_window --test st
 Compare identical pinned windows and rounded fits against batch. Check
 certificates after adversarial extensions, ring wrap, stale candidates,
 failed reservations and fitting, minimum workspace sizes, prepared heap
-traffic, and the [streaming example](simulation.md#streaming-example).
+traffic, and the [streaming example](../../crates/boundless-standard/examples/streaming.rs).
 For performance changes rerun the [matrix](benchmarking.md#streaming).
 
 ## CNC circular worker and actor exit
@@ -280,8 +282,8 @@ HTTP server tests with loopback access to check existing callers.
 ## Cyclic process inputs
 
 Run `cargo test --locked -p boundless-hal` and
-`cargo test --locked -p boundless-standard --test virtual_process_inputs`
-for legacy exchanges, input tagging and virtual drive faults.
+`cargo test --locked -p boundless-sim --test virtual_process_inputs`
+for input tagging and virtual drive faults.
 Use `cargo test --locked -p boundless-cnc --test process_inputs --test construction --test composite_stress`
 for exchange latency, invalid samples, command conflicts and composite
 restart with cyclic allocation tracking. The library worker test

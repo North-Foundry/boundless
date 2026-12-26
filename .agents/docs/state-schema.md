@@ -267,3 +267,12 @@ Registry operations use locks and serialize values. Resolve paths and
 permissions outside the cyclic worker. A future cyclic mapping needs its own
 preallocated, indexed contract and ownership rules; ordinary state handles do
 not provide that contract.
+
+## Future HAL process mapping
+
+The state schema does not yet bind symbolic paths to cyclic channels. A future
+startup mapping will validate types and permissions and resolve each path to
+a typed index in the HAL process image. Multiple readers may observe a channel;
+each cyclic input has one effective writer. The worker uses indices only.
+Publish filtered state observations outside the worker. See
+[simulation](simulation.md#future-process-mapping) for example paths.

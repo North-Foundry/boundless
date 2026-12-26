@@ -286,30 +286,9 @@ Ok::<(), Box<dyn std::error::Error>>(())
 
 ## Simulation
 
-Simulation lives in `boundless-sim`, which depends on the SDK and standard
-implementations. Use `Simulation::builder()` for repeatable traces or
-`drive_executor` for a bounded observer around an executor containing external
-primitives.
-
-`drive_executor` takes a mutable executor, a positive `Duration` cycle, a
-`NonZeroUsize` tick limit, and an `FnMut(&ExecutionStep)` observer. It returns
-`RunOutcome` or `GenericSimulationError`, and carries unused cycle time into
-the next tick.
-
-Examples are owned by the crate that provides their behavior:
-
-```bash
-cargo run -p boundless-sim --example linear_2d
-cargo run -p boundless-sim --example custom_path
-cargo run -p boundless-standard --example primitive_execution
-cargo run -p boundless-standard --example adaptive_movement
-cargo run -p boundless-standard --example custom_validator
-cargo run -p boundless-standard --example profiled_linear_movement
-cargo run -p boundless-sim --example profiled_linear_movement
-```
-
-Execution examples from standard print or assert results. Simulation examples
-write CSV and JSON trace pairs under `output/`.
+Use `boundless_sim::VirtualBus` with the production controller. The simulator
+implements the public HAL and supports typed process devices and exchange
+observation. See [simulation](simulation.md) and the device example.
 
 ## Streaming extensions
 

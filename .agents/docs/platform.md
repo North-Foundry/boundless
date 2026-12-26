@@ -234,41 +234,18 @@ health and publish feedback for every machine slot.
 
 ## Cyclic process inputs
 
-The bus owner calls [`Bus::cycle_with_inputs`](../../crates/boundless-hal/src/bus.rs)
-once per wake. A legacy adapter delegates to its existing `cycle` and returns
-an empty image. An adapter with process data must capture it with the same
-exchange as the axis feedback. Each `ProcessInputs` holds eight optional
-numeric channels, sixteen optional digital channels and a one-based exchange
-number. The counter spans pauses, stops and restarts on that bus.
+The worker calls `Bus::exchange` once per wake with setpoints, process outputs,
+feedback and inputs. The bus declares a fixed `ProcessLayout`; numeric, integer
+and digital channels have separate indices. The worker preallocates images,
+initializes outputs to zero unless configured, and clears inputs with
+`begin` before each exchange. Missing, invalid and stale samples remain
+distinct. Nonfinite numeric inputs become invalid and outputs reject them.
 
-1. Exchange N sends the already prepared setpoints and acquires feedback
-   and process inputs. A failed transfer or invalid drive feedback takes
-   the existing terminal fault path without evaluating that sample.
-2. The worker accepts only the current tag. A mismatched tag yields an
-   empty image for N. The adapter must leave unavailable channels empty
-   and must never retag cached data as fresh.
-3. After settling and lifecycle admission, each evaluated source receives
-   the same immutable `CycleContext::inputs` and corresponding feedback.
-   Direct callers constructing a context must supply this new field.
-   Use `&ProcessInputs::default()` for an offline evaluation without inputs.
-4. The first command affected by this input is transmitted at N + 1.
-   This takes one logical period, typically 1 ms. Physical response also
-   depends on scheduling, motion limits, communication and drive dynamics.
-
-Use `Controller::builder(machine, bus, motion).process_velocity(2).build()?`
-for reactive or composite motion. Channel 2 then owns the signed velocity
-target in mm/s. Standard velocity updates, explicit initial velocities,
-legacy velocity commands and software streams are inhibited. Without this
-binding, process data never overrides software motion.
-
-While running, a missing, stale or nonfinite channel requests zero on
-that evaluation. The existing generator applies its limits. A fresh value
-can retarget a running axis. No process value starts or resumes motion.
-Pause and stop override the input. Resume and restart use the current
-exchange. The planned peer continues on missing input and coordinated
-completion, stopping and faults keep their existing rules.
-Use `VirtualBus::default().with_process_inputs(provider)` with a bounded
-function of the exchange number to simulate inputs without another thread.
+Exchange N acquires the current feedback and inputs. Preparation uses those
+samples for the commands sent at N+1. A failed exchange terminates execution
+and preserves the last valid feedback. Virtual devices must preserve image
+shape and exchange identity. See [simulation](simulation.md) for callbacks
+and [future symbolic mapping](simulation.md#future-process-mapping).
 
 ## Cyclic reactive control
 

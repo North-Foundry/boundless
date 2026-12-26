@@ -6,7 +6,7 @@
 
 ## Scope
 
-Boundless provides motion geometry, interpolation, extensible temporal motion profiles, profile generation, kinematic constraint projection, affine jerk-limited S-curves, constrained single movements and coordinated feed batches, externally clocked execution, coordinate management, motion constraints, validation, and diagnostics. Native and external primitives use the same public execution contract. Validators are invoked automatically before proposed motion is committed. A virtual simulator observes execution and exports deterministic CSV/JSON traces with analytical commanded velocities.
+Boundless provides motion geometry, interpolation, extensible temporal motion profiles, profile generation, kinematic constraint projection, affine jerk-limited S-curves, constrained single movements and coordinated feed batches, externally clocked execution, coordinate management, motion constraints, validation, and diagnostics. Native and external primitives use the same public execution contract. Validators are invoked automatically before proposed motion is committed. A virtual bus connects simulated devices to the production CNC and records commanded and observed exchange data.
 
 The executor supports owned snapshots and [prepared interpolation](prepared-execution.md).
 Prepared standard movements use reusable command and diagnostic storage,
@@ -20,7 +20,7 @@ tasks, numerical Jacobians, and bounded inverse solving. Its mathematical
 least-squares implementation is selectable among normal-equations Cholesky,
 Householder QR, and SVD. The bed-slinger and XYZC builders live in
 `boundless_standard::kinematics` and use the public graph API. Integration into
-motion execution, simulation, G-code, and hardware is pending.
+motion execution and hardware is pending. G-code execution uses the configured runtime and CNC.
 
 An independent `boundless-bytecode` crate defines the typed in-memory target
 for compiled programs: boolean, integer and floating-point constants, a small
@@ -40,7 +40,7 @@ Extensions are ordinary trusted Rust code with access to the host process. The k
 
 ## Non-goals
 
-Real-time guarantees or scheduling, hardware drivers and fieldbuses, PLC logic, machine inputs and outputs, process control, general machine alarms, G-code, motion-executor integration of mechanical kinematics, dedicated gantry, CoreXY, six-axis robot, hexapod or closed-chain inverse solvers, nonlinear physical jerk certification, streamed blending, dynamic feed override, changes to active motion, a default mixed-unit metric and arbitrary-parameter nonlinear path projection, spline fitting, fixed-point or arbitrary-precision mathematics, GUIs, and binary trace formats are outside the current scope. Do not add placeholder crates or speculative subsystems for them.
+Real-time guarantees or scheduling, hardware drivers and fieldbuses, PLC logic, application process control, general machine alarms, motion-executor integration of mechanical kinematics, dedicated gantry, CoreXY, six-axis robot, hexapod or closed-chain inverse solvers, nonlinear physical jerk certification, streamed blending, dynamic feed override, changes to active motion, a default mixed-unit metric and arbitrary-parameter nonlinear path projection, spline fitting, fixed-point or arbitrary-precision mathematics, GUIs, and binary trace formats are outside the current scope. Do not add placeholder crates or speculative subsystems for them.
 
 ## Long-term direction
 

@@ -3,7 +3,7 @@
 This is the single project instruction entry point. Read the applicable documents in `.agents/docs/` before making changes, and keep those documents and this index synchronized.
 
 - [project.md](.agents/docs/project.md) — purpose, current scope, capabilities, and direction.
-- [platform.md](.agents/docs/platform.md) — cyclic motion execution, axis ownership, HAL process inputs and verification.
+- [platform.md](.agents/docs/platform.md) — cyclic motion execution, axis ownership, bidirectional HAL process images and verification.
 - [architecture.md](.agents/docs/architecture.md) — crate responsibilities, dependencies, and execution flow.
 - [code-style.md](.agents/docs/code-style.md) — Rust source organization, naming, documentation, and error handling.
 - [mathematics.md](.agents/docs/mathematics.md) — numerical types, vectors, points, operations, validation, and tolerances.
@@ -29,8 +29,9 @@ This is the single project instruction entry point. Read the applicable document
 - [trajectories.md](.agents/docs/trajectories.md) — connected segments, trajectory construction, and traversal.
 - [validation.md](.agents/docs/validation.md) — mandatory proposal checks, axis limits, and custom validators.
 - [diagnostics.md](.agents/docs/diagnostics.md) — structured motion faults, codes, sources, and details.
-- [simulation.md](.agents/docs/simulation.md) — virtual time, bounded generic execution, trace observation, and deterministic sampling.
-- [trace-format.md](.agents/docs/trace-format.md) — trace records, CSV, metadata, timestamps, and versioning.
+- [simulation.md](.agents/docs/simulation.md) — virtual bus, devices, and bounded exchange observation.
+- [cli.md](.agents/docs/cli.md) — program execution, options, timeout and trace export.
+- [trace-format.md](.agents/docs/trace-format.md) — exchange records, CSV columns, and logical timestamps.
 - [benchmarking.md](.agents/docs/benchmarking.md) — `.blb` benchmark definitions, Git-aware runner, shared primitives, reports, logs, and replay.
 - [performance.md](.agents/docs/performance.md) — performance policy, measurement discipline, and regression expectations.
 - [sdk.md](.agents/docs/sdk.md) — public extension API, standard implementation boundary, integration, and examples.

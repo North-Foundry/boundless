@@ -5,7 +5,7 @@ copy. Both may allocate. For bounded interpolation, finish geometry, constraint
 projection, look-ahead, profile fitting and queue construction first. Then call
 `prepare` and `tick_prepared`. Both ticks use `MotionExecutor::advance` and the
 same FIFO, lifecycle, time, validation, commitment and group protection rules.
-See the [compiled simulation](../../crates/boundless-sim/examples/prepared_interpolation.rs)
+See the [compiled simulation](../../crates/boundless-standard/examples/prepared_interpolation.rs)
 and [measurement report](../../EXECUTION_REPORT.md).
 
 ## Both interfaces

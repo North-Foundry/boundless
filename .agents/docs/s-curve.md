@@ -245,7 +245,7 @@ projected). It still requires velocity, acceleration and deceleration limits.
 Its acceleration discontinuities remain available for applications whose
 geometry and limits permit them.
 
-[The simulation comparison](../../crates/boundless-sim/examples/s_curve_comparison.rs)
+[The simulation comparison](../../crates/boundless-standard/examples/s_curve_comparison.rs)
 drives one connected XYZ program through the production executor and writes
 analytical plotting rows for both laws. Its CSV is diagnostic output, not a
 new trace version. Performance workloads are described in

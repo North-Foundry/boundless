@@ -7,13 +7,12 @@ robotics, scientific instruments, and precision positioning. It provides
 dynamic-dimensional mathematics, configurable axes, geometric and temporal
 motion, extensible temporal profiles, per-axis kinematic constraints,
 constrained planning, explicit-time behavioral execution, validation hooks,
-deterministic simulation, and CSV traces with JSON metadata and analytical
-commanded velocities. External Rust applications can add geometry, profiles,
+virtual devices and CSV exchange traces with commanded and observed velocities. External Rust applications can add geometry, profiles,
 profile generators, motion primitives, and validators.
 
 Boundless provides motion infrastructure. Primitives define motion behavior.
 Validators enforce motion constraints. Boundless is motion-only. Host
-applications own PLC logic, process control, machine I/O, alarms, and the HMI.
+applications own PLC logic, process control, hardware integration, alarms, and the HMI.
 
 Boundless does not directly drive physical hardware and makes no real-time or
 physical-safety guarantees. Rust extensions execute as trusted in-process code;
@@ -29,16 +28,15 @@ requirements, or avoids panics.
 | `boundless-core` | Axis spaces, path and execution contracts, temporal profiles, kinematic constraints, planning, typed limits, validation, interpolation, and shared Euclidean linear-length measurement |
 | `boundless-sdk` | Public extension API over core geometry, profiles, kinematic planning, execution contracts, and diagnostics |
 | `boundless-standard` | Standard machine models, constant-velocity and trapezoidal profiles, trapezoidal generation, built-in linear and timed movement primitives, dwell, position-limit validator, and Euclidean metric |
-| `boundless-sim` | Bounded virtual observation, movement sequencing, time-ordered samples, and trace export |
-| `boundless-cli` | The `boundless` simulation command, built on the SDK and simulator |
+| `boundless-sim` | Virtual drives, process devices and bounded exchange traces |
+| `boundless-cli` | Runs G-code through the production CNC on a virtual bus |
 | `boundless-benchmark` | Standardized `.blb` toolkit, Git-aware historical runner, reports, history, and replay |
 
 The application supplies geometry and a duration or requested feed. The core
 planner measures linear paths for feed programming through the shared
 `euclidean_linear_length` measurement and supplies the executable duration to
 `TimedMovement`. The standard crate provides the default `EuclideanMetric`
-that uses this same measurement. The simulator uses a global cycle grid and
-samples every exact endpoint. Linear, rotary and generic axes share geometric
+that uses this same measurement. The CNC exchanges commands and feedback on its configured cycle. Linear, rotary and generic axes share geometric
 progress while keeping their own units.
 
 ## Behavioral execution
@@ -148,7 +146,7 @@ custom or future profile strategies without changing the kernel. The standard
 trapezoidal profile permits acceleration jumps. For bounded affine jerk,
 configure a finite jerk limit on a moving axis and select
 [`SCurveMotionLaw`](.agents/docs/s-curve.md). All axes share one profile.
-The [XYZ comparison](crates/boundless-sim/examples/s_curve_comparison.rs)
+The [XYZ comparison](crates/boundless-standard/examples/s_curve_comparison.rs)
 shows both laws using the same blocks and executor.
 
 For connected feed blocks, use `MotionPlanner::plan_sequence` with
@@ -159,8 +157,8 @@ See [batch planning](.agents/docs/planning.md) for feasibility and rounding.
 
 ```bash
 cargo run -p boundless-standard --example continuous_motion
-cargo run -p boundless-sim --example sequence_planning
-cargo run -p boundless-sim --example s_curve_comparison > motion.csv
+cargo run -p boundless-standard --example sequence_planning
+cargo run -p boundless-standard --example s_curve_comparison > motion.csv
 ```
 
 Build standard partial-target movements with
@@ -177,10 +175,7 @@ paths are `boundless_standard::primitives::{LinearMovementBuilder,
 TimedMovementPrimitive, Dwell}` and
 `boundless_standard::metrics::EuclideanMetric`.
 
-`boundless-sim` provides bounded virtual observation and trace export.
-`drive_executor` advances an executor using a positive cycle and a
-`NonZeroUsize` tick limit. Its observer receives each successful
-`ExecutionStep` and the partial step on failure.
+`boundless-sim` provides virtual drives, process devices and bounded exchange traces.
 
 ## Getting started
 
@@ -189,104 +184,24 @@ build and run the CLI with these commands.
 
 ```bash
 cargo build --workspace --all-features --locked
-cargo run -p boundless-cli -- simulate demo --output output/trace.csv
-cargo run -p boundless-cli -- simulate linear --axes X,Y,Z --from 0,0,0 --to 10,20,30 --duration-ms 2000 --cycle-us 1000 --output output/linear.csv
-cargo run -p boundless-cli -- simulate linear --axes X,Y --from 0,0 --to 10,10 --feed 600 --feed-unit mm/min --cycle-us 1000 --output output/feed.csv
+cargo run -p boundless-cli -- simulate PROGRAM.nc --axes X,Y,Z --cycle-ms 1 --out output/trace.csv
 cargo run -p boundless-cli -- --help
 ```
 
-The executable is available as `target/debug/boundless` (`boundless.exe` on
-Windows). The configurable command accepts a comma-separated list of linear
-axes of any positive length and decimal or negative coordinates. Use either
-`--duration-ms` or `--feed` with `--feed-unit mm/min` or `--feed-unit mm/s`.
-The planner accepts `deg/min` and `deg/s` for rotary spaces. Output
-directories are created as needed. Pass `--overwrite` to replace existing
-trace outputs.
+The CLI loads a G-code program and runs it through the production CNC on a virtual bus. Use `--overwrite` to replace an existing trace.
 
 ## Rust libraries
 
-Choose the libraries required by the application. Most motion applications
-use the SDK contracts plus the standard implementations. Add the simulator
-when virtual traces are required.
-
-```toml
-[dependencies]
-boundless-sdk = { path = "../boundless/crates/boundless-sdk" }
-boundless-standard = { path = "../boundless/crates/boundless-standard" }
-boundless-sim = { path = "../boundless/crates/boundless-sim" }
-```
-
-Custom primitives and validators implement traits imported from
-`boundless-sdk`. Ready-made movements are imported from
-`boundless-standard`. The simulator depends on both libraries.
-
-```rust
-use std::time::Duration;
-use boundless_sdk::prelude::*;
-use boundless_sim::Simulation;
-
-/**
- * Execute an absolute move on a virtual clock and export its samples.
- */
-fn main() -> Result<(), Box<dyn std::error::Error>> {
-    let axes = AxisSpace::builder().linear("slide").rotary("swivel").build()?;
-    let mut simulation = Simulation::builder()
-        .axis_space(axes)
-        .initial_position([0.0, 350.0])
-        .build()?;
-    simulation.move_linear([10.0, 10.0], Duration::from_secs(2))?;
-    simulation.run()?.export_csv("output/slide_and_swivel.csv")?;
-    Ok(())
-}
-```
-
-The default cycle is 1 ms. Implement `Path` for custom geometry, wrap it in
-`TimedMovement` and append it to the simulation. See the [SDK guide](.agents/docs/sdk.md)
-for the extension contract and the [custom path example](crates/boundless-sim/examples/custom_path.rs).
-
-```bash
-cargo run -p boundless-sim --example linear_2d
-cargo run -p boundless-sim --example linear_3d
-cargo run -p boundless-sim --example sequential_movements
-cargo run -p boundless-sim --example multidimensional_axes
-cargo run -p boundless-sim --example custom_path
-cargo run -p boundless-sim --example feed_programming
-cargo run -p boundless-sim --example mixed_programming
-cargo run -p boundless-sim --example rotary_feed
-cargo run -p boundless-standard --example primitive_execution
-cargo run -p boundless-standard --example pause_and_resume
-cargo run -p boundless-standard --example custom_validator
-cargo run -p boundless-standard --example machine_position_limits
-cargo run -p boundless-standard --example adaptive_movement
-cargo run -p boundless-standard --example adaptive_contour_movement
-cargo run -p boundless-standard --example multidimensional_movement
-cargo run -p boundless-standard --example profiled_linear_movement
-cargo run -p boundless-sim --example profiled_linear_movement
-```
-
-The `boundless-sim` examples write CSV and companion JSON files in `output/`;
-move an existing pair before rerunning them. The `boundless-standard` examples
-execute motions and print or assert results without writing trace files.
+Use the production CNC with `boundless_sim::VirtualBus` for virtual machines.
+Configure typed process channels with `with_layout` and attach a bounded
+device callback with `with_device`. See [device example](crates/boundless-sim/examples/device.rs)
+and [simulation guide](.agents/docs/simulation.md).
 
 ## Trace output
 
-The feed command above traces a `14.142135623730951 mm` path in
-`1414213563 ns`. The companion JSON records the original `600 mm/min`
-request, executable timing, and velocity units. Interior axis velocities are
-about `7.07106781 mm/s` each. The effective path velocity is about `10 mm/s`.
-
-```csv
-sample,time_ns,movement_index,X.position,Y.position,X.velocity,Y.velocity,path.velocity
-0,0,,0,0,,,
-1415,1414213563,0,10,10,,,
-```
-
-The two rows shown are the initial and final samples. The trace advances on
-successive global cycle budgets, capped at the final time. Off-grid movement
-completions are observed within those ticks and recorded once. Trace v2
-preserves the position columns and appends the axis and path velocity columns. Empty
-velocity fields denote unavailable values, including at movement boundaries.
-See the [trace file contract](.agents/docs/trace-format.md).
+The simulation trace records commanded setpoints and observed feedback from
+successful exchanges. Export outside the cyclic worker. See the CLI options
+in [options.rs](crates/boundless-cli/src/arguments.rs).
 
 ## Contour control
 
@@ -294,19 +209,19 @@ See the [trace file contract](.agents/docs/trace-format.md).
 mandatory stops and explicitly bounded circular blends. Run the
 [three-axis example](crates/boundless-standard/examples/contour.rs) with
 `cargo run -p boundless-standard --example contour`. Compare different
-tolerances with `cargo run -p boundless-sim --example contour_comparison`.
+tolerances with `cargo run -p boundless-standard --example contour_comparison`.
 
 ## Streaming affine motion
 
 Use [StreamingPlanner](.agents/docs/streaming.md) to feed a bounded window
 of exact linear blocks into a prepared executor. Run
-`cargo run --locked -p boundless-sim --example streaming` to see starvation,
+`cargo run --locked -p boundless-standard --example streaming` to see starvation,
 synchronization and permanent completion. The [implementation report](STREAMING_LOOK_AHEAD_REPORT.md)
 covers the prefix proof, stopping invariant and measured trade-offs.
 
 ## Current limits
 
-Trace coordinates and velocities are ideal commands. The default metric
+Trace columns distinguish commanded and observed coordinates and velocities. The default metric
 supports homogeneous millimeter or degree axes. Degree lengths are distances
 in continuous rotary coordinate space. Duration programming also supports
 generic, mixed-unit, and custom paths. Feed programming requires a measurable
@@ -316,7 +231,7 @@ velocity discontinuities. The trapezoidal profile limits acceleration and
 deceleration but has discontinuous acceleration and undefined jerk at phase
 boundaries. Nonlinear jerk-limited planning, curvature-continuous blending,
 dynamic feed override, changes to active motion,
-real-time execution, hardware integration, G-code, and machine kinematics
+hard real-time guarantees, physical hardware integration, and mechanical kinematics integration
 remain outside this milestone.
 
 ## Development

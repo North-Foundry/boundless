@@ -87,7 +87,7 @@ exact time accounting. The failed invocation's candidate position and time
 are discarded; arbitrary internal state in third-party code cannot be rolled
 back. Faulted work is not automatically retried.
 
-The simulation crate's bounded `drive_executor` helper is documented in
+For machine simulation, use the production CNC with the virtual bus described in
 [simulation.md](simulation.md).
 
 ## Example

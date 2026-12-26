@@ -7,7 +7,8 @@ motion, an explicit runtime dialect. The conventional dialect is provided by
 ```rust
 use boundless_cnc::{Configuration, Controller, Error, MotionConfig};
 use boundless_runtime::Runtime;
-use boundless_standard::{VirtualBus, dialects::standard};
+use boundless_sim::VirtualBus;
+use boundless_standard::dialects::standard;
 
 fn create_controller(configuration: Configuration) -> Result<Controller, Error> {
     Controller::builder(configuration, VirtualBus::default(), MotionConfig::default())

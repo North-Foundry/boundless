@@ -1,7 +1,7 @@
 # Geometric path planning
 
 [Working three-axis example](../../crates/boundless-standard/examples/contour.rs) ·
-[Simulation](../../crates/boundless-sim/examples/contour_comparison.rs) ·
+[Simulation](../../crates/boundless-standard/examples/contour_comparison.rs) ·
 [Temporal planning](planning.md)
 
 ## Order of operations
