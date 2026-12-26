@@ -139,7 +139,7 @@ fn observe(event: Event) {
         Event::Accepted { version } => push(Kind::Accepted, version, 0, 0),
         Event::Acquired { version, exchange } => push(Kind::Acquired, version, exchange, 0),
         Event::Acknowledged { version } => push(Kind::Acknowledged, version, 0, 0),
-        Event::InputCommitStart { exchange, at } => push_at(
+        Event::InputAvailable { exchange, at } => push_at(
             Kind::InputAvailable,
             duration_ns(at.duration_since(*EPOCH.get().expect("benchmark clock"))),
             exchange,
@@ -791,8 +791,8 @@ fn analyze(rows: &[Row]) -> Samples {
                 hal.timestamp,
             ),
             (
-                "hal_input_to_commit_start",
-                "hal_input_to_commit_start_cycles",
+                "hal_input_to_availability",
+                "hal_input_to_availability_cycles",
                 hal.timestamp,
                 available.timestamp,
             ),
@@ -803,8 +803,8 @@ fn analyze(rows: &[Row]) -> Samples {
                 resume.timestamp,
             ),
             (
-                "input_commit_start_to_macro",
-                "input_commit_start_to_macro_cycles",
+                "input_availability_to_macro",
+                "input_availability_to_macro_cycles",
                 available.timestamp,
                 resume.timestamp,
             ),
@@ -909,7 +909,7 @@ fn define(
     .with_parameter("cycle_counts", "successful HAL returns in (start,end]")
     .with_parameter(
         "input_availability_probe",
-        "timestamp immediately before the atomic registry commit; lower bound on availability",
+        "timestamp after applying the full input transaction under the registry write lock",
     );
     let direction = if matches!(
         name,

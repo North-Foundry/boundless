@@ -450,6 +450,22 @@ impl AuthorizedTransaction {
             None,
         )
     }
+
+    /// Benchmark the publication boundary after applying the complete image
+    /// and before releasing the registry write lock to readers.
+    #[cfg(feature = "process-timing")]
+    pub fn commit_timed(self) -> Result<std::time::Instant, Error> {
+        let transaction = self.0.ok_or(Error::TransactionAborted)?;
+        publish_observed(
+            &transaction.shared,
+            transaction.staged,
+            false,
+            None,
+            None,
+            std::time::Instant::now,
+        )
+        .map(|(_, at)| at)
+    }
 }
 
 /**
@@ -459,13 +475,24 @@ impl AuthorizedTransaction {
  */
 pub(super) fn publish(
     shared: &Shared,
-    mut staged: Vec<Staged>,
+    staged: Vec<Staged>,
     reset: bool,
     cancelled: Option<&std::sync::atomic::AtomicBool>,
     closed: Option<&output::Handoff>,
 ) -> Result<u64, Error> {
+    publish_observed(shared, staged, reset, cancelled, closed, || ()).map(|(id, ())| id)
+}
+
+fn publish_observed<T>(
+    shared: &Shared,
+    mut staged: Vec<Staged>,
+    reset: bool,
+    cancelled: Option<&std::sync::atomic::AtomicBool>,
+    closed: Option<&output::Handoff>,
+    observe: fn() -> T,
+) -> Result<(u64, T), Error> {
     if staged.is_empty() {
-        return Ok(0);
+        return Ok((0, observe()));
     }
     let mut store = shared.store.write().map_err(|_| Error::Poisoned)?;
     let mut topology = false;
@@ -487,7 +514,7 @@ pub(super) fn publish(
     if topology {
         store.topology = store.generation;
     }
-    Ok(store.update_id)
+    Ok((store.update_id, observe()))
 }
 
 impl OutputReceipt {

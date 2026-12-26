@@ -995,8 +995,9 @@ checkpoint measurements do not revisit a replaced binary. The end-to-end
 test checks both passes using two implementations with known distinct return
 values and verifies replay.
 
-The process-latency workload records input availability as a lower bound: its
-probe timestamp precedes the atomic registry commit. A worker tick can wake a
-macro between the commit and any later observer probe, so a post-commit
-timestamp is not a safe ordering boundary. The total HAL-to-macro interval
-does not depend on this decomposition.
+The process-latency workload timestamps the complete input transaction under
+the registry write lock immediately before release. This measures logical
+availability. Lock release and reader scheduling count toward macro resumption.
+A probe after unlocking can race a macro already awake on a worker tick.
+The earlier commit-start probe at 57a4c03 gives only a lower bound. Keep
+those decompositions separate. Total HAL-to-macro time uses neither probe.

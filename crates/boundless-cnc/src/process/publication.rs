@@ -108,12 +108,13 @@ impl Publisher {
             writer.stage(&mut transaction, value)?;
         }
         #[cfg(feature = "process-timing")]
-        let commit_started = std::time::Instant::now();
+        let at = transaction.commit_timed()?;
+        #[cfg(not(feature = "process-timing"))]
         transaction.commit()?;
         #[cfg(feature = "process-timing")]
-        crate::process_timing::record(crate::process_timing::Event::InputCommitStart {
+        crate::process_timing::record(crate::process_timing::Event::InputAvailable {
             exchange: frame.acquired_for,
-            at: commit_started,
+            at,
         });
         for ((_, value), sample) in view.inputs.iter_mut().zip(&frame.inputs) {
             *value = *sample;

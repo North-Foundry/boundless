@@ -25,13 +25,11 @@ pub enum Event {
         /// Successfully transmitted output version.
         version: u64,
     },
-    /// The registry commit for an acquired input image is about to begin.
-    /// The timestamp is captured before the commit and is a lower bound on
-    /// operational availability.
-    InputCommitStart {
+    /// The complete input image has been applied under the registry write lock.
+    InputAvailable {
         /// Source HAL exchange ordinal.
         exchange: u64,
-        /// Time immediately before the atomic registry commit.
+        /// Time immediately before unlocking the published image.
         at: std::time::Instant,
     },
     /// The worker reaches the cutoff for acquiring output updates.

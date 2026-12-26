@@ -9,7 +9,7 @@ with a requested report cadence of 10 and 40 milliseconds rounded up to cycles.
 The virtual device introduces no artificial delay.
 
 The process-timing subject feature enables acceptance, acquisition, cutoff,
-acknowledgement availability and input commit-start probes. The input probe timestamp is captured immediately before the atomic registry commit and is a lower bound on operational availability; the total HAL-to-macro interval remains exact. An isolated fixed
+acknowledgement availability and input availability probes. The input timestamp follows atomic publication under the registry write lock, before readers can observe the new image. An isolated fixed
 atomic trace preserves each individual observation, joined by output version
 or input exchange ordinal. The HAL return timestamp is captured after the
 virtual bus succeeds. Each phase reports elapsed nanoseconds and actual
