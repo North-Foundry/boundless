@@ -363,12 +363,12 @@ fn revoked_confirmation_cannot_complete_a_subsequent_instruction() {
     let state = bindings();
     let old = Arc::new(Host::default());
     let (ctx, _) = ExecutionContext::new(state.clone(), PlanningPolicy::Continue, old.clone());
-    let mut previous = Box::pin(ctx.write_transmitted("/output", true));
+    let mut previous = std::pin::pin!(ctx.write_transmitted("/output", true));
     assert!(poll(previous.as_mut()).is_pending());
     old.lifecycle.store(2, Ordering::Release);
     let next = Arc::new(Host::default());
     let (fresh, _) = ExecutionContext::new(state, PlanningPolicy::Continue, next.clone());
-    let mut pending = Box::pin(fresh.write_transmitted("/output", true));
+    let mut pending = std::pin::pin!(fresh.write_transmitted("/output", true));
     assert!(poll(pending.as_mut()).is_pending());
     old.transmitted.store(true, Ordering::Release);
     assert!(matches!(
