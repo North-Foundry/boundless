@@ -200,7 +200,7 @@ pub fn run_benchmark(
         toolkit_path: PathBuf::from(env!("CARGO_MANIFEST_DIR")),
         toolkit: ToolkitMetadata::current(),
         lockfile_source: None,
-        subject_features: Vec::new(),
+        subject_features: definition.subject_features.clone(),
         toolkit_features: Vec::new(),
         target: None,
     };

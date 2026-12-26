@@ -198,6 +198,8 @@ pub struct BlbDefinition {
     pub target_name: String,
     /// Directory beside the definition where benchmark logs are stored.
     pub logs_dir: PathBuf,
+    /// Cargo features requested on the subject in the isolated benchmark harness.
+    pub subject_features: Vec<String>,
     /// Named, typed inputs supplied to the workload.
     pub parameters: BenchmarkParameters,
     /// Definition level measurement overrides, before CLI and profile resolution.
@@ -227,6 +229,7 @@ impl BlbDefinition {
 
         let mut description_lines = Vec::new();
         let mut checkpoints: Vec<BlbCheckpoint> = Vec::new();
+        let mut subject_features = Vec::new();
         let mut parameters = BenchmarkParameters::new();
         let mut measurement = BlbMeasurement::default();
         let mut benchmark_version = 1_u32;
@@ -264,6 +267,19 @@ impl BlbDefinition {
                             description,
                         });
                         section = Section::Checkpoint(checkpoints.len() - 1);
+                    }
+                    "feature" => {
+                        let name = rest.trim();
+                        if !valid_identifier(name)
+                            || subject_features.iter().any(|existing| existing == name)
+                        {
+                            return Err(BlbError::Syntax {
+                                line: line_number,
+                                message: "expected one unique subject feature name".into(),
+                            });
+                        }
+                        subject_features.push(name.to_owned());
+                        section = Section::Other;
                     }
                     "parameter" => {
                         let (name, rest) = split_token(rest);
@@ -386,6 +402,7 @@ impl BlbDefinition {
             implementation_path,
             target_name: benchmark_name,
             logs_dir,
+            subject_features,
             parameters,
             measurement,
             checkpoints,
@@ -846,6 +863,21 @@ Reduced temporary allocations during state access.
 "#;
 
     const PATH: &str = "crates/boundless-state/benches/performance/memory/memory.blb";
+
+    #[test]
+    fn features_are_explicit_validated_and_fingerprinted() {
+        let baseline = BlbDefinition::parse(PATH, VALID).unwrap();
+        assert!(baseline.subject_features.is_empty());
+        let enabled = format!("{VALID}>>> feature process-timing\n");
+        let definition = BlbDefinition::parse(PATH, &enabled).unwrap();
+        assert_eq!(definition.subject_features, ["process-timing"]);
+        assert_ne!(baseline.fingerprint, definition.fingerprint);
+        for invalid in ["process-timing", "a b", "x/y", "", "x\""] {
+            assert!(
+                BlbDefinition::parse(PATH, &format!("{enabled}>>> feature {invalid}")).is_err()
+            );
+        }
+    }
 
     #[test]
     fn parses_title_description_checkpoints_parameters_and_settings() {

@@ -974,3 +974,12 @@ Logical waiting for an external condition is separate from dispatch cost.
 Desktop measurements include scheduling effects and do not establish hard
 real time guarantees. Use the runner's report and comparison status for
 reproducible results; do not infer significance from tolerance alone.
+
+## Feature-gated probes
+
+A definition may opt into a subject crate feature with
+`>>> feature process-timing`. Use one directive per feature. The isolated
+harness enables the requested features on the subject dependency. The
+definition fingerprint includes each directive and replay uses the recorded
+build features. A historical revision without the feature cannot supply these
+observations. Use an unchanged shared workload for historical comparison.
