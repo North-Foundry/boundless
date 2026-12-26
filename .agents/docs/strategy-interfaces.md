@@ -80,7 +80,7 @@ A failed bus exchange cannot publish an unexchanged reference.
 
 - [Square with arbitrary order and bidirectional compound path](../../crates/boundless-cnc/tests/traversals.rs)
   uses the SDK, CNC and virtual drives without standard strategies.
-- [Standard radial strategy](../../crates/boundless-sim/tests/radial_traversals.rs)
+- [Standard radial strategy](../../crates/boundless-cnc/tests/radial_traversals.rs)
   runs through exactly the same API. The simulation crate depends on CNC
   only for tests. Standard needs no private controller access.
 - [Lifecycle and faults](../../crates/boundless-cnc/tests/traversal_lifecycle.rs)

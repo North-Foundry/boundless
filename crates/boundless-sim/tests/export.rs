@@ -1,4 +1,4 @@
-use boundless_sdk::hal::{Feedback, Setpoint};
+use boundless_hal::{Feedback, Setpoint};
 use boundless_sim::trace::Trace;
 use std::{io, time::Duration};
 

@@ -1,4 +1,4 @@
-use boundless_sdk::hal::{
+use boundless_hal::{
     Axis, Bus, DriveFault, DriveState, Feedback, ProcessInputs, ProcessOutputs, Setpoint,
 };
 use boundless_sim::VirtualBus;

@@ -7,8 +7,3 @@ authors.workspace = true
 
 [dependencies]
 boundless-hal.workspace = true
-
-[dev-dependencies]
-boundless-cnc.workspace = true
-boundless-sdk.workspace = true
-boundless-standard.workspace = true
