@@ -5,6 +5,8 @@ use crate::{AxisKinematicLimits, TraversalPath, TraversalSequence};
 /// Source selected for one operation.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum OperationKind {
+    /// A settled executable instruction, possibly awaiting a child movement.
+    Instruction,
     Planned,
     Reactive,
     Traversal,

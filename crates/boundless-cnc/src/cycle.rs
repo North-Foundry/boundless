@@ -263,6 +263,7 @@ pub(crate) fn drive<const OBSERVE_TIMING: bool, E: MotionExecution>(
         let sleep_started = if OBSERVE_TIMING { Instant::now() } else { last };
         let wake_deadline = deadline;
         if let Err(error) = scheduler.wait_until(deadline) {
+            execution.revoke();
             drop(bus);
             // Revoke any streaming publisher before reporting the terminal fault.
             let traversals = execution
@@ -384,6 +385,7 @@ pub(crate) fn drive<const OBSERVE_TIMING: bool, E: MotionExecution>(
             });
         }
     };
+    execution.revoke();
     drop(bus);
     drop(rejected);
     let traversals = execution

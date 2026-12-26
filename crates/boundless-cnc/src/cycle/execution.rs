@@ -32,6 +32,8 @@ pub(crate) enum Action<StartInput> {
  * bounded and nonblocking, with storage prepared before the cycle.
  */
 pub(crate) trait MotionExecution: MotionSource {
+    /** Revoke asynchronous capabilities before potentially slow bus shutdown. */
+    fn revoke(&self) {}
     /** Input transferred to the cyclic owner when execution starts. */
     type Start;
 

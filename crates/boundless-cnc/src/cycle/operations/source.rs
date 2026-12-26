@@ -9,6 +9,7 @@ use crate::{controller::traversals, producer::Stream};
 use boundless_sdk::{Path, PathElement, TraversalPath};
 
 pub(super) enum Source {
+    Instruction(instruction::Instruction),
     Planned(Box<(Clock, Option<Stream>)>),
     Reactive(Box<FinitePath>),
     Traversal(Box<ReactiveTraversalSequence<'static>>, usize),
@@ -65,6 +66,7 @@ impl Source {
      */
     pub(super) fn status(&self) -> (Execution, Option<&'static str>) {
         match self {
+            Self::Instruction(i) => i.status(),
             Self::Planned(pair) => pair.0.status(),
             Self::Reactive(path) => path.status(),
             Self::Traversal(sequence, _) => sequence.status(),
@@ -76,6 +78,7 @@ impl Source {
      */
     pub(super) fn kind(&self) -> OperationKind {
         match self {
+            Self::Instruction(_) => OperationKind::Instruction,
             Self::Planned(_) => OperationKind::Planned,
             Self::Reactive(_) => OperationKind::Reactive,
             Self::Traversal(..) => OperationKind::Traversal,
@@ -88,6 +91,7 @@ impl Source {
      */
     pub(super) fn apply(&mut self, action: Action<()>, sample: &Sample) {
         match self {
+            Self::Instruction(i) => i.apply(action),
             Self::Planned(pair) => match action {
                 Action::Start(()) => {
                     if let Some(stream) = pair.1.take() {
@@ -108,6 +112,7 @@ impl Source {
      */
     pub(super) fn prepare(&mut self, sample: &mut Sample, count: usize, period: Duration) {
         match self {
+            Self::Instruction(_) => {}
             Self::Planned(pair) => pair.0.prepare(sample, count, period),
             Self::Reactive(path) => path.prepare(sample, count, period),
             Self::Traversal(sequence, _) => sequence.prepare(sample, count, period),
@@ -125,6 +130,7 @@ impl Source {
         publisher: &mut Publisher,
     ) {
         match self {
+            Self::Instruction(i) => i.prepare(),
             Self::Planned(pair) => pair.0.settle(sample, count, seconds),
             Self::Reactive(path) => path.settle(sample, count, seconds),
             Self::Traversal(sequence, _) => {
@@ -140,6 +146,7 @@ impl MotionSource for Source {
      */
     fn axis_ownership(&self, count: usize) -> Result<AxisOwnership, AxisOwnershipError> {
         match self {
+            Self::Instruction(_) => AxisOwnership::all(count),
             Self::Planned(pair) => pair.0.axis_ownership(count),
             Self::Reactive(path) => path.axis_ownership(count),
             Self::Traversal(sequence, _) => sequence.axis_ownership(count),
@@ -151,6 +158,7 @@ impl MotionSource for Source {
      */
     fn evaluate(&mut self, context: CycleContext<'_>) -> MotionOutput<'_> {
         match self {
+            Self::Instruction(_) => MotionOutput::Pending,
             Self::Planned(pair) => pair.0.evaluate(context),
             Self::Reactive(path) => path.evaluate(context),
             Self::Traversal(sequence, _) => sequence.evaluate(context),

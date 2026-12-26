@@ -90,7 +90,7 @@ impl Controller {
                     (bus, layout, outputs, process.mapping),
                     scheduler,
                     observe,
-                    |_| {
+                    |_, _| {
                         Ok((
                             cycle::path_clock::Clock::persistent(ownership, retire),
                             None,
@@ -107,7 +107,7 @@ impl Controller {
                     (bus, layout, outputs, process.mapping),
                     scheduler,
                     observe,
-                    |sample| {
+                    |sample, _| {
                         let mut reactive = Reactive::new(axis, count, limits, sample)?;
                         let mailbox = reactive.connect(process_velocity);
                         Ok((reactive, mailbox))
@@ -139,10 +139,13 @@ impl Controller {
                     (bus, layout, outputs, process.mapping),
                     scheduler,
                     observe,
-                    |sample| {
+                    |sample, process| {
+                        if let (Some((_, mapping)), Some(rt)) = (&process, &runtime) {
+                            mapping.validate_planning(rt)?;
+                        }
                         let execution = cycle::operations::Operations::prepare(
                             operations, compatible, &axes, limits, sample, publisher, runtime,
-                            capacity,
+                            capacity, process,
                         )?;
                         snapshot.lock().map_err(|_| Error::Unavailable)?.operation =
                             Some(execution.operation_status());
@@ -165,7 +168,7 @@ impl Controller {
                     (bus, layout, outputs, process.mapping),
                     scheduler,
                     observe,
-                    |sample| {
+                    |sample, _| {
                         let execution = super::traversals::prepare(
                             sequence,
                             physical,
@@ -199,7 +202,7 @@ impl Controller {
                     (bus, layout, outputs, process.mapping),
                     scheduler,
                     observe,
-                    |sample| {
+                    |sample, _| {
                         let mut source = Reactive::new(reactive_axis, count, limits, sample)?;
                         let mailbox = source.connect(process_velocity);
                         let pair = Composite::new(
@@ -232,7 +235,10 @@ impl Controller {
         ),
         mut scheduler: impl CycleScheduler,
         observe: impl FnMut(CycleTiming) + Send + 'static,
-        build: impl FnOnce(&Sample) -> Result<(E, Option<Arc<crate::velocity_stream::Mailbox>>), Error>,
+        build: impl FnOnce(
+            &Sample,
+            Option<(Registry, Arc<crate::process::Publisher>)>,
+        ) -> Result<(E, Option<Arc<crate::velocity_stream::Mailbox>>), Error>,
         channel: impl FnOnce(Sender<Action<E::Start>>) -> Actions,
         runtime: Option<Arc<Runtime>>,
     ) -> Result<Self, Error>
@@ -250,6 +256,9 @@ impl Controller {
         } else {
             (Registry::new(), None, None)
         };
+        if let (Some(mapping), Some(rt)) = (&publisher, &runtime) {
+            mapping.validate_planning(rt)?;
+        }
         let mut sample = bus.initialize(&axes, limits.cycle)?;
         if channel_id != bus.0.channel_layout().map(|layout| layout.id())
             || sample.inputs.channels() != layout.inputs
@@ -258,7 +267,10 @@ impl Controller {
             return Err(Error::Configuration);
         }
         sample.outputs = outputs;
-        let (execution, velocity) = build(&sample)?;
+        let (execution, velocity) = build(
+            &sample,
+            publisher.as_ref().map(|p| (registry.clone(), p.clone())),
+        )?;
         let ownership = execution
             .axis_ownership(count)
             .map_err(|_| Error::Configuration)?;

@@ -103,6 +103,7 @@ pub fn trial(
         publisher,
         Some(runtime.clone()),
         4,
+        None,
     )
     .unwrap();
     assert_eq!(
@@ -125,6 +126,7 @@ pub fn trial(
         } else {
             boundary_prepares = 0;
             match status.kind {
+                OperationKind::Instruction => unreachable!(),
                 OperationKind::Planned => 0,
                 OperationKind::Reactive => 1,
                 OperationKind::Traversal => 2,

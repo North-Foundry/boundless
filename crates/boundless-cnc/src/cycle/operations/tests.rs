@@ -63,6 +63,7 @@ fn prepare_run(
         publisher,
         Some(Arc::new(runtime)),
         4,
+        None,
     )
     .unwrap();
     (run, sample, reader)

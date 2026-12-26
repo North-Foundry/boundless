@@ -1,6 +1,8 @@
 //! Settled, sequential handoffs on one cyclic worker.
 
+mod instruction;
 mod pipeline;
+use std::sync::atomic::Ordering::{Acquire, Release};
 mod source;
 use pipeline::{Message, Pipeline};
 use std::sync::Arc;
@@ -51,6 +53,8 @@ enum Boundary {
 
 pub(crate) struct Operations {
     pipeline: Pipeline,
+    timed_out: bool,
+    generation: usize,
     entry: Option<Box<Entry>>,
     kind: OperationKind,
     total: usize,
@@ -77,6 +81,7 @@ impl Operations {
         publisher: Publisher,
         runtime: Option<Arc<Runtime>>,
         capacity: usize,
+        process: Option<(boundless_state::Registry, Arc<crate::process::Publisher>)>,
     ) -> Result<Self, Error> {
         let ownership = AxisOwnership::all(axes.len()).map_err(|_| Error::Configuration)?;
         let total = operations.len();
@@ -88,12 +93,15 @@ impl Operations {
             sample.clone(),
             runtime,
             capacity,
+            process,
         )?;
         let Ok(Message::Ready(entry)) = pipeline.ready.recv() else {
             return Err(Error::Configuration);
         };
         Ok(Self {
             current: 0,
+            timed_out: false,
+            generation: 0,
             kind: entry.source.kind(),
             entry: Some(entry),
             pipeline,
@@ -147,7 +155,8 @@ impl Operations {
         self.kind = entry.source.kind();
         self.boundary = None;
         if let Source::Traversal(_, size) = &entry.source {
-            self.publisher.select(index, *size);
+            self.generation = self.generation.wrapping_add(1);
+            self.publisher.select(self.generation, *size);
         }
         entry.source.apply(Action::Start(()), sample);
     }
@@ -199,6 +208,10 @@ impl MotionSource for Operations {
 }
 
 impl MotionExecution for Operations {
+    fn revoke(&self) {
+        self.pipeline.cancel();
+    }
+
     type Start = ();
 
     /**
@@ -239,6 +252,12 @@ impl MotionExecution for Operations {
         if self.fault.is_some() {
             return;
         }
+        match action {
+            Action::Pause => self.pipeline.control.paused.store(true, Release),
+            Action::Resume => self.pipeline.control.paused.store(false, Release),
+            Action::Stop => self.pipeline.cancel(),
+            Action::Start(()) => {}
+        }
         if let Some(state) = &mut self.boundary {
             match action {
                 Action::Stop => {
@@ -263,6 +282,10 @@ impl MotionExecution for Operations {
      * At most one operation can start per tick.
      */
     fn prepare(&mut self, sample: &mut Sample, count: usize, period: Duration) {
+        if self.timed_out && self.status().0 == Execution::Stopped {
+            self.fault = Some("INSTRUCTION_TIMEOUT");
+            return;
+        }
         match self.boundary {
             Some(Boundary::Confirm) => {
                 self.boundary = Some(Boundary::Advance);
@@ -291,6 +314,21 @@ impl MotionExecution for Operations {
      * completed entry only after one confirming exchange.
      */
     fn settle(&mut self, sample: &Sample, count: usize, seconds: f64) {
+        let control = &self.pipeline.control;
+        if self.status().0 == Execution::Running
+            && !control.paused.load(Acquire)
+            && control.executing.load(Acquire)
+        {
+            let dt = Duration::from_secs_f64(seconds).as_nanos() as u64;
+            let elapsed = control.elapsed.fetch_add(dt, Release).saturating_add(dt);
+            if elapsed >= control.deadline.load(Acquire) {
+                self.timed_out = true;
+                self.apply(Action::Stop, sample);
+                if self.status().0 == Execution::Stopped {
+                    self.fault = Some("INSTRUCTION_TIMEOUT");
+                }
+            }
+        }
         if self.boundary.is_some() || !self.status().0.active() {
             return;
         }
@@ -298,6 +336,9 @@ impl MotionExecution for Operations {
         source.settle(sample, count, seconds, &mut self.publisher);
         if matches!(source.status().0, Execution::Stopped | Execution::Faulted) {
             self.pipeline.cancel();
+            if self.timed_out && source.status().0 == Execution::Stopped {
+                self.fault = Some("INSTRUCTION_TIMEOUT");
+            }
         }
         if source.status() == (Execution::Completed, None) {
             self.boundary = Some(Boundary::Confirm);
