@@ -1,6 +1,4 @@
-use std::{path::PathBuf, time::Duration};
-
-use boundless_sdk::Scalar;
+use std::time::Duration;
 
 use crate::error::ArgumentError;
 
@@ -75,28 +73,6 @@ pub(crate) fn parse_options(
 }
 
 /**
- * Return the value of a required option or a clear missing-option error.
- */
-pub(crate) fn required<'a>(options: &'a Options, name: &str) -> Result<&'a str, ArgumentError> {
-    options
-        .value(name)
-        .ok_or_else(|| ArgumentError(format!("missing required option `--{name}`")))
-}
-
-/**
- * Return a required nonempty output path.
- */
-pub(crate) fn required_path(options: &Options, name: &str) -> Result<PathBuf, ArgumentError> {
-    let path = required(options, name)?;
-    if path.is_empty() {
-        return Err(ArgumentError(format!(
-            "option `--{name}` must not be empty"
-        )));
-    }
-    Ok(PathBuf::from(path))
-}
-
-/**
  * Parse nonempty axis names in their declared order.
  */
 pub(crate) fn split_names(value: &str, option: &str) -> Result<Vec<String>, ArgumentError> {
@@ -107,24 +83,6 @@ pub(crate) fn split_names(value: &str, option: &str) -> Result<Vec<String>, Argu
         )));
     }
     Ok(names.into_iter().map(str::to_owned).collect())
-}
-
-/**
- * Parse a comma-separated list of finite decimal coordinates.
- */
-pub(crate) fn split_numbers(value: &str, option: &str) -> Result<Vec<Scalar>, ArgumentError> {
-    value
-        .split(',')
-        .map(|part| {
-            let number = part.trim().parse::<Scalar>().map_err(|_| {
-                ArgumentError(format!("`--{option}` contains invalid number `{part}`"))
-            })?;
-            if !number.is_finite() {
-                return Err(ArgumentError(format!("`--{option}` values must be finite")));
-            }
-            Ok(number)
-        })
-        .collect()
 }
 
 /**

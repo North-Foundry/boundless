@@ -4,7 +4,6 @@ mod arguments;
 mod error;
 mod options;
 mod simulation;
-mod summary;
 
 use arguments::{Arguments, parse_arguments};
 use std::error::Error;
@@ -47,7 +46,7 @@ fn run(arguments: Vec<String>) -> Result<(), Box<dyn Error>> {
         }
         Arguments::Simulate(config) => {
             let result = simulation::execute(config)?;
-            println!("{}", summary::format(&result));
+            println!("{result}");
             Ok(())
         }
     }

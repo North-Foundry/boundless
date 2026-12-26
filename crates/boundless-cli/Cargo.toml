@@ -10,9 +10,8 @@ name = "boundless"
 path = "src/main.rs"
 
 [dependencies]
-boundless-sdk.workspace = true
+boundless-cnc.workspace = true
+boundless-runtime.workspace = true
 boundless-sim.workspace = true
-
-[dev-dependencies]
-serde_json.workspace = true
+boundless-standard.workspace = true
 tempfile.workspace = true

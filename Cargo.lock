@@ -45,9 +45,10 @@ dependencies = [
 name = "boundless-cli"
 version = "0.1.0"
 dependencies = [
- "boundless-sdk",
+ "boundless-cnc",
+ "boundless-runtime",
  "boundless-sim",
- "serde_json",
+ "boundless-standard",
  "tempfile",
 ]
 
@@ -61,6 +62,7 @@ dependencies = [
  "boundless-runtime",
  "boundless-scheduling",
  "boundless-sdk",
+ "boundless-sim",
  "boundless-standard",
  "boundless-state",
  "crossbeam-channel",
@@ -179,11 +181,9 @@ name = "boundless-sim"
 version = "0.1.0"
 dependencies = [
  "boundless-cnc",
+ "boundless-hal",
  "boundless-sdk",
  "boundless-standard",
- "serde_json",
- "tempfile",
- "thiserror",
 ]
 
 [[package]]
