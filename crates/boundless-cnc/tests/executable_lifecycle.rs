@@ -156,8 +156,12 @@ fn input_faults_permissions_and_foreign_completion() {
     drop(motion);
     assert!(!host.motion_started.load(Ordering::Acquire));
     let (foreign, foreign_key) = ExecutionContext::new(state, PlanningPolicy::Continue, host);
-    assert!(!key.accept(foreign.complete().unwrap()));
-    assert!(!foreign_key.accept(ctx.complete().unwrap()));
+    assert!(key.accept(foreign.complete().unwrap(), || false).is_err());
+    assert!(
+        foreign_key
+            .accept(ctx.complete().unwrap(), || false)
+            .is_err()
+    );
 }
 
 use boundless_cnc::{Axis, Configuration, Controller, Limits, MotionConfig};
@@ -219,6 +223,14 @@ impl ExecutableInstruction for Task {
                     .await?
             }
             6 => ctx.sleep(Duration::from_millis(100)).await?,
+            7 => {
+                // Simulate proprietary work that does not yield to the executor.
+                wait_for(|| self.entered.load(Ordering::Acquire) == 2);
+                let result = ctx.complete();
+                self.entered
+                    .store(if result.is_err() { 3 } else { 4 }, Ordering::Release);
+                return result;
+            }
             _ => unreachable!(),
         }
         ctx.complete()
@@ -315,6 +327,8 @@ fn controller_pause_resume_and_stop() {
         }
         assert_eq!(entered.load(Ordering::Acquire), 1);
         cnc.try_shutdown().unwrap();
+        drop(cnc);
+        wait_for(|| Arc::strong_count(&entered) == 1);
     }
 }
 
@@ -326,7 +340,8 @@ fn controller_faults_instructions_and_hardware() {
         (4, false, "INSTRUCTION_PANIC"),
         (1, true, "DRIVE_FAULT"),
     ] {
-        let cnc = controller(mode, Arc::new(AtomicUsize::new(0)), fault);
+        let entered = Arc::new(AtomicUsize::new(0));
+        let cnc = controller(mode, entered.clone(), fault);
         assert!(matches!(
             cnc.start(),
             Ok(()) | Err(boundless_cnc::Error::Fault)
@@ -337,6 +352,8 @@ fn controller_faults_instructions_and_hardware() {
         assert!(
             matches!(cnc.try_shutdown(),Err(boundless_cnc::ShutdownError::Motion(actual)) if actual==code)
         );
+        drop(cnc);
+        wait_for(|| Arc::strong_count(&entered) == 1);
     }
 }
 
@@ -364,5 +381,60 @@ fn motion_cancellation_and_transmission_wait() {
     let (ctx, _) = ExecutionContext::new(state, PlanningPolicy::Barrier, other.clone());
     let token = ctx.complete().unwrap();
     other.lifecycle.store(2, Ordering::Release);
-    assert!(!key.accept(token));
+    assert!(key.accept(token, || false).is_err());
+}
+
+#[test]
+fn stop_revokes_a_blocked_poll_without_waiting_for_it() {
+    let entered = Arc::new(AtomicUsize::new(0));
+    let cnc = controller(7, entered.clone(), false);
+    cnc.start().unwrap();
+    wait_for(|| entered.load(Ordering::Acquire) == 1);
+    cnc.stop().unwrap();
+    let registry = cnc.registry();
+    wait_for(|| registry.read("/cnc/execution").unwrap() == "stopped");
+    entered.store(2, Ordering::Release);
+    wait_for(|| entered.load(Ordering::Acquire) >= 3);
+    assert_eq!(entered.load(Ordering::Acquire), 3);
+    assert_eq!(registry.read("/cnc/execution").unwrap(), "stopped");
+    cnc.try_shutdown().unwrap();
+    drop(cnc);
+    wait_for(|| Arc::strong_count(&entered) == 1);
+}
+
+#[test]
+fn cancellation_during_staging_does_not_publish() {
+    let host = Arc::new(Host::default());
+    let state = bindings();
+    let (ctx, _) = ExecutionContext::new(state.clone(), PlanningPolicy::Barrier, host.clone());
+    let mut write = std::pin::pin!(ctx.transaction(|batch| {
+        batch.set("/output", true)?;
+        host.lifecycle.store(2, Ordering::Release);
+        Ok(())
+    }));
+    assert!(matches!(poll(write.as_mut()), Poll::Ready(Err(_))));
+    assert!(!state.read::<bool>("/output").unwrap().read().unwrap());
+}
+
+#[test]
+fn pause_at_terminal_poll_retains_the_original_token() {
+    let host = Arc::new(Host::default());
+    let (ctx, key) = ExecutionContext::new(bindings(), PlanningPolicy::Continue, host.clone());
+    host.lifecycle.store(1, Ordering::Release);
+    let token = ctx.complete().unwrap();
+    let mut waits = 0;
+    key.accept(token, || {
+        waits += 1;
+        host.lifecycle.store(0, Ordering::Release);
+        true
+    })
+    .unwrap();
+    assert_eq!(waits, 1);
+    let (ctx, key) = ExecutionContext::new(bindings(), PlanningPolicy::Continue, host.clone());
+    let token = ctx.complete().unwrap();
+    host.lifecycle.store(2, Ordering::Release);
+    assert_eq!(
+        key.accept(token, || panic!("cancelled host")),
+        Err(ExecutionError("INSTRUCTION_CANCELLED"))
+    );
 }

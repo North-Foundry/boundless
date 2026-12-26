@@ -150,11 +150,24 @@ pub struct CompletionKey(Arc<Instance>);
 
 impl CompletionKey {
     /**
-     * Consume the sole token and reject foreign or inactive instances.
+     * Consume both halves once. Retain the token across a pause racing
+     * the final poll and recheck cancellation after each host notification.
      */
-    pub fn accept(&self, completion: InstructionCompletion) -> bool {
-        Arc::ptr_eq(&self.0, &completion.0)
-            && self.0.host.lifecycle() == InstructionLifecycle::Active
+    pub fn accept(
+        self,
+        completion: InstructionCompletion,
+        mut wait: impl FnMut() -> bool,
+    ) -> Result<(), ExecutionError> {
+        if !Arc::ptr_eq(&self.0, &completion.0) {
+            return Err(ExecutionError("INVALID_COMPLETION"));
+        }
+        loop {
+            match self.0.host.lifecycle() {
+                InstructionLifecycle::Active => return Ok(()),
+                InstructionLifecycle::Paused if wait() => continue,
+                _ => return Err(ExecutionError("INSTRUCTION_CANCELLED")),
+            }
+        }
     }
 }
 
@@ -194,12 +207,12 @@ impl ExecutionContext {
     }
 
     /**
-     * Guard synchronous access and the final commit after user callbacks.
+     * An admitted poll can finish synchronous reads or stage values during
+     * a concurrent pause. Publication and acknowledgement wait for resume.
      */
-    fn check_active(&self) -> Result<(), ExecutionError> {
+    fn check_live(&self) -> Result<(), ExecutionError> {
         match self.lifecycle() {
-            InstructionLifecycle::Active => Ok(()),
-            InstructionLifecycle::Paused => Err(ExecutionError("instruction paused")),
+            InstructionLifecycle::Active | InstructionLifecycle::Paused => Ok(()),
             InstructionLifecycle::Cancelled => Err(ExecutionError("instruction cancelled")),
         }
     }
@@ -228,7 +241,7 @@ impl ExecutionContext {
      * Read a declared dependency and validate process input freshness.
      */
     pub fn read<T: Clone + 'static>(&self, path: &str) -> Result<T, ExecutionError> {
-        self.check_active()?;
+        self.check_live()?;
         let reader = self
             .bindings
             .read::<T>(path)
@@ -352,10 +365,7 @@ impl ExecutionContext {
      * Consume all context capabilities to issue a unique terminal token.
      */
     pub fn complete(self) -> Result<InstructionCompletion, ExecutionError> {
-        if self.lifecycle() == InstructionLifecycle::Cancelled {
-            return Err(ExecutionError("instruction cancelled"));
-        }
-        // The executor retains terminal evidence until active admission.
+        self.check_live()?;
         Ok(InstructionCompletion(self.instance))
     }
 }
@@ -379,7 +389,7 @@ impl InstructionTransaction<'_> {
             .pending
             .take()
             .ok_or(ExecutionError("transaction aborted"))?;
-        self.context.check_active()?;
+        self.context.check_live()?;
         match self.context.lifetime(path)? {
             StateLifetime::Runtime => {}
             StateLifetime::ProcessInput => {

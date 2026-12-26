@@ -40,12 +40,7 @@ pub fn execute_instruction(
         loop {
             active(&mut wait)?;
             if let Poll::Ready(result) = future.as_mut().poll(&mut cx) {
-                let token = result?;
-                active(&mut wait)?;
-                return key
-                    .accept(token)
-                    .then_some(())
-                    .ok_or(ExecutionError("INVALID_COMPLETION"));
+                return key.accept(result?, &mut wait);
             }
             if !wait() {
                 return Err(ExecutionError("INSTRUCTION_CANCELLED"));
