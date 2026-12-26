@@ -97,3 +97,8 @@ harness = false
 name = "mixed_stream"
 path = "benches/performance/mixed_stream/mixed_stream.rs"
 harness = false
+
+[[bench]]
+name = "executable"
+path = "benches/performance/executable/executable.rs"
+harness = false

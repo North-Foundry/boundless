@@ -1,0 +1,34 @@
+# Executable instruction ordering and effects
+
+One streamed planned chunk contains motion on both sides of a Continue
+instruction. The instruction publishes a mapped digital output and waits
+for the corresponding HAL exchange. No external condition delay is imposed.
+The controller uses a single queued entry and one millisecond logical cycles.
+
+Worker latency spans wake to finish. Retain individual cycles, complete
+nonoverlapping 32-cycle means, and cycles where the observed task phase
+changes. Phase changes are sampled at cycle finish and need not coincide
+with the exact handoff instruction. Dispatch spans task future creation
+to its first poll. Publication measures the first poll of write_transmitted;
+transmission spans write invocation to successful bus exchange; synchronization
+spans that exchange to return from write_transmitted. Completion spans token
+creation to the next observed cycle finish, including scheduling delay.
+Shutdown measures controller shutdown including thread joins and reclamation.
+The whole trial includes setup, execution, status polling and shutdown.
+Desktop scheduling affects all timing metrics.
+
+Producer peak is requested heap on the planner thread from the first source
+pull until source destruction. It excludes allocations before the first
+pull and after source destruction, and excludes other threads. The source
+and timing observation buffer are created before this interval. This is
+a deterministic allocation observation, not resident memory.
+
+The API first exists in this workload revision. Compare the shared mixed_stream workload separately.
+>>> setting modes latency,memory
+>>> setting warmup_operations 1
+>>> setting iterations 1
+>>> setting repetitions 32
+>>> setting max_samples 256
+>>> setting sampling_budget_ms 60000
+>>> setting relative_sample_error 0.03
+>>> version 1
