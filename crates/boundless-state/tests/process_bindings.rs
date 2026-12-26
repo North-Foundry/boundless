@@ -261,3 +261,56 @@ fn mapping_validators_check_live_registrations() {
         Err(Error::StaleHandle(_))
     ));
 }
+
+/**
+ * Equal requests are distinct writes while unrelated leaves keep their IDs.
+ */
+#[test]
+fn snapshots_pair_values_with_exact_transaction_ids() {
+    let registry = Registry::new();
+    assert!(registry.same_registry(&registry.clone()));
+    assert!(!registry.same_registry(&Registry::new()));
+    let owner = registry.authority();
+    let mut component = Component::default();
+    for path in ["/left", "/right"] {
+        component.declare(
+            StateDefinition::new(path, false)
+                .allow_read(&owner)
+                .allow_write(&owner),
+        );
+        component.require_read_write::<bool>(path);
+    }
+    let mut schema = StateSchema::default();
+    let id = schema.add(&owner, component);
+    let linked = registry.link(schema).unwrap();
+    let bindings = linked.bindings(id).unwrap();
+    let left = bindings.read_write::<bool>("/left").unwrap();
+    let right = bindings.read_write::<bool>("/right").unwrap();
+    let mut batch = bindings.transaction();
+    batch.set(left.writer(), true).unwrap();
+    batch.set(right.writer(), true).unwrap();
+    let first = batch.commit_versioned().unwrap();
+    assert_ne!(first, 0);
+    let before = bindings.snapshot().unwrap();
+    let mut repeat = bindings.transaction();
+    repeat.set(left.writer(), true).unwrap();
+    let second = repeat.commit_versioned().unwrap();
+    let mut cancelled = bindings.transaction();
+    cancelled.set(left.writer(), false).unwrap();
+    cancelled.set(right.writer(), false).unwrap();
+    let revoked = std::sync::atomic::AtomicBool::new(true);
+    assert!(cancelled.commit_unless_cancelled(Some(&revoked)).is_err());
+    assert!(second > first);
+    let after = bindings.snapshot().unwrap();
+    left.write(false).unwrap();
+    assert_eq!(before.read_versioned(left.reader()).unwrap(), (true, first));
+    assert_eq!(after.read_versioned(left.reader()).unwrap(), (true, second));
+    assert_eq!(after.read_versioned(right.reader()).unwrap(), (true, first));
+    let (value, version) = bindings
+        .snapshot()
+        .unwrap()
+        .read_versioned(left.reader())
+        .unwrap();
+    assert!(!value);
+    assert!(version > second);
+}

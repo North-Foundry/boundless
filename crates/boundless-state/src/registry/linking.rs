@@ -167,7 +167,7 @@ impl LinkedState {
                 changed: false,
             })
             .collect();
-        capabilities::publish(&self.registry.shared, staged, true)
+        capabilities::publish(&self.registry.shared, staged, true, None).map(|_| ())
     }
 }
 

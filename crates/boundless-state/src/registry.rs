@@ -20,6 +20,7 @@ use std::sync::{Arc, Mutex, RwLock};
 use thiserror::Error as ThisError;
 
 struct Entry {
+    update_id: u64,
     publication: Arc<dyn Publication>,
     version: u64,
     path: Arc<str>,
@@ -140,6 +141,8 @@ impl<T: Send + Sync + 'static> Publication for SchemaValue<T> {
 
 #[derive(Default)]
 struct Store {
+    // Equal writes still identify separate process requests.
+    update_id: u64,
     phase: Phase,
     entries: BTreeMap<Arc<str>, u64>,
     by_id: HashMap<u64, Entry>,
@@ -160,6 +163,7 @@ impl Store {
         self.by_id.insert(
             id,
             Entry {
+                update_id: 0,
                 publication,
                 path,
                 version,
@@ -379,6 +383,13 @@ impl Default for Registry {
 }
 
 impl Registry {
+    /**
+     * Check whether both owners share the same registry storage.
+     */
+    pub fn same_registry(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.shared, &other.shared)
+    }
+
     /// Create an empty registry that can be shared across threads.
     pub fn new() -> Self {
         Self {
@@ -750,6 +761,7 @@ fn current_entry<'a>(store: &'a Store, staged: &Staged) -> Result<&'a Entry, Err
  */
 #[inline(always)]
 fn commit_locked(store: &mut Store, staged: &mut [Staged]) {
+    store.update_id += 1;
     if staged.iter().any(|staged_entry| staged_entry.changed) {
         store.generation += 1;
     }
@@ -761,6 +773,7 @@ fn commit_locked(store: &mut Store, staged: &mut [Staged]) {
                 .by_id
                 .get_mut(&registration_id)
                 .expect("validated staged entry");
+            entry.update_id = store.update_id;
             let previous_version = entry.version;
             std::mem::swap(&mut entry.publication, &mut staged_entry.publication);
             if staged_entry.changed {

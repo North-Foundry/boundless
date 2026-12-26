@@ -70,7 +70,7 @@ impl<T: 'static> WriteHandle<T> {
  */
 pub struct ReadSnapshot {
     registry_id: u64,
-    publications: BTreeMap<u64, Arc<dyn Publication>>,
+    publications: BTreeMap<u64, (Arc<dyn Publication>, u64)>,
 }
 
 impl ReadSnapshot {
@@ -79,17 +79,28 @@ impl ReadSnapshot {
      * retain their usual uninitialized error.
      */
     pub fn read<T: Clone + 'static>(&self, handle: &ReadHandle<T>) -> Result<T, Error> {
+        self.read_versioned(handle).map(|(value, _)| value)
+    }
+
+    /**
+     * Read a value and its last write ID from the same immutable snapshot.
+     * Initial values carry zero until the first write.
+     */
+    pub fn read_versioned<T: Clone + 'static>(
+        &self,
+        handle: &ReadHandle<T>,
+    ) -> Result<(T, u64), Error> {
         if self.registry_id != handle.handle.registry_id {
             return Err(Error::ForeignHandle);
         }
-        let publication = self
+        let (publication, update_id) = self
             .publications
             .get(&handle.handle.registration_id)
             .ok_or_else(|| Error::AccessDenied(handle.handle.path.to_string()))?;
         publication
             .as_any()
             .downcast_ref::<ValueEntry<T>>()
-            .map(|entry| entry.value.clone())
+            .map(|entry| (entry.value.clone(), *update_id))
             .ok_or_else(|| {
                 if publication.access().is_none() {
                     Error::UninitializedValue(handle.handle.path.to_string())
@@ -135,6 +146,11 @@ impl<T: Clone + Serialize + Send + Sync + 'static> ReadWriteHandle<T> {
 }
 
 impl Bindings {
+    /** Test for a linked write grant without exposing a handle. */
+    pub fn can_write(&self, path: &str) -> bool {
+        self.grants.get(path).is_some_and(|grant| grant.write)
+    }
+
     /**
      * Reject a registration removed or replaced since linking.
      */
@@ -155,7 +171,7 @@ impl Bindings {
      * Check whether these capabilities belong to the supplied registry.
      */
     pub fn belongs_to(&self, registry: &Registry) -> bool {
-        self.registry.shared.id == registry.shared.id
+        self.registry.same_registry(registry)
     }
 
     /**
@@ -175,7 +191,10 @@ impl Bindings {
                 .by_id
                 .get(&registration.id)
                 .ok_or_else(|| stale_path(&registration.path))?;
-            publications.insert(registration.id, entry.publication.clone());
+            publications.insert(
+                registration.id,
+                (entry.publication.clone(), entry.update_id),
+            );
         }
         Ok(ReadSnapshot {
             registry_id: self.registry.shared.id,
@@ -404,8 +423,26 @@ impl AuthorizedTransaction {
      * Apply every accepted write in one generation or leave all values unchanged.
      */
     pub fn commit(self) -> Result<(), Error> {
+        self.commit_versioned().map(|_| ())
+    }
+
+    /**
+     * Return the registry-local write ID shared by all staged leaves, even
+     * for equal values. Empty transactions return zero and write no leaves.
+     */
+    pub fn commit_versioned(self) -> Result<u64, Error> {
+        self.commit_unless_cancelled(None)
+    }
+
+    /** Test revocation under the publication lock, after any lock contention.
+     * The final acquire load is the admission point for this transaction.
+     */
+    pub fn commit_unless_cancelled(
+        self,
+        cancelled: Option<&std::sync::atomic::AtomicBool>,
+    ) -> Result<u64, Error> {
         let transaction = self.0.ok_or(Error::TransactionAborted)?;
-        publish(&transaction.shared, transaction.staged, false)
+        publish(&transaction.shared, transaction.staged, false, cancelled)
     }
 }
 
@@ -414,9 +451,14 @@ impl AuthorizedTransaction {
  * registration identities and current policies before changing visibility.
  * An authorized input writer may explicitly withdraw an unavailable measurement.
  */
-pub(super) fn publish(shared: &Shared, mut staged: Vec<Staged>, reset: bool) -> Result<(), Error> {
+pub(super) fn publish(
+    shared: &Shared,
+    mut staged: Vec<Staged>,
+    reset: bool,
+    cancelled: Option<&std::sync::atomic::AtomicBool>,
+) -> Result<u64, Error> {
     if staged.is_empty() {
-        return Ok(());
+        return Ok(0);
     }
     let mut store = shared.store.write().map_err(|_| Error::Poisoned)?;
     let mut topology = false;
@@ -431,10 +473,12 @@ pub(super) fn publish(shared: &Shared, mut staged: Vec<Staged>, reset: bool) -> 
         update.changed =
             availability_changed || entry.publication.json() != update.publication.json();
     }
+    if cancelled.is_some_and(|flag| flag.load(std::sync::atomic::Ordering::Acquire)) {
+        return Err(Error::TransactionAborted);
+    }
     commit_locked(&mut store, &mut staged);
     if topology {
         store.topology = store.generation;
     }
-    drop(store);
-    Ok(())
+    Ok(store.update_id)
 }
