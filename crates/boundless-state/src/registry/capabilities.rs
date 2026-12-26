@@ -54,6 +54,52 @@ impl<T: Serialize + Send + Sync + 'static> WriteHandle<T> {
     }
 }
 
+impl<T: 'static> WriteHandle<T> {
+    /**
+     * Check the declared value constraints without publishing a write.
+     * Phase and registration identity are still checked at commit.
+     */
+    pub fn validate(&self, value: &T) -> Result<(), Error> {
+        self.contract.validate(value)
+    }
+}
+
+/**
+ * An immutable view of the readable registrations of one component at
+ * a single instant. Subsequent writes and removals do not change this view.
+ */
+pub struct ReadSnapshot {
+    registry_id: u64,
+    publications: BTreeMap<u64, Arc<dyn Publication>>,
+}
+
+impl ReadSnapshot {
+    /**
+     * Clone a granted value outside the registry lock. Unavailable values
+     * retain their usual uninitialized error.
+     */
+    pub fn read<T: Clone + 'static>(&self, handle: &ReadHandle<T>) -> Result<T, Error> {
+        if self.registry_id != handle.handle.registry_id {
+            return Err(Error::ForeignHandle);
+        }
+        let publication = self
+            .publications
+            .get(&handle.handle.registration_id)
+            .ok_or_else(|| Error::AccessDenied(handle.handle.path.to_string()))?;
+        publication
+            .as_any()
+            .downcast_ref::<ValueEntry<T>>()
+            .map(|entry| entry.value.clone())
+            .ok_or_else(|| {
+                if publication.access().is_none() {
+                    Error::UninitializedValue(handle.handle.path.to_string())
+                } else {
+                    Error::TypeMismatch(handle.handle.path.to_string())
+                }
+            })
+    }
+}
+
 /// A combined grant can delegate either narrower capability independently.
 #[derive(Clone)]
 pub struct ReadWriteHandle<T>(WriteHandle<T>);
@@ -89,6 +135,119 @@ impl<T: Clone + Serialize + Send + Sync + 'static> ReadWriteHandle<T> {
 }
 
 impl Bindings {
+    /**
+     * Reject a registration removed or replaced since linking.
+     */
+    fn validate_live(&self, registration: &Registration) -> Result<(), Error> {
+        let store = self
+            .registry
+            .shared
+            .store
+            .read()
+            .map_err(|_| Error::Poisoned)?;
+        if !store.by_id.contains_key(&registration.id) {
+            return Err(stale_path(&registration.path));
+        }
+        Ok(())
+    }
+
+    /**
+     * Check whether these capabilities belong to the supplied registry.
+     */
+    pub fn belongs_to(&self, registry: &Registry) -> bool {
+        self.registry.shared.id == registry.shared.id
+    }
+
+    /**
+     * Capture all readable grants under one lock, rejecting stale registrations.
+     */
+    pub fn snapshot(&self) -> Result<ReadSnapshot, Error> {
+        let store = self
+            .registry
+            .shared
+            .store
+            .read()
+            .map_err(|_| Error::Poisoned)?;
+        let mut publications = BTreeMap::new();
+        for grant in self.grants.values().filter(|grant| grant.read) {
+            let registration = &grant.registration;
+            let entry = store
+                .by_id
+                .get(&registration.id)
+                .ok_or_else(|| stale_path(&registration.path))?;
+            publications.insert(registration.id, entry.publication.clone());
+        }
+        Ok(ReadSnapshot {
+            registry_id: self.registry.shared.id,
+            publications,
+        })
+    }
+
+    /**
+     * Require a uniquely owned, externally writable cyclic process input.
+     */
+    pub fn validate_input(&self, path: &str) -> Result<(), Error> {
+        validate_path(path, false)?;
+        let grant = self
+            .grants
+            .get(path)
+            .filter(|grant| grant.write)
+            .ok_or_else(|| Error::AccessDenied(path.into()))?;
+        self.validate_live(&grant.registration)?;
+        let metadata = grant.registration.contract.metadata();
+        if metadata.lifetime != StateLifetime::ProcessInput
+            || !matches!(metadata.access, Access::WriteOnly | Access::ReadWrite)
+            || metadata.writers.len() != 1
+            || metadata.policy != WritePolicy::Anytime
+        {
+            return Err(Error::AccessDenied(path.into()));
+        }
+        Ok(())
+    }
+
+    /**
+     * Require an externally readable effective state suitable for output.
+     */
+    pub fn validate_output(&self, path: &str) -> Result<(), Error> {
+        validate_path(path, false)?;
+        let grant = self
+            .grants
+            .get(path)
+            .filter(|grant| grant.read)
+            .ok_or_else(|| Error::AccessDenied(path.into()))?;
+        self.validate_live(&grant.registration)?;
+        let metadata = grant.registration.contract.metadata();
+        if !matches!(
+            metadata.lifetime,
+            StateLifetime::Runtime | StateLifetime::Configuration
+        ) || !matches!(metadata.access, Access::ReadOnly | Access::ReadWrite)
+        {
+            return Err(Error::AccessDenied(path.into()));
+        }
+        Ok(())
+    }
+
+    /**
+     * Require a uniquely owned runtime state published for external reading.
+     */
+    pub fn validate_runtime_writer(&self, path: &str) -> Result<(), Error> {
+        validate_path(path, false)?;
+        let grant = self
+            .grants
+            .get(path)
+            .filter(|grant| grant.write)
+            .ok_or_else(|| Error::AccessDenied(path.into()))?;
+        self.validate_live(&grant.registration)?;
+        let metadata = grant.registration.contract.metadata();
+        if metadata.lifetime != StateLifetime::Runtime
+            || metadata.access != Access::ReadOnly
+            || metadata.writers.len() != 1
+            || metadata.policy != WritePolicy::Anytime
+        {
+            return Err(Error::AccessDenied(path.into()));
+        }
+        Ok(())
+    }
     /**
      * Inspect only the lifetimes of linked dependencies when validating
      * whether an execution environment can supply them.
@@ -223,6 +382,25 @@ impl AuthorizedTransaction {
     }
 
     /**
+     * Stage an unavailable process input. A failed clear aborts the batch.
+     */
+    pub fn clear<T: 'static>(&mut self, writer: &WriteHandle<T>) -> Result<(), Error> {
+        let mut transaction = self.0.take().ok_or(Error::TransactionAborted)?;
+        let metadata = writer.contract.metadata();
+        let handle = &writer.target.handle;
+        if metadata.lifetime != StateLifetime::ProcessInput {
+            return Err(Error::AccessDenied(handle.path.to_string()));
+        }
+        transaction.stage(handle, (), |_| {
+            Arc::new(Unavailable {
+                policy: metadata.policy,
+            })
+        })?;
+        self.0 = Some(transaction);
+        Ok(())
+    }
+
+    /**
      * Apply every accepted write in one generation or leave all values unchanged.
      */
     pub fn commit(self) -> Result<(), Error> {
@@ -234,7 +412,7 @@ impl AuthorizedTransaction {
 /**
  * Use the registry's final locked commit path for schema updates. Check all
  * registration identities and current policies before changing visibility.
- * Only administrative resets can restore an unavailable publication.
+ * An authorized input writer may explicitly withdraw an unavailable measurement.
  */
 pub(super) fn publish(shared: &Shared, mut staged: Vec<Staged>, reset: bool) -> Result<(), Error> {
     if staged.is_empty() {

@@ -111,8 +111,8 @@ pub(super) struct Metadata {
     pub access: Access,
     pub policy: WritePolicy,
     unit: Option<String>,
-    readers: BTreeSet<Authority>,
-    writers: BTreeSet<Authority>,
+    pub(super) readers: BTreeSet<Authority>,
+    pub(super) writers: BTreeSet<Authority>,
 }
 
 impl Metadata {
@@ -368,7 +368,7 @@ impl<T: Serialize + PartialEq + Send + Sync + 'static> Contract for StateDefinit
                 policy: m.policy,
             }))
         } else {
-            Ok(Arc::new(super::Unavailable))
+            Ok(Arc::new(super::Unavailable { policy: m.policy }))
         }
     }
 }

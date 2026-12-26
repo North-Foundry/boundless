@@ -3,7 +3,9 @@ mod definition;
 mod linking;
 mod view;
 
-pub use capabilities::{AuthorizedTransaction, ReadHandle, ReadWriteHandle, WriteHandle};
+pub use capabilities::{
+    AuthorizedTransaction, ReadHandle, ReadSnapshot, ReadWriteHandle, WriteHandle,
+};
 pub use definition::{Access, Authority, Phase, StateDefinition, StateLifetime, WritePolicy};
 pub use linking::{Bindings, Component, ComponentId, LinkedState, StateSchema};
 pub use view::ExternalView;
@@ -35,8 +37,16 @@ impl Entry {
 }
 
 // This sentinel is never published. A real JSON null is an initialized value.
-struct Unavailable;
+struct Unavailable {
+    policy: WritePolicy,
+}
 impl Publication for Unavailable {
+    /**
+     * Clearing a measurement must honor the original write policy.
+     */
+    fn policy(&self) -> WritePolicy {
+        self.policy
+    }
     /**
      * Unavailable values are absent from all observation views.
      */
@@ -591,11 +601,11 @@ impl Transaction {
      * Capture one checked publication. The internal wrapper selects schema
      * metadata without changing the layout of legacy registrations.
      */
-    fn stage<T: Serialize + Send + Sync + 'static>(
+    fn stage<T, V: Serialize + Send + Sync + 'static>(
         &mut self,
         handle: &Handle<T>,
-        value: T,
-        wrap: impl FnOnce(ValueEntry<T>) -> Arc<dyn Publication>,
+        value: V,
+        wrap: impl FnOnce(ValueEntry<V>) -> Arc<dyn Publication>,
     ) -> Result<(), Error> {
         if handle.registry_id != self.shared.id {
             return Err(Error::ForeignHandle);
