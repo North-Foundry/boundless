@@ -48,6 +48,6 @@ let inspect = |handle: &WriteHandle<u32>| {
 
 pub use boundless_state::{
     Access, Authority, AuthorizedTransaction, Batch, Bindings, Component, ComponentId, Error,
-    ExternalView, Handle, LinkedState, Observer, Phase, ReadHandle, ReadWriteHandle, Registry,
-    StateDefinition, StateLifetime, StateSchema, Transaction, WriteHandle, WritePolicy,
+    ExternalView, Handle, LinkedState, Observer, Phase, ReadHandle, ReadSnapshot, ReadWriteHandle,
+    Registry, StateDefinition, StateLifetime, StateSchema, Transaction, WriteHandle, WritePolicy,
 };

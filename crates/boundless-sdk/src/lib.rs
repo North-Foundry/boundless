@@ -129,6 +129,9 @@ pub use traversal::{
 mod operation;
 pub use operation::{MotionOperation, OperationKind};
 
+/// Declarative mapping between state paths and HAL channels.
+pub mod process;
+
 /// Typed state declarations and restricted access for application extensions.
 pub mod state;
 
