@@ -127,7 +127,7 @@ pub use traversal::{
 };
 
 mod operation;
-pub use operation::{MotionOperation, OperationKind};
+pub use operation::{MotionOperation, OperationKind, OperationStream};
 
 /// Declarative mapping between state paths and HAL channels.
 pub mod process;
