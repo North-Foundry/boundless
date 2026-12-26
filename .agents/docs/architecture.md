@@ -254,9 +254,13 @@ This signal stays outside the cyclic worker.
 
 ## Symbolic process mapping
 
-The SDK collects associations, CNC resolves and publishes them, and HAL owns
-typed channel layouts. State owns permissions and transactions; simulation
-provides signal devices. See [process mapping](process-mapping.md).
+The SDK collects associations, CNC resolves them, and HAL owns typed channel
+layouts. State commits mapped scalars to a bounded atomic handoff under its
+existing write lock. The cyclic worker samples one cutoff before exchange and
+confirms successful versions directly. A non-cyclic subscriber publishes
+the latest input observation. The actor requests lifecycle projections. Reporting does not gate output
+delivery or confirmation. Simulation provides signal devices. See
+[process mapping](process-mapping.md).
 
 The [executable instruction contract](executable-macros.md) runs at the
 ordered execution boundary outside the cyclic worker.

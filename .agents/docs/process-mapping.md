@@ -37,39 +37,70 @@ through authorized bindings at their execution fence; see
 
 ## Timing and ownership
 
-The worker receives the initial output batch for exchange 1. After exchange N
-it prepares the available batch for N+1. A successful exchange confirms
-transmission only; device feedback is a separate signal. A failed exchange
-cannot confirm the batch or publish partial input data.
+The worker starts with initialized outputs. A registry commit validates mapped
+scalars and reserves one pending update per registration under the registry
+write lock. All mapped updates in a transaction become visible at one
+publication watermark. If any slot is busy, the whole transaction fails with
+`OutputBusy`; no requested values change. A terminated consumer closes mapped
+admission with `OutputClosed`. Unmapped writes retain ordinary state semantics.
+Independent registrations can be pending together; there is no FIFO.
 
-One preallocated frame travels with an existing actor report and returns
-through a bounded slot. Reports occur on lifecycle changes or at the normal
-approximately 10 ms cadence; a busy report path can delay delivery. The worker
-keeps the previous output while the frame is away. This mapping therefore does
-not promise a one-cycle registry-to-device latency.
+The worker samples the watermark immediately before preparing each HAL
+exchange. Updates accepted after that cutoff wait for the next exchange.
+Fan-out destinations use the same registration and cutoff. A successful
+exchange confirms the cutoff and releases its slots directly, without actor
+or reporting participation. Failed exchanges do not confirm. The worker holds
+the last output between updates. Registry locks, symbolic lookup and input
+transactions stay outside the worker.
 
-The actor handles the ordinary report first, then publishes input values in a
-separate authorized transaction. Missing, stale and invalid samples clear
-the corresponding state rather than becoming zero. A value rejected by
-state validation becomes invalid. The actor captures all mapped outputs from
-one registry snapshot and returns the frame. Concurrent changes after that
-snapshot await a later report. Registry locks, serialization and path lookup
-stay outside the worker. On terminal failure inputs are invalidated; the last
-successful transmission remains historical.
+`write` returns after acceptance; `write_transmitted` also waits for the
+specific write version to be confirmed. Equal values still receive distinct
+versions. A confirmed transmission is not physical actuation. Sequential
+confirmed writes therefore use distinct successful exchanges. A busy write
+fails explicitly; callers may retry when appropriate. No accepted write is
+silently replaced, and no physical rollback is provided.
 
-`ProcessStatus` distinguishes acquired outputs, their target exchange, and
-the last successfully transmitted batch. Requested registry values may already
-be newer. None of these observations confirms physical actuation. The cyclic
-path uses resolved indices and preallocated storage; the desktop scheduler and
-virtual bus provide no hard real time or physical safety guarantee.
+The worker transfers input observations through a capacity-one latest mailbox
+by swapping a preallocated box with a lock-free `AtomicCell`. Three observation
+frames rotate between the writer, mailbox and subscriber. An independent
+worker-owned frame holds the commanded outputs. The existing transitive
+`crossbeam-utils` dependency is used directly to keep these pointer swaps safe
+and to reject targets with a lock fallback at compile time. A bounded channel
+receive can leave a slot reserved while its consumer is descheduled.
+
+The non-real-time subscriber parks until signalled. It has no timer, access to
+hardware or authority to compute motion. It drains the final observation before
+terminal status publication. It publishes validated inputs atomically and wakes the
+existing instruction wake channel. Observations may coalesce; missing, stale
+and invalid samples clear the corresponding state. Values rejected by state
+validation become invalid. Instruction ticks also wake output waits to check
+confirmation. `wait_until` evaluates the latest authorized value, including
+an already matching value; it is not an edge or new-version wait. Unavailable
+mapped inputs fail the read. Sampling and scheduling can miss physical
+transitions.
+
+`ProcessStatus` reports acquired and last successfully transmitted batches;
+these observations can lag operational delivery. Terminal failure invalidates
+inputs and retains successful transmission history. Pause continues exchanges
+and input updates; instruction suspension and active time remain cooperative.
+Stop or fault cancels instruction waits and revokes instruction authority;
+accepted updates remain committed during pause and controlled stop. They can
+still reach the device while exchanges continue. Terminal shutdown closes
+admission before bus teardown. Unconfirmed versions are cancelled at closure.
+An accepted `write` alone supplies no delivery receipt. Use
+`write_transmitted` when continuation depends on delivery. No late confirmation
+resumes a cancelled instruction. The desktop scheduler and virtual bus
+provide no hard real time or physical safety guarantee.
 
 ## Lifecycle projection
 
 `Execution::declare_code` declares and grants the controller write access to
 `/cnc/execution_code`. Map it to an integer output like any other runtime
-state. The actor publishes the code with the ordinary lifecycle observation;
-the output is acquired through the same snapshot as other outputs. Brief
-states can be skipped between acquisitions.
+state. The actor requests the latest lifecycle state. A busy slot defers this
+projection until a later observation. Brief intervening states can be skipped.
+The owner can still publish its final code locally after closure without
+creating a transmission receipt.
+The worker acquires the projection through the same cutoff as other outputs.
 
 | Code | Execution |
 | --- | --- |
@@ -113,9 +144,8 @@ fails the exchange even if the first writer reported Missing. This dynamic
 check is necessary because callback write sets are unknown at startup.
 The table is preallocated for multiple devices only.
 
-The numeric lifecycle projection is published immediately after the normal
-CNC transaction in a distinct write. Only use it when the dedicated output
-is mapped. The process status and registry are separate observations. Read
+The numeric lifecycle projection uses a distinct authorized write. Only use it
+when the dedicated output is mapped. The process status and registry are separate observations. Read
 `Controller::process_status()` on the owner side to inspect reported quality
 and output batches. A cleared registry leaf is unavailable. Neither a retained
 sample nor a previously successful transfer proves a live connection.

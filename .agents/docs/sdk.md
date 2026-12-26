@@ -39,7 +39,10 @@ code selects a factory explicitly. Official factories live in standard.
 ## Process mapping
 
 Use `boundless_sdk::process::ProcessMapping` to associate linked state paths
-with typed HAL channels. The CNC resolves permissions at startup. See
+with typed HAL channels. The CNC resolves permissions at startup. Instruction
+`write` accepts a mapped update; `write_transmitted` waits for its successful
+exchange. Busy outputs reject writes explicitly. `wait_until` checks the latest
+valid input value and does not wait for an edge. See
 [process mapping](process-mapping.md) and the [runnable example](../../crates/boundless-cnc/examples/process_mapping.rs).
 
 ## Typed state extensions

@@ -50,8 +50,8 @@ remain restricted to Program and Configuration.
 
 `Runtime::external()` observes declared programmed values. Look-ahead can
 lead physical motion. Do not infer machine position, safety permission or
-output application from that view. The separate process mapping publishes selected runtime values and samples
-outputs asynchronously; it does not synchronize programmed state to motion.
+output application from that view. The separate process mapping delivers mapped runtime writes at exchange
+cutoffs; it does not synchronize programmed state to motion.
 Executable instructions acquire current authorized values at execution and
 apply ordered effects there. See [conical orbit](conical-orbit.md).
 
@@ -108,8 +108,12 @@ locks or allocation. Specify channel validation, ownership and failure
 behavior at the appropriate boundary before enabling output writes.
 
 Executable instructions use context writes and waits at the execution fence.
-A write publishes registry state; `write_transmitted` also waits for the
-matching successful HAL exchange. Input feedback remains separate.
+A write commits registry state and reserves mapped output capacity; a busy
+registration rejects the entire transaction. `write_transmitted` also waits
+for the matching successful HAL exchange. Instruction ticks wake output waits;
+input publication wakes waits through the same notification channel.
+`wait_until` checks the latest valid value, not a new edge; missing, stale and
+invalid mapped input reads fail. Input feedback remains separate.
 The EDM mode instruction likewise changes effective state only at its
 execution boundary; it does not directly operate a discharge generator.
 

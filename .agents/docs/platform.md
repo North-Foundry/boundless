@@ -246,7 +246,11 @@ Exchange N acquires the current feedback and inputs. Preparation uses those
 samples for the commands sent at N+1. A failed exchange terminates execution
 and preserves the last valid feedback. Virtual devices must preserve image
 shape and exchange identity. See [simulation](simulation.md) for callbacks
-and [symbolic mapping](process-mapping.md).
+and [symbolic mapping](process-mapping.md). For mapped outputs the worker
+samples one state publication cutoff immediately before exchange and releases
+its pending versions only on success. Input observations use a lock-free
+latest-frame mailbox shared with a non-cyclic subscriber. Registry transactions
+and notification of instruction waits occur outside the worker.
 
 ## Cyclic reactive control
 

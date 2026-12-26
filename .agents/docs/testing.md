@@ -499,3 +499,13 @@ while work is pending. Check that the producer reclaims resources and the
 worker performs no heap activity. Stress at least one million cycles across
 multiple windows and include an external SDK fixture for lazy construction.
 See [mixed operations](mixed-operations.md) for the public contracts.
+
+## Mapped process I/O
+
+The CNC process mapping and sequence tests cover exchange cutoffs, versioned
+confirmation, input quality and ordered writes. The process stress test
+exercises the cyclic allocation boundary. Run targeted checks with
+`cargo test --offline -p boundless-cnc --test process_mapping --test process_sequence`
+and `cargo test --release --offline -p boundless-cnc --test process_stress --test executable_stress -- --include-ignored`
+for pressure and million-cycle coverage. Keep registry admission and publication
+outside the cyclic allocation guard.

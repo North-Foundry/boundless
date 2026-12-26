@@ -140,3 +140,11 @@ rest-ending suffix between ticks. The existing active primitive and frozen
 queue prefix retain their identities. An empty queue can mean starvation
 or synchronization. Check input state and drain reclamation before treating
 a program as complete.
+
+## Process I/O during execution
+
+The CNC worker continues HAL exchanges during pause. It samples mapped output
+versions before exchange and confirms only successful transfers. Instruction
+waits suspend cooperatively during pause; stop and fault cancel waits and
+revoke authority. Accepted writes may already have physical effects.
+See [process mapping](process-mapping.md) for admission and observation timing.

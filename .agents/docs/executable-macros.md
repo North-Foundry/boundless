@@ -48,14 +48,15 @@ authorized values and commits them atomically in one generation. A failed
 stage aborts the transaction. `write_transmitted` publishes once and waits
 for successful HAL exchange of the corresponding version. The atomic commit
 returns the update version; an older transmission cannot satisfy the wait.
-If a newer version is acquired before this one is transmitted, the wait
-reports that the output was superseded. It requires a process mapping. Transmission is distinct from physical feedback: use
+A pending mapped write cannot be superseded: a second write to its
+registration fails while it is busy. The wait requires a process mapping.
+Transmission is distinct from physical feedback: use
 `wait_until` or read a separate input for device confirmation. Publication,
 snapshot acquisition and exchange can occur at different times.
 
 `wait_until` evaluates the supplied predicate on active polls. `sleep`
 uses active logical time, and `timeout` optionally limits active execution
-time; the default is no timeout. The host polls waits on logical ticks.
+time; the default is no timeout. The host polls waits on logical ticks and process notifications.
 Pause suspends cooperative waits and active time, preserves effects and
 prepared work, and continues HAL exchange. Resume continues the same
 invocation. Stop or fault revokes the instance, cancels waits and motion
